@@ -58,7 +58,6 @@ A curated, production-grade monorepo of modern userscripts, browser extensions, 
 | **[reddit-manager](./reddit-manager)** | Export/import Reddit subscriptions and clean up visible posts and comments from a responsive, keyboard-accessible panel with light/dark themes. |
 | **[better-alternativeto](./better-alternativeto)** | AlternativeTo enhancer adding direct website/GitHub/app-store chips to cards, pinned compact filter bar with likes range, and accessible dark mode. |
 | **[better-rule34](./better-rule34)** | Rule34Video enhancements: in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup. |
-| **[omarchy-plugins-enhancer](./omarchy-plugins-enhancer)** | Omarchy Plugins catalog enhancer adding auto pager next (infinite scroll), direct GitHub repository links on cards, and seen plugin greying out. |
 | **[bpedia](./bpedia)** | Babepedia enhancer adding advanced multi-attribute filtering, glassmorphic badges, and thumbnail grid optimizations. |
 
 ---
