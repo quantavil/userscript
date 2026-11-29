@@ -1,342 +1,295 @@
 import { useState } from 'preact/hooks';
-import { splitAddressLines } from '../core/validators';
-import type {
-  AuthPersonDefaults,
-  CustomerRecord,
-  MastersBackupPayload,
-  StatusNotice,
-  WeighbridgeRecord,
-} from '../types';
+import { doesAddressOverflow3x35, formatDateDDMMYYYY, splitAddressLines } from '../domain/formatters';
+import type { AuthPersonDefaults, CustomerRecord, WeighbridgeRecord } from '../domain/types';
+import { exportMastersBackup, parseMastersBackup, restoreMastersBackup } from '../storage/masters';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { Icons } from './icons';
 
 interface WeighbridgesViewProps {
   weighbridges: WeighbridgeRecord[];
   selectedWeighbridgeId: string;
-  customers: CustomerRecord[];
   authDefaults: AuthPersonDefaults;
+  onSelectWeighbridge: (id: string) => void;
   onSaveWeighbridges: (next: WeighbridgeRecord[]) => boolean;
-  onSelectWeighbridge: (id: string, switchToVgm?: boolean) => void;
   onSaveAuthDefaults: (next: AuthPersonDefaults) => void;
-  onImportAll: (payload: MastersBackupPayload) => void;
-  onNotice: (notice: StatusNotice) => void;
+  onBackupRestored: (customers: CustomerRecord[], weighbridges: WeighbridgeRecord[]) => void;
+  onNotify: (kind: 'ok' | 'err' | 'info' | 'warn', text: string) => void;
 }
 
-type DraftWb = Omit<WeighbridgeRecord, 'id' | 'isSample'>;
-
-const EMPTY_WB: DraftWb = { regNo: '', name: '', address: '' };
+const EMPTY_WB: Omit<WeighbridgeRecord, 'id'> = {
+  regNo: '',
+  name: '',
+  address: '',
+};
 
 export function WeighbridgesView({
   weighbridges,
   selectedWeighbridgeId,
-  customers,
   authDefaults,
-  onSaveWeighbridges,
   onSelectWeighbridge,
+  onSaveWeighbridges,
   onSaveAuthDefaults,
-  onImportAll,
-  onNotice,
+  onBackupRestored,
+  onNotify,
 }: WeighbridgesViewProps) {
-  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
-  const [draft, setDraft] = useState<DraftWb>(EMPTY_WB);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Omit<WeighbridgeRecord, 'id'> | null>(null);
+  const [authDraft, setAuthDraft] = useState<AuthPersonDefaults>({ ...authDefaults });
 
-  const startCreate = () => {
-    setFormError(null);
-    setDraft(EMPTY_WB);
-    setEditingId('new');
+  const openNew = () => {
+    setEditingId(null);
+    setDraft({ ...EMPTY_WB });
   };
 
-  const startEdit = (wb: WeighbridgeRecord) => {
-    setFormError(null);
-    setDraft({ regNo: wb.regNo, name: wb.name, address: wb.address });
-    setEditingId(wb.id);
+  const openEdit = (w: WeighbridgeRecord) => {
+    setEditingId(w.id);
+    setDraft({ regNo: w.regNo, name: w.name, address: w.address });
   };
 
-  const handleSave = () => {
-    const trimmedName = draft.name.trim();
-    if (!trimmedName) {
-      setFormError('Weighbridge Name is required.');
+  const handleSaveDraft = () => {
+    if (!draft) return;
+    if (!draft.name.trim()) {
+      onNotify('err', 'Weighbridge Name is required.');
       return;
     }
-
     const record: WeighbridgeRecord = {
-      id: editingId === 'new' || !editingId ? `wb-${crypto.randomUUID()}` : editingId,
+      id: editingId ?? `wb_${Date.now()}`,
       regNo: draft.regNo.trim(),
-      name: trimmedName,
+      name: draft.name.trim(),
       address: draft.address.trim(),
       isSample: false,
     };
-
-    const next =
-      editingId === 'new'
-        ? [...weighbridges, record]
-        : weighbridges.map((w) => (w.id === editingId ? record : w));
-
-    onSaveWeighbridges(next);
-    if (editingId === 'new' || !selectedWeighbridgeId) {
-      onSelectWeighbridge(record.id, false);
-    }
+    const next = editingId ? weighbridges.map((w) => (w.id === editingId ? record : w)) : [record, ...weighbridges];
+    if (!onSaveWeighbridges(next)) return;
+    onSelectWeighbridge(record.id);
+    setDraft(null);
     setEditingId(null);
-    setFormError(null);
-    onNotice({ type: 'ok', text: `Saved "${record.name}".` });
+    onNotify('ok', `Saved weighbridge "${record.name}".`);
   };
 
-  const handleDelete = (wb: WeighbridgeRecord) => {
-    const next = weighbridges.filter((w) => w.id !== wb.id);
-    onSaveWeighbridges(next);
-    if (selectedWeighbridgeId === wb.id) {
-      onSelectWeighbridge(next[0]?.id ?? '', false);
-    }
-    if (editingId === wb.id) setEditingId(null);
-    onNotice({ type: 'info', text: `Deleted "${wb.name}".` });
-  };
-
-  const handleExportJson = () => {
-    const payload: MastersBackupPayload = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      customers,
-      weighbridges,
-      authDefaults,
-    };
+  const handleExportBackup = () => {
+    const payload = exportMastersBackup();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'better-odex-backup.json';
+    a.download = `Better_ODeX_Backup_${formatDateDDMMYYYY()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
-    onNotice({ type: 'ok', text: 'Backup exported.' });
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    onNotify('ok', `Exported ${payload.customers.length} customers & ${payload.weighbridges.length} weighbridges.`);
   };
 
-  const handleImportJson = async (e: Event) => {
+  const handleImportBackup = async (e: Event) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
     try {
-      const parsed = JSON.parse(await file.text()) as Partial<MastersBackupPayload>;
-      if (!Array.isArray(parsed.customers) && !Array.isArray(parsed.weighbridges)) {
-        onNotice({ type: 'err', text: 'Invalid JSON file.' });
+      const payload = parseMastersBackup(await file.text());
+      const current = exportMastersBackup();
+      const confirmed = window.confirm(
+        `Replace ${current.customers.length} customer(s) & ${current.weighbridges.length} weighbridge(s) with ${payload.customers.length} customer(s) & ${payload.weighbridges.length} weighbridge(s) from this backup?`,
+      );
+      if (!confirmed) {
+        onNotify('info', 'Backup restore cancelled.');
         return;
       }
-      onImportAll({
-        version: parsed.version ?? 1,
-        exportedAt: parsed.exportedAt ?? new Date().toISOString(),
-        customers: Array.isArray(parsed.customers) ? parsed.customers : customers,
-        weighbridges: Array.isArray(parsed.weighbridges) ? parsed.weighbridges : weighbridges,
-        authDefaults: parsed.authDefaults,
-      });
-    } catch {
-      onNotice({ type: 'err', text: 'Invalid JSON file.' });
-    } finally {
-      input.value = '';
+
+      const writeRes = restoreMastersBackup(payload);
+      if (!writeRes.ok) {
+        onNotify('err', writeRes.error || 'Backup restore failed; existing data was kept.');
+        return;
+      }
+      onBackupRestored(payload.customers, payload.weighbridges);
+      onNotify(
+        'ok',
+        `Restored ${payload.customers.length} customers & ${payload.weighbridges.length} weighbridges from backup.`,
+      );
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : 'Invalid backup JSON file.');
     }
   };
 
-  const [ln1, ln2, ln3] = splitAddressLines(draft.address, 35);
-
   return (
-    <>
-      <div class="section-head">
-        <div class="section-title">Weighbridges</div>
-        {editingId === null && (
-          <button type="button" class="mini-btn primary" onClick={startCreate}>
-            <Icons.Plus />
-            <span>Add Weighbridge</span>
-          </button>
-        )}
-      </div>
-
-      {editingId !== null && (
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      {draft ? (
         <div class="section-card">
           <div class="section-head">
-            <span class="section-title">
-              {editingId === 'new' ? 'New Weighbridge' : 'Edit Weighbridge'}
-            </span>
-            <button type="button" class="link-btn" onClick={() => setEditingId(null)}>
+            <span class="section-title">{editingId ? 'Edit Weighbridge' : 'Add Weighbridge'}</span>
+            <button type="button" class="mini-btn" onClick={() => setDraft(null)}>
               Cancel
             </button>
           </div>
+          <div class="grid-1" style="gap:10px;">
+            <div class="grid-2">
+              <label class="field">
+                <span>
+                  Weighbridge Name <span class="req">*</span>
+                </span>
+                <input
+                  type="text"
+                  value={draft.name}
+                  placeholder="e.g. ANSHIKA (LOGISTICS) DHARAM KANTA"
+                  onInput={(e) => setDraft({ ...draft, name: (e.target as HTMLInputElement).value })}
+                />
+              </label>
+              <label class="field">
+                <span>Weighbridge Reg No.</span>
+                <input
+                  type="text"
+                  class="mono"
+                  value={draft.regNo}
+                  placeholder="e.g. WB-UK-102"
+                  onInput={(e) => setDraft({ ...draft, regNo: (e.target as HTMLInputElement).value })}
+                />
+              </label>
+            </div>
 
-          {formError && <div class="notice err">{formError}</div>}
-
-          <div class="grid-2">
             <label class="field">
-              <span>Reg. No.</span>
-              <input
-                type="text"
-                placeholder="WB-IND-0001"
-                value={draft.regNo}
-                onInput={(e) => setDraft((p) => ({ ...p, regNo: (e.target as HTMLInputElement).value }))}
+              <span>Full Address (auto-wrapped into 3×35 char ODeX lines)</span>
+              <textarea
+                rows={2}
+                value={draft.address}
+                placeholder="PLOT 14, SECTOR-5, IIE SIDCUL PANTNAGAR, RUDRAPUR"
+                onInput={(e) => setDraft({ ...draft, address: (e.target as HTMLTextAreaElement).value })}
               />
+              <small style="color:#64748b;">
+                ODeX preview: {splitAddressLines(draft.address).filter(Boolean).join(' / ') || '(empty)'}
+              </small>
+              {doesAddressOverflow3x35(draft.address) && (
+                <small style="color:#9a3412;">
+                  Exceeds 3×35 chars: ODeX autofill will truncate the tail beyond line 3.
+                </small>
+              )}
             </label>
 
-            <label class="field">
-              <span>Name *</span>
-              <input
-                type="text"
-                placeholder="PORT WEIGHBRIDGE"
-                value={draft.name}
-                onInput={(e) => setDraft((p) => ({ ...p, name: (e.target as HTMLInputElement).value }))}
-              />
-            </label>
+            <div class="btn-row" style="justify-content:flex-end;">
+              <button type="button" class="mini-btn" onClick={() => setDraft(null)}>
+                Cancel
+              </button>
+              <button type="button" class="mini-btn primary" onClick={handleSaveDraft}>
+                Save Weighbridge
+              </button>
+            </div>
           </div>
-
-          <label class="field">
-            <span>Address</span>
-            <input
-              type="text"
-              placeholder="Plot, Sector, Industrial Area, City"
-              value={draft.address}
-              onInput={(e) =>
-                setDraft((p) => ({ ...p, address: (e.target as HTMLInputElement).value }))
-              }
-            />
-            <span class="preview-line">
-              L1: {ln1 || '—'} | L2: {ln2 || '—'} | L3: {ln3 || '—'}
-            </span>
-          </label>
-
-          <div class="btn-row">
-            <button type="button" class="mini-btn primary" onClick={handleSave}>
-              <Icons.Check />
-              <span>{editingId === 'new' ? 'Save' : 'Update'}</span>
-            </button>
-            <button type="button" class="mini-btn" onClick={() => setEditingId(null)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {weighbridges.length === 0 ? (
-        <div class="empty-state">
-          <div class="empty-title">No weighbridges saved</div>
-          <button type="button" class="mini-btn primary" onClick={startCreate}>
-            <Icons.Plus />
-            <span>Add Weighbridge</span>
-          </button>
         </div>
       ) : (
-        <div class="dir-list">
-          {weighbridges.map((wb) => {
-            const isActive = wb.id === selectedWeighbridgeId;
-            return (
-              <div key={wb.id} class={`dir-card ${isActive ? 'selected' : ''}`}>
-                <div class="dir-card-main">
-                  <div class="dir-card-title">
-                    <span>{wb.name}</span>
-                    {wb.isSample && <span class="badge sample">Sample</span>}
-                    {isActive && <span class="badge filled">Active</span>}
+        <div class="section-card">
+          <div class="section-head">
+            <span class="section-title">Saved Weighbridges ({weighbridges.length})</span>
+            <button type="button" class="mini-btn primary" onClick={openNew}>
+              <Icons.Plus /> Add Weighbridge
+            </button>
+          </div>
+          <div class="dir-list">
+            {weighbridges.map((w) => {
+              const isSelected = w.id === selectedWeighbridgeId;
+              return (
+                <div key={w.id} class={`dir-card${isSelected ? ' selected' : ''}`}>
+                  <div class="dir-card-main">
+                    <div class="dir-card-title">
+                      {w.name}
+                      {w.isSample && <span class="badge sample">Sample</span>}
+                      {isSelected && <span class="badge filled">Active</span>}
+                    </div>
+                    <div class="dir-card-meta">
+                      Reg: <span class="mono">{w.regNo || 'N/A'}</span> &bull; {w.address || 'No address'}
+                    </div>
                   </div>
-                  <div class="dir-card-meta">
-                    Reg: <strong>{wb.regNo || '—'}</strong>
-                    {wb.address ? ` • ${wb.address}` : ''}
-                  </div>
-                </div>
-                <div class="dir-card-actions">
-                  {!isActive && (
-                    <button
-                      type="button"
-                      class="mini-btn primary"
-                      onClick={() => onSelectWeighbridge(wb.id, true)}
-                    >
-                      Use
+                  <div class="dir-card-actions">
+                    {!isSelected && (
+                      <button type="button" class="mini-btn primary" onClick={() => onSelectWeighbridge(w.id)}>
+                        Use
+                      </button>
+                    )}
+                    <button type="button" class="mini-btn" onClick={() => openEdit(w)}>
+                      Edit
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    class="mini-btn icon-only"
-                    title="Edit"
-                    onClick={() => startEdit(wb)}
-                  >
-                    <Icons.Edit />
-                  </button>
-                  <button
-                    type="button"
-                    class="mini-btn danger icon-only"
-                    title="Delete"
-                    onClick={() => handleDelete(wb)}
-                  >
-                    <Icons.Trash />
-                  </button>
+                    <ConfirmDeleteButton
+                      iconOnly
+                      confirmLabel="Delete?"
+                      title="Delete Weighbridge"
+                      onConfirm={() => {
+                        const next = weighbridges.filter((x) => x.id !== w.id);
+                        if (!onSaveWeighbridges(next)) return;
+                        if (selectedWeighbridgeId === w.id) onSelectWeighbridge(next[0]?.id ?? '');
+                        onNotify('info', `Deleted "${w.name}".`);
+                      }}
+                    />
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 
       <div class="section-card">
-        <div class="section-title">Authorized Person (CHA)</div>
+        <div class="section-head">
+          <span class="section-title">Authorised Person Defaults (CHA Fallback)</span>
+        </div>
         <div class="grid-3">
           <label class="field">
-            <span>Name</span>
+            <span>Person Name</span>
             <input
               type="text"
-              placeholder="Auto"
-              value={authDefaults.name}
-              onInput={(e) =>
-                onSaveAuthDefaults({
-                  ...authDefaults,
-                  name: (e.target as HTMLInputElement).value,
-                })
-              }
+              value={authDraft.name}
+              placeholder="Mr. KISHANSINGH"
+              onInput={(e) => setAuthDraft({ ...authDraft, name: (e.target as HTMLInputElement).value })}
             />
           </label>
           <label class="field">
             <span>Designation</span>
             <input
               type="text"
-              placeholder="CHA"
-              value={authDefaults.designation}
-              onInput={(e) =>
-                onSaveAuthDefaults({
-                  ...authDefaults,
-                  designation: (e.target as HTMLInputElement).value,
-                })
-              }
+              value={authDraft.designation}
+              placeholder="MANAGER"
+              onInput={(e) => setAuthDraft({ ...authDraft, designation: (e.target as HTMLInputElement).value })}
             />
           </label>
           <label class="field">
-            <span>Mobile No.</span>
+            <span>Contact No.</span>
             <input
               type="text"
-              placeholder="10 digits"
-              maxLength={10}
-              value={authDefaults.mobile}
-              onInput={(e) =>
-                onSaveAuthDefaults({
-                  ...authDefaults,
-                  mobile: (e.target as HTMLInputElement).value,
-                })
-              }
+              class="mono"
+              value={authDraft.contactNo}
+              placeholder="98XXXXXXXX"
+              onInput={(e) => setAuthDraft({ ...authDraft, contactNo: (e.target as HTMLInputElement).value })}
             />
           </label>
+        </div>
+        <div class="btn-row" style="justify-content:flex-end;margin-top:8px;">
+          <button
+            type="button"
+            class="mini-btn primary"
+            onClick={() => {
+              onSaveAuthDefaults(authDraft);
+              onNotify('ok', 'Saved Authorized Person defaults.');
+            }}
+          >
+            Save Defaults
+          </button>
         </div>
       </div>
 
       <div class="section-card">
         <div class="section-head">
-          <div class="section-title">Backup &amp; Restore</div>
+          <span class="section-title">Backup &amp; Restore Masters</span>
           <div class="btn-row">
-            <button type="button" class="mini-btn" onClick={handleExportJson}>
-              <Icons.Download />
-              <span>Export JSON</span>
+            <button type="button" class="mini-btn" onClick={handleExportBackup}>
+              <Icons.Download /> Export JSON
             </button>
-            <label class="mini-btn" style="cursor:pointer;">
-              <Icons.Upload />
-              <span>Import JSON</span>
-              <input
-                type="file"
-                accept="application/json"
-                style="display:none;"
-                onChange={handleImportJson}
-              />
+            <label class="mini-btn primary" style="cursor:pointer;">
+              <Icons.Upload /> Import JSON
+              <input type="file" accept="application/json,.json" hidden onChange={handleImportBackup} />
             </label>
           </div>
         </div>
+        <div class="roster-meta">
+          Save a JSON backup of your Customer directory (with logos &amp; seals) and Weighbridges before clearing browser
+          site data.
+        </div>
       </div>
-    </>
+    </div>
   );
 }

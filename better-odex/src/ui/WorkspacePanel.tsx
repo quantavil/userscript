@@ -1,429 +1,444 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { fillOdexNewVgm, getOdexShippingLines } from '../core/odexAutofill';
+import { useEffect, useState } from 'preact/hooks';
 import {
-  createDefaultBatch,
-  loadAuthDefaults,
-  loadCustomers,
-  loadSessionBatch,
-  loadWeighbridges,
-  saveAuthDefaults,
-  saveCustomers,
-  saveSessionBatch,
-  saveWeighbridges,
-} from '../core/storage';
-import { validateRowForSubmission } from '../core/validators';
-import { renderElementToPdf } from '../pdf/pdfEngine';
-import { buildMultiVgmElement, buildSingleVgmElement } from '../pdf/templates';
+  clampActiveIndex,
+  createEmptyRow,
+  findNextPendingIndex,
+  patchContainerRow,
+  removeContainerRow,
+} from '../domain/batch';
+import { PDF_SAFE_BUDGET_BYTES } from '../domain/constants';
+import { formatDateDDMMYYYY } from '../domain/formatters';
 import type {
   AuthPersonDefaults,
   CustomerRecord,
-  MastersBackupPayload,
+  OdexFillResult,
+  OdexPageContext,
+  ShippingLineOption,
   StatusNotice,
   VgmBatch,
   VgmContainerRow,
   WeighbridgeRecord,
   WorkspaceTab,
-} from '../types';
+} from '../domain/types';
+import { validateBatchForAction } from '../domain/validators';
+import { fillOdexNewVgm, openFreshNewVgm } from '../odex/autofill';
+import { getOdexShippingLines, readDomAuthPerson, readOdexPageContext } from '../odex/selectors';
+import { renderElementToPdf } from '../pdf/engine';
+import { buildMultiVgmElement, buildSingleVgmElement } from '../pdf/templates';
+import { loadCustomers, loadWeighbridges, saveCustomers, saveWeighbridges } from '../storage/masters';
+import {
+  loadAuthDefaults,
+  loadPanelExpanded,
+  loadSessionBatch,
+  saveAuthDefaults,
+  savePanelExpanded,
+  saveSessionBatch,
+} from '../storage/session';
 import { CustomersView } from './CustomersView';
 import { Icons } from './icons';
 import { VgmEntryView } from './VgmEntryView';
 import { WeighbridgesView } from './WeighbridgesView';
 
 interface WorkspacePanelProps {
+  open: boolean;
   onClose: () => void;
 }
 
-export function WorkspacePanel({ onClose }: WorkspacePanelProps) {
-  const shippingLines = useMemo(() => getOdexShippingLines(), []);
+function summarizeFillResult(containerNo: string, res: OdexFillResult): { kind: StatusNotice['kind']; text: string } {
+  if (res.abortedReason) {
+    return { kind: 'err', text: res.abortedReason };
+  }
 
-  const [tab, setTab] = useState<WorkspaceTab>('vgm');
+  const lines: string[] = [];
+  if (res.failed.length > 0 || !res.attached) {
+    lines.push(`Filled ${containerNo} with issues:`);
+    for (const f of res.failed) lines.push(`• ${f}`);
+    for (const w of res.warnings) lines.push(`• ${w}`);
+    for (const l of res.locked) lines.push(`• Locked on ODeX (${l.label}): kept "${l.actual || 'empty'}"`);
+    return { kind: 'err', text: lines.join('\n') };
+  }
+
+  lines.push(`Filled ${containerNo} & attached PDF. Review and click Save / Send To Liner on ODeX.`);
+  if (res.locked.length > 0) {
+    lines.push(
+      `Locked on ODeX (skipped): ${res.locked.map((l) => `${l.label}=${l.actual || 'empty'}`).join(', ')}`,
+    );
+  }
+  for (const w of res.warnings) {
+    lines.push(`Note: ${w}`);
+  }
+  return { kind: res.locked.length > 0 || res.warnings.length > 0 ? 'warn' : 'ok', text: lines.join('\n') };
+}
+
+export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
+  const [tab, setTab] = useState<WorkspaceTab>('entry');
   const [customers, setCustomers] = useState<CustomerRecord[]>(() => loadCustomers());
-  const [weighbridges, setWeighbridges] = useState<WeighbridgeRecord[]>(() =>
-    loadWeighbridges(),
-  );
+  const [weighbridges, setWeighbridges] = useState<WeighbridgeRecord[]>(() => loadWeighbridges());
   const [authDefaults, setAuthDefaults] = useState<AuthPersonDefaults>(() =>
-    loadAuthDefaults(),
+    loadAuthDefaults(readDomAuthPerson()),
   );
-  const [batch, setBatch] = useState<VgmBatch>(() => {
-    const saved = loadSessionBatch();
-    if (saved) return saved;
-    return createDefaultBatch(loadCustomers(), loadWeighbridges(), loadAuthDefaults());
-  });
-  const [expanded, setExpanded] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('better_odex_panel_expanded') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [downloadOnFill, setDownloadOnFill] = useState(false);
+  const [batch, setBatch] = useState<VgmBatch>(() => loadSessionBatch(customers, weighbridges));
+  const [shippingLines, setShippingLines] = useState<ShippingLineOption[]>(() => getOdexShippingLines());
+  const [odexCtx, setOdexCtx] = useState<OdexPageContext>(() => readOdexPageContext());
+  const [attachCombined, setAttachCombined] = useState(true);
+  const [allowOverwriteSaved, setAllowOverwriteSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(() => loadPanelExpanded());
   const [notice, setNotice] = useState<StatusNotice | null>(null);
 
-  const toggleExpanded = () => {
-    setExpanded((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('better_odex_panel_expanded', next ? '1' : '0');
-      } catch {
-        // ignore localStorage errors
-      }
-      return next;
-    });
-  };
+  useEffect(() => {
+    saveSessionBatch(batch);
+  }, [batch]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const activeCustomer =
-    customers.find((c) => c.id === batch.customerId) ?? customers[0] ?? null;
-  const activeWeighbridge =
-    weighbridges.find((w) => w.id === batch.weighbridgeId) ?? weighbridges[0] ?? null;
-  const activeIndex = Math.min(batch.activeIndex, Math.max(0, batch.rows.length - 1));
-  const activeRow = batch.rows[activeIndex] ?? batch.rows[0];
-  const isMulti = batch.rows.length > 1;
-
-  const updateBatch = (updater: (prev: VgmBatch) => VgmBatch) => {
-    setBatch((prev) => {
-      const next = updater(prev);
-      saveSessionBatch(next);
-      return next;
-    });
-  };
-
-  const updateRow = (index: number, patch: Partial<VgmContainerRow>) => {
-    updateBatch((prev) => {
-      const rows = prev.rows.map((r, i) => {
-        if (i !== index) return r;
-        const updated: VgmContainerRow = { ...r, ...patch };
-        if ('tareWt' in patch || 'cargoWt' in patch) {
-          const t = Number(updated.tareWt) || 0;
-          const c = Number(updated.cargoWt) || 0;
-          if (t > 0 || c > 0) {
-            updated.vgmWt = String(Number((t + c).toFixed(2)));
+    if (!open) return;
+    setShippingLines(getOdexShippingLines());
+    const ctx = readOdexPageContext();
+    setOdexCtx(ctx);
+    // On a fresh ODeX form, advance focus cleanly to the first pending row if the current row was marked Saved.
+    if (!ctx.encVgmId) {
+      setBatch((prev) => {
+        const cur = prev.rows[clampActiveIndex(prev.activeIndex, prev.rows.length)];
+        if (cur && cur.status === 'done') {
+          const nextIdx = findNextPendingIndex(prev.rows);
+          if (nextIdx !== prev.activeIndex && prev.rows[nextIdx]?.status === 'pending') {
+            return { ...prev, activeIndex: nextIdx };
           }
         }
-        return updated;
+        return prev;
       });
+    }
+  }, [open]);
+
+  const notify = (kind: StatusNotice['kind'], text: string) => setNotice({ kind, text });
+
+  const activeIndex = clampActiveIndex(batch.activeIndex, batch.rows.length);
+  const activeCustomer = customers.find((c) => c.id === batch.customerId) ?? null;
+  const activeWeighbridge = weighbridges.find((w) => w.id === batch.weighbridgeId) ?? null;
+
+  const updateRow = (index: number, patch: Partial<VgmContainerRow>) => {
+    setBatch((prev) => {
+      const rows = prev.rows.map((r, i) => (i === index ? patchContainerRow(r, patch) : r));
       return { ...prev, rows };
     });
   };
 
-  const handleSaveCustomers = (next: CustomerRecord[]): boolean => {
-    const ok = saveCustomers(next);
-    if (ok) setCustomers(next);
-    return ok;
+  const handleRemoveRow = (index: number) => {
+    setBatch((prev) => removeContainerRow(prev, index));
   };
 
-  const handleSaveWeighbridges = (next: WeighbridgeRecord[]): boolean => {
-    const ok = saveWeighbridges(next);
-    if (ok) setWeighbridges(next);
-    return ok;
+  const renderVgmPdf = async (mode: 'single' | 'multi') => {
+    const row = batch.rows[activeIndex] ?? createEmptyRow();
+    const element =
+      mode === 'multi'
+        ? buildMultiVgmElement(batch, activeCustomer, activeWeighbridge)
+        : buildSingleVgmElement(batch, row, activeCustomer, activeWeighbridge);
+    const filename =
+      mode === 'multi'
+        ? `VGM_${(batch.bookingNo || 'BATCH').toUpperCase()}_${formatDateDDMMYYYY()}.pdf`
+        : `VGM_${(row.containerNo || 'CONTAINER').toUpperCase()}_${formatDateDDMMYYYY()}.pdf`;
+
+    try {
+      return await renderElementToPdf({
+        element,
+        filename,
+        orientation: mode === 'multi' ? 'landscape' : 'portrait',
+        widthPx: mode === 'multi' ? 1040 : 780,
+        maxBytes: PDF_SAFE_BUDGET_BYTES,
+      });
+    } finally {
+      element.remove();
+    }
   };
 
-  const handleSaveAuth = (next: AuthPersonDefaults) => {
-    setAuthDefaults(next);
-    saveAuthDefaults(next);
-    updateBatch((p) => ({
-      ...p,
-      authName: next.name,
-      authDesignation: next.designation,
-      authMobile: next.mobile,
-    }));
-  };
-
-  const handleImportAll = (payload: MastersBackupPayload) => {
-    handleSaveCustomers(payload.customers);
-    handleSaveWeighbridges(payload.weighbridges);
-    if (payload.authDefaults) handleSaveAuth(payload.authDefaults);
-    updateBatch((p) => ({
-      ...p,
-      customerId: payload.customers[0]?.id ?? '',
-      weighbridgeId: payload.weighbridges[0]?.id ?? '',
-    }));
-    setNotice({ type: 'ok', text: 'Backup imported.' });
-  };
-
-  const handleExportPdf = async (forceSingle = false) => {
-    const isMultiDoc = isMulti && !forceSingle;
-    if (!isMultiDoc) {
-      const err = validateRowForSubmission(activeRow);
-      if (err) {
-        setNotice({ type: 'err', text: err });
-        return;
-      }
+  const handleExportPdf = async () => {
+    if (busy) return;
+    const mode = batch.rows.length > 1 ? 'multi' : 'single';
+    const report = validateBatchForAction(batch, activeCustomer, activeWeighbridge, mode, { requireBooking: true });
+    if (report.errors.length > 0) {
+      notify('err', report.errors[0]);
+      return;
     }
 
     setBusy(true);
-    setNotice({ type: 'info', text: 'Generating PDF…' });
-
-    const el = isMultiDoc
-      ? buildMultiVgmElement(batch, activeCustomer, activeWeighbridge)
-      : buildSingleVgmElement(batch, activeRow, activeCustomer, activeWeighbridge);
-
     try {
-      const refName = isMultiDoc
-        ? batch.rows[0]?.bookingNo.trim() || 'BATCH'
-        : activeRow.containerNo.trim();
-      const filename = isMultiDoc
-        ? `VGM_Multi_${refName.toUpperCase()}.pdf`
-        : `VGM_Declaration_${refName.toUpperCase()}.pdf`;
-
-      const pdf = await renderElementToPdf({
-        element: el,
-        filename,
-        orientation: isMultiDoc ? 'landscape' : 'portrait',
-        widthPx: isMultiDoc ? 1040 : 794,
-      });
+      const pdf = await renderVgmPdf(mode);
       pdf.save();
-      setNotice({ type: 'ok', text: `Downloaded ${filename}.` });
-    } catch {
-      setNotice({ type: 'err', text: 'PDF export failed.' });
+      const kb = Math.round(pdf.blob.size / 1024);
+      const warnSuffix = report.warnings.length > 0 ? `\nNote: ${report.warnings[0]}` : '';
+      notify('ok', `Exported ${pdf.filename} (${kb} KB, ${pdf.pageCount} page(s)).${warnSuffix}`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'PDF generation failed.');
     } finally {
-      el.remove();
       setBusy(false);
     }
   };
 
   const handleFillOdex = async () => {
-    const err = validateRowForSubmission(activeRow);
-    if (err) {
-      setNotice({ type: 'err', text: err });
+    if (busy) return;
+    const ctxNow = readOdexPageContext();
+    setOdexCtx(ctxNow);
+    if (ctxNow.encVgmId && !allowOverwriteSaved) {
+      notify('err', 'This ODeX form already has a saved VGM. Click "Open Fresh VGM" above or allow overwrite.');
       return;
     }
 
+    const row = batch.rows[activeIndex] ?? createEmptyRow();
+    const pdfMode = batch.rows.length > 1 && attachCombined ? 'multi' : 'single';
+    const report = validateBatchForAction(batch, activeCustomer, activeWeighbridge, pdfMode, {
+      requireBooking: true,
+    });
+    if (report.errors.length > 0) {
+      notify('err', report.errors[0]);
+      return;
+    }
+    if (!activeCustomer || !activeWeighbridge) return;
+
     setBusy(true);
-    setNotice({ type: 'info', text: `Filling ${activeRow.containerNo}…` });
-
-    const el = isMulti
-      ? buildMultiVgmElement(batch, activeCustomer, activeWeighbridge)
-      : buildSingleVgmElement(batch, activeRow, activeCustomer, activeWeighbridge);
-
     try {
-      const filename = isMulti
-        ? `VGM_Multi_${(activeRow.bookingNo || 'BATCH').toUpperCase()}.pdf`
-        : `VGM_Declaration_${activeRow.containerNo.toUpperCase()}.pdf`;
-
-      const pdf = await renderElementToPdf({
-        element: el,
-        filename,
-        orientation: isMulti ? 'landscape' : 'portrait',
-        widthPx: isMulti ? 1040 : 794,
+      const pdf = await renderVgmPdf(pdfMode);
+      const fillResult = await fillOdexNewVgm({
+        shippingLineId: batch.shippingLineId,
+        bookingNo: batch.bookingNo,
+        method: batch.method,
+        customer: activeCustomer,
+        weighbridge: activeWeighbridge,
+        authDefaults,
+        row,
+        pdfBlob: pdf.blob,
+        pdfFilename: pdf.filename,
+        allowOverwriteSaved,
       });
 
-      if (downloadOnFill) pdf.save();
+      setOdexCtx(readOdexPageContext());
+      const summary = summarizeFillResult(row.containerNo.toUpperCase(), fillResult);
+      if (report.warnings.length > 0 && summary.kind === 'ok') {
+        summary.kind = 'warn';
+        summary.text += `\nNote: ${report.warnings[0]}`;
+      }
+      notify(summary.kind, summary.text);
 
-      const { attached, wbLocked } = await fillOdexNewVgm(
-        batch,
-        activeRow,
-        activeCustomer,
-        activeWeighbridge,
-        pdf.file,
-      );
-
-      updateRow(activeIndex, { fillStatus: 'filled' });
-
-      const notes: string[] = [`Filled ${activeRow.containerNo}`];
-      notes.push(attached ? 'PDF attached' : 'attach PDF manually');
-      if (wbLocked) notes.push('weighbridge locked by liner');
-      setNotice({ type: 'ok', text: `${notes.join(' • ')}.` });
-    } catch {
-      setNotice({ type: 'err', text: 'Failed to fill ODeX form.' });
+      if (fillResult.ok && fillResult.attached) {
+        updateRow(activeIndex, { status: 'filled' });
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'ODeX autofill failed.');
     } finally {
-      el.remove();
       setBusy(false);
     }
   };
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, onClose]);
+
+  if (!open) return null;
+
+  const showSavedVgmBanner = Boolean(odexCtx.encVgmId);
+  const showOdexHintBanner =
+    !showSavedVgmBanner &&
+    ((odexCtx.isBookLineReq && !odexCtx.bookLinId) ||
+      (odexCtx.thirdPartyChecked && !odexCtx.shipperId && !odexCtx.hasAuthLetter));
+
   return (
-    <aside
-      class={`panel-shell ${expanded ? 'expanded' : ''}`}
-      aria-label="Better ODeX"
-    >
+    <div class={`panel-shell${expanded ? ' expanded' : ''}`} role="dialog" aria-modal="true" aria-label="Better ODeX Workspace">
       <header class="panel-header">
         <div class="brand-wrap">
-          <span class="brand-icon">
+          <div class="brand-icon">
             <Icons.Fab size={18} />
-          </span>
+          </div>
           <span class="brand-title">Better ODeX</span>
         </div>
         <div class="header-actions">
           <button
             type="button"
             class="header-btn"
-            onClick={toggleExpanded}
-            aria-label={expanded ? 'Compact width' : 'Expand width'}
-            title={expanded ? 'Compact width' : 'Expand width'}
+            title={expanded ? 'Compact width (540px)' : 'Expand width (820px)'}
+            onClick={() => {
+              const next = !expanded;
+              setExpanded(next);
+              savePanelExpanded(next);
+            }}
           >
-            {expanded ? <Icons.Shrink size={15} /> : <Icons.Expand size={15} />}
+            {expanded ? <Icons.Shrink /> : <Icons.Expand />}
           </button>
-          <button
-            type="button"
-            class="header-btn close-btn"
-            onClick={onClose}
-            aria-label="Close"
-            title="Close (Esc)"
-          >
-            <Icons.Close size={15} />
+          <button type="button" class="header-btn" title="Close" onClick={onClose}>
+            <Icons.Close />
           </button>
         </div>
       </header>
 
-      <nav class="tab-bar" aria-label="Workspace Sections">
+      <div class="tab-bar" role="tablist">
         <button
           type="button"
-          class={`tab-btn ${tab === 'vgm' ? 'active' : ''}`}
-          onClick={() => {
-            setTab('vgm');
-            setNotice(null);
-          }}
-          role="tab"
-          aria-selected={tab === 'vgm'}
+          class={`tab-btn${tab === 'entry' ? ' active' : ''}`}
+          disabled={busy}
+          onClick={() => setTab('entry')}
         >
-          <Icons.File />
-          <span>eVGM</span>
-          <span class="tab-count">{batch.rows.length}</span>
+          <Icons.File /> VGM Entry
         </button>
         <button
           type="button"
-          class={`tab-btn ${tab === 'customers' ? 'active' : ''}`}
-          onClick={() => {
-            setTab('customers');
-            setNotice(null);
-          }}
-          role="tab"
-          aria-selected={tab === 'customers'}
+          class={`tab-btn${tab === 'customers' ? ' active' : ''}`}
+          disabled={busy}
+          onClick={() => setTab('customers')}
         >
-          <Icons.Users />
-          <span>Customers</span>
-          <span class="tab-count">{customers.length}</span>
+          <Icons.Users /> Customers <span class="tab-count">{customers.length}</span>
         </button>
         <button
           type="button"
-          class={`tab-btn ${tab === 'weighbridges' ? 'active' : ''}`}
-          onClick={() => {
-            setTab('weighbridges');
-            setNotice(null);
-          }}
-          role="tab"
-          aria-selected={tab === 'weighbridges'}
+          class={`tab-btn${tab === 'weighbridges' ? ' active' : ''}`}
+          disabled={busy}
+          onClick={() => setTab('weighbridges')}
         >
-          <Icons.Scale />
-          <span>Weighbridges</span>
-          <span class="tab-count">{weighbridges.length}</span>
+          <Icons.Scale /> Weighbridges <span class="tab-count">{weighbridges.length}</span>
         </button>
-      </nav>
+      </div>
 
-      <main class="panel-body">
-        {notice && <div class={`notice ${notice.type}`}>{notice.text}</div>}
+        <div class="panel-body">
+          {showSavedVgmBanner && (
+            <div class="odex-banner">
+              <div>
+                <strong>Saved VGM open on ODeX</strong> ({odexCtx.encVgmId}). Open a blank form before filling the next
+                container, or tick overwrite below.
+                <div style="margin-top:4px;">
+                  <label class="check-inline">
+                    <input
+                      type="checkbox"
+                      checked={allowOverwriteSaved}
+                      onChange={(e) => setAllowOverwriteSaved((e.target as HTMLInputElement).checked)}
+                    />
+                    Allow overwrite on saved form
+                  </label>
+                </div>
+              </div>
+              <button type="button" class="mini-btn primary" disabled={busy} onClick={() => openFreshNewVgm()}>
+                Open Fresh VGM
+              </button>
+            </div>
+          )}
 
-        {tab === 'vgm' && (
-          <VgmEntryView
-            batch={batch}
-            shippingLines={shippingLines}
-            customers={customers}
-            weighbridges={weighbridges}
-            onUpdateBatch={updateBatch}
-            onUpdateRow={updateRow}
-            onSwitchTab={(t) => {
-              setTab(t);
-              setNotice(null);
-            }}
-          />
-        )}
+          {showOdexHintBanner && (
+            <div class="odex-banner">
+              <div>
+                {odexCtx.isBookLineReq && !odexCtx.bookLinId && (
+                  <div>ODeX requires Booking Line (#bookLinId) for this shipping line.</div>
+                )}
+                {odexCtx.thirdPartyChecked && !odexCtx.shipperId && !odexCtx.hasAuthLetter && (
+                  <div>Unregistered 3rd-party shipper needs AUTH_LETTER attached before Send To Liner.</div>
+                )}
+              </div>
+            </div>
+          )}
 
-        {tab === 'customers' && (
-          <CustomersView
-            customers={customers}
-            selectedCustomerId={batch.customerId}
-            onSaveList={handleSaveCustomers}
-            onSelectCustomer={(id, switchToVgm) => {
-              updateBatch((p) => ({ ...p, customerId: id }));
-              if (switchToVgm) setTab('vgm');
-            }}
-            onNotice={setNotice}
-          />
-        )}
+          {notice && (
+            <div class={`notice ${notice.kind}`}>
+              <span class="notice-text">{notice.text}</span>
+              <button type="button" class="mini-btn icon-only" title="Dismiss" onClick={() => setNotice(null)}>
+                <Icons.Close />
+              </button>
+            </div>
+          )}
 
-        {tab === 'weighbridges' && (
-          <WeighbridgesView
-            weighbridges={weighbridges}
-            selectedWeighbridgeId={batch.weighbridgeId}
-            customers={customers}
-            authDefaults={authDefaults}
-            onSaveWeighbridges={handleSaveWeighbridges}
-            onSelectWeighbridge={(id, switchToVgm) => {
-              updateBatch((p) => ({ ...p, weighbridgeId: id }));
-              if (switchToVgm) setTab('vgm');
-            }}
-            onSaveAuthDefaults={handleSaveAuth}
-            onImportAll={handleImportAll}
-            onNotice={setNotice}
-          />
-        )}
-      </main>
+          {tab === 'entry' && (
+            <VgmEntryView
+              batch={batch}
+              customers={customers}
+              weighbridges={weighbridges}
+              shippingLines={shippingLines}
+              method2EnabledOnOdex={odexCtx.method2Enabled}
+              busy={busy}
+              onUpdateBatch={setBatch}
+              onUpdateRow={updateRow}
+              onRemoveRow={handleRemoveRow}
+              onNavigateTab={setTab}
+            />
+          )}
 
-      {tab === 'vgm' && (
+          {tab === 'customers' && (
+            <CustomersView
+              customers={customers}
+              selectedCustomerId={batch.customerId}
+              onSelectCustomer={(id) => {
+                setBatch((prev) => ({ ...prev, customerId: id }));
+                setTab('entry');
+              }}
+              onSaveCustomers={(next) => {
+                const res = saveCustomers(next);
+                if (!res.ok) {
+                  notify('err', res.error || 'Could not save customers to browser storage.');
+                  return false;
+                }
+                setCustomers(next);
+                return true;
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          {tab === 'weighbridges' && (
+            <WeighbridgesView
+              weighbridges={weighbridges}
+              selectedWeighbridgeId={batch.weighbridgeId}
+              authDefaults={authDefaults}
+              onSelectWeighbridge={(id) => {
+                setBatch((prev) => ({ ...prev, weighbridgeId: id }));
+                setTab('entry');
+              }}
+              onSaveWeighbridges={(next) => {
+                const res = saveWeighbridges(next);
+                if (!res.ok) {
+                  notify('err', res.error || 'Could not save weighbridges to browser storage.');
+                  return false;
+                }
+                setWeighbridges(next);
+                return true;
+              }}
+              onSaveAuthDefaults={(next) => {
+                saveAuthDefaults(next);
+                setAuthDefaults(next);
+              }}
+              onBackupRestored={(nextCust, nextWb) => {
+                setCustomers(nextCust);
+                setWeighbridges(nextWb);
+                setBatch((prev) => ({
+                  ...prev,
+                  customerId: nextCust[0]?.id ?? '',
+                  weighbridgeId: nextWb[0]?.id ?? '',
+                }));
+              }}
+              onNotify={notify}
+            />
+          )}
+        </div>
+
         <footer class="panel-footer">
-          <div class="footer-grid">
-            <button
-              type="button"
-              class="btn-pdf"
-              disabled={busy}
-              onClick={() => handleExportPdf(false)}
-            >
-              <Icons.Download />
-              <span>{busy ? 'Working…' : isMulti ? 'Export Multi PDF' : 'Export PDF'}</span>
-            </button>
-
-            <button
-              type="button"
-              class="btn-fill"
-              disabled={busy}
-              onClick={handleFillOdex}
-            >
-              <Icons.Fill />
-              <span>
-                {busy
-                  ? 'Working…'
-                  : isMulti
-                    ? `Fill #${activeIndex + 1} + Attach`
-                    : 'Fill ODeX + Attach'}
-              </span>
-            </button>
-          </div>
-
           <div class="footer-sub-row">
             <label class="check-inline">
               <input
                 type="checkbox"
-                checked={downloadOnFill}
-                onChange={(e) =>
-                  setDownloadOnFill((e.target as HTMLInputElement).checked)
-                }
-              />
-              <span>Download PDF on Fill</span>
-            </label>
-
-            {isMulti && (
-              <button
-                type="button"
-                class="link-btn"
+                checked={attachCombined}
                 disabled={busy}
-                onClick={() => handleExportPdf(true)}
-              >
-                <Icons.Download />
-                <span>Row #{activeIndex + 1} Single PDF</span>
-              </button>
-            )}
+                onChange={(e) => setAttachCombined((e.target as HTMLInputElement).checked)}
+              />
+              Attach Combined PDF when multiple containers
+            </label>
+            <span class="mono">Active: #{activeIndex + 1}</span>
+          </div>
+          <div class="footer-grid">
+            <button type="button" class="btn-pdf" disabled={busy} onClick={handleExportPdf}>
+              <Icons.Download /> {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-PDF' : 'Export Single PDF'}
+            </button>
+            <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
+              <Icons.Fill /> {busy ? 'Filling...' : `Fill ODeX & Attach (#${activeIndex + 1})`}
+            </button>
           </div>
         </footer>
-      )}
-    </aside>
+    </div>
   );
 }

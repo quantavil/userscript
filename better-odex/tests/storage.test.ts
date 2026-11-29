@@ -1,114 +1,161 @@
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
+import { STORAGE_KEYS } from '../src/domain/constants';
 import {
-  createDefaultBatch,
-  createEmptyRow,
-  loadAuthDefaults,
+  exportMastersBackup,
   loadCustomers,
-  loadSessionBatch,
   loadWeighbridges,
-  readDomAuthPerson,
-  saveAuthDefaults,
+  parseMastersBackup,
+  restoreMastersBackup,
   saveCustomers,
-  saveSessionBatch,
   saveWeighbridges,
-} from '../src/core/storage';
-import type { CustomerRecord, WeighbridgeRecord } from '../src/types';
+} from '../src/storage/masters';
+import { loadAuthDefaults, loadSessionBatch, saveAuthDefaults, saveSessionBatch } from '../src/storage/session';
 
-describe('storage', () => {
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key) => map.get(key) ?? null,
+    key: (idx) => Array.from(map.keys())[idx] ?? null,
+    removeItem: (key) => {
+      map.delete(key);
+    },
+    setItem: (key, val) => {
+      map.set(key, val);
+    },
+  };
+}
+
+describe('storage & backup validation', () => {
+  let prevWindow: unknown;
+  let prevLocal: unknown;
+  let prevSession: unknown;
+
   beforeEach(() => {
-    const win = new Window({ url: 'https://odexglobal.com/newPyrVGM' });
+    const win = new Window({ url: 'https://in.odexglobal.com/' });
+    prevWindow = globalThis.window;
+    prevLocal = globalThis.localStorage;
+    prevSession = globalThis.sessionStorage;
     Object.assign(globalThis, {
       window: win,
-      document: win.document,
-      localStorage: win.localStorage,
-      sessionStorage: win.sessionStorage,
+      localStorage: createMemoryStorage(),
+      sessionStorage: createMemoryStorage(),
     });
-    localStorage.clear();
-    sessionStorage.clear();
   });
 
-  it('seeds sample customer on first run and retains modifications', () => {
-    const list1 = loadCustomers();
-    expect(list1.length).toBe(1);
-    expect(list1[0]?.isSample).toBe(true);
+  afterEach(() => {
+    Object.assign(globalThis, {
+      window: prevWindow,
+      localStorage: prevLocal,
+      sessionStorage: prevSession,
+    });
+  });
 
-    const custom: CustomerRecord[] = [
+  it('seeds defaults once and does not re-seed after deliberate deletion', () => {
+    expect(loadCustomers().length).toBe(1);
+    saveCustomers([]);
+    expect(loadCustomers()).toEqual([]);
+
+    expect(loadWeighbridges().length).toBe(1);
+    saveWeighbridges([]);
+    expect(loadWeighbridges()).toEqual([]);
+  });
+
+  it('preserves done status and does not silently fall back missing customer IDs', () => {
+    const c = loadCustomers();
+    const w = loadWeighbridges();
+    saveSessionBatch({
+      shippingLineId: '85',
+      shippingLineName: 'EVERGREEN',
+      bookingNo: 'EBKG1',
+      customerId: 'deleted-id',
+      weighbridgeId: w[0].id,
+      method: '2',
+      activeIndex: 0,
+      rows: [
+        {
+          id: 'r1',
+          containerNo: 'TXGU8834456',
+          containerSize: '1X40',
+          containerType: 'HC',
+          cargoType: 'GEN',
+          cscMaxWt: '32500',
+          cargoWt: '5010',
+          tareWt: '3700',
+          vgmWt: '8710',
+          weighBridgeSlip: '57884',
+          weighingDateTime: '19-11-2026 16:11',
+          unNo: '',
+          imdgClass: '',
+          status: 'done',
+        },
+      ],
+    });
+
+    const loaded = loadSessionBatch(c, w);
+    expect(loaded.customerId).toBe('deleted-id');
+    expect(loaded.rows[0].status).toBe('done');
+  });
+
+  it('rejects bad backup versions and rolls back atomically on quota failure', () => {
+    expect(() => parseMastersBackup('{"version":2,"customers":[],"weighbridges":[]}')).toThrow('Unsupported backup version');
+    expect(() => parseMastersBackup('{"version":1,"customers":[{"id":"1"}],"weighbridges":[]}')).toThrow('missing a name');
+
+    saveCustomers([
       {
-        id: 'cust-1',
-        name: 'VISHAL EXPORTS',
+        id: 'orig-cust',
+        name: 'ORIGINAL SHIPPER',
         regType: 'IEC No',
-        regNo: '0123456789',
-        authorizedOfficial: 'OFFICIAL',
-        contactNo: '9999999999',
-        footerText: 'Address',
+        regNo: '111',
+        authorizedOfficial: 'A',
+        contactNo: '999',
+        footerText: '',
       },
-    ];
-    saveCustomers(custom);
-    const list2 = loadCustomers();
-    expect(list2.length).toBe(1);
-    expect(list2[0]?.name).toBe('VISHAL EXPORTS');
-  });
+    ]);
+    saveWeighbridges([{ id: 'orig-wb', regNo: 'WB1', name: 'ORIG WB', address: 'ADDR' }]);
 
-  it('seeds sample weighbridge on first run and retains modifications', () => {
-    const list1 = loadWeighbridges();
-    expect(list1.length).toBe(1);
-    expect(list1[0]?.isSample).toBe(true);
+    const validBackup = parseMastersBackup(
+      JSON.stringify({
+        version: 1,
+        exportedAt: '2026-11-30T00:00:00.000Z',
+        customers: [
+          {
+            id: 'new-cust',
+            name: 'NEW SHIPPER',
+            regType: 'IEC No',
+            regNo: '222',
+            authorizedOfficial: 'B',
+            contactNo: '888',
+            footerText: '',
+          },
+        ],
+        weighbridges: [{ id: 'new-wb', regNo: 'WB2', name: 'NEW WB', address: 'NEW ADDR' }],
+      }),
+    );
 
-    const custom: WeighbridgeRecord[] = [
-      {
-        id: 'wb-1',
-        regNo: 'WB-01',
-        name: 'PORT WB',
-        address: 'PORT ROAD',
-      },
-    ];
-    saveWeighbridges(custom);
-    const list2 = loadWeighbridges();
-    expect(list2.length).toBe(1);
-    expect(list2[0]?.name).toBe('PORT WB');
-  });
+    const origSetItem = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k: string, v: string) => {
+      if (k === STORAGE_KEYS.weighbridges && v.includes('new-wb')) {
+        throw new Error('QuotaExceededError');
+      }
+      origSetItem(k, v);
+    };
 
-  it('manages auth person defaults', () => {
-    saveAuthDefaults({
-      name: 'RAJESH KUMAR',
-      designation: 'EXPORT EXEC',
-      mobile: '9876543210',
-    });
-    const auth = loadAuthDefaults();
-    expect(auth.name).toBe('RAJESH KUMAR');
-    expect(auth.designation).toBe('EXPORT EXEC');
-    expect(auth.mobile).toBe('9876543210');
-  });
+    const failRes = restoreMastersBackup(validBackup);
+    expect(failRes.ok).toBe(false);
+    expect(loadCustomers()[0].id).toBe('orig-cust');
+    expect(loadWeighbridges()[0].id).toBe('orig-wb');
 
-  it('reads auth person from DOM fallback safely', () => {
-    const auth = readDomAuthPerson();
-    expect(auth).toHaveProperty('name');
-    expect(auth).toHaveProperty('designation');
-    expect(auth).toHaveProperty('mobile');
-  });
+    globalThis.localStorage.setItem = origSetItem;
+    const okRes = restoreMastersBackup(validBackup);
+    expect(okRes.ok).toBe(true);
+    expect(exportMastersBackup().customers[0].id).toBe('new-cust');
 
-  it('creates empty container row with defaults', () => {
-    const row = createEmptyRow();
-    expect(row.id).toBeDefined();
-    expect(row.sizeCode).toBe('1X40');
-    expect(row.typeCode).toBe('HC');
-    expect(row.cscMaxWt).toBe('32500');
-    expect(row.fillStatus).toBe('pending');
-  });
-
-  it('creates default batch and roundtrips through session storage', () => {
-    const batch = createDefaultBatch([], [], {
-      name: 'AGENT',
-      designation: 'CHA',
-      mobile: '9000000000',
-    });
-    expect(batch.rows.length).toBe(1);
-    expect(batch.authName).toBe('AGENT');
-
-    saveSessionBatch(batch);
-    const loaded = loadSessionBatch();
-    expect(loaded).not.toBeNull();
-    expect(loaded?.authName).toBe('AGENT');
+    saveAuthDefaults({ name: 'KISHAN', designation: 'MGR', contactNo: '9876543210' });
+    expect(loadAuthDefaults().name).toBe('KISHAN');
   });
 });

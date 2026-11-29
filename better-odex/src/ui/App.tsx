@@ -1,115 +1,114 @@
 import { useEffect, useState } from 'preact/hooks';
-import { formatDateDDMMYYYY } from '../core/validators';
-import { renderElementToPdf } from '../pdf/pdfEngine';
-import { purgeLegacyFab } from '../styles/pageStyles';
+import { formatDateDDMMYYYY } from '../domain/formatters';
+import { prepareSearchExportElement } from '../odex/searchExport';
+import { isNewVgmPage, isSearchVgmPage } from '../odex/selectors';
+import { renderElementToPdf } from '../pdf/engine';
+import { WORKSPACE_CSS } from '../styles/workspaceStyles';
 import { Icons } from './icons';
 import { WorkspacePanel } from './WorkspacePanel';
 
-const isNewVgmPage = (): boolean =>
-  Boolean(document.getElementById('genVGMReqBtn')) ||
-  window.location.pathname.includes('newPyrVGM');
-
-const isSearchVgmPage = (): boolean =>
-  Boolean(document.getElementById('vgmSerachTable'));
-
 export function App() {
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pageState, setPageState] = useState(() => ({
-    onNewPage: isNewVgmPage(),
-    onSearchPage: isSearchVgmPage(),
-  }));
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [routeKey, setRouteKey] = useState(() => `${window.location.pathname}${window.location.search}`);
 
   useEffect(() => {
-    const updatePageState = () => {
-      purgeLegacyFab();
-      const nextNew = isNewVgmPage();
-      const nextSearch = isSearchVgmPage();
-      setPageState((prev) => {
-        if (prev.onNewPage === nextNew && prev.onSearchPage === nextSearch) {
-          return prev;
-        }
-        return { onNewPage: nextNew, onSearchPage: nextSearch };
-      });
-    };
-
-    updatePageState();
-    const observer = new MutationObserver(updatePageState);
+    const syncRoute = () => setRouteKey(`${window.location.pathname}${window.location.search}`);
+    const observer = new MutationObserver(() => syncRoute());
     observer.observe(document.documentElement, { childList: true, subtree: true });
-
-    window.addEventListener('popstate', updatePageState);
-    window.addEventListener('hashchange', updatePageState);
-
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
     return () => {
       observer.disconnect();
-      window.removeEventListener('popstate', updatePageState);
-      window.removeEventListener('hashchange', updatePageState);
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
     };
   }, []);
 
-  const { onNewPage, onSearchPage } = pageState;
-
-  useEffect(() => {
-    if (!onNewPage) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key.toLowerCase() === 'v') {
-        e.preventDefault();
-        setPanelOpen((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onNewPage]);
-
-  if (!onNewPage && !onSearchPage) return null;
+  const isNew = isNewVgmPage(window.location, document);
+  const isSearch = isSearchVgmPage(window.location, document);
+  void routeKey;
 
   const handleSearchPagePdf = async () => {
     if (busy) return;
     setBusy(true);
+    setSearchError(null);
+    let prep: ReturnType<typeof prepareSearchExportElement> | null = null;
     try {
+      prep = prepareSearchExportElement(document);
       const filename = `Better_ODeX_eVGM_Report_${formatDateDDMMYYYY()}.pdf`;
       const pdf = await renderElementToPdf({
-        element: document.body,
+        element: prep.element,
         filename,
         orientation: 'landscape',
-        widthPx: Math.max(document.documentElement.scrollWidth, 1320),
-        filterExcluded: true,
+        widthPx: prep.widthPx,
+        filterExcluded: false,
+        maxBytes: null,
       });
       pdf.save();
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to export Search table PDF.');
     } finally {
+      prep?.cleanup();
       setBusy(false);
     }
   };
 
+  if (!isNew && !isSearch) {
+    return null;
+  }
+
   return (
     <>
-      {onNewPage && !panelOpen && (
-        <button
-          type="button"
-          class={`launcher ${busy ? 'busy' : ''}`}
-          onClick={() => setPanelOpen(true)}
-          aria-label="Better ODeX"
-          title="Better ODeX (Alt+V)"
-        >
-          <Icons.Fab size={22} />
-        </button>
+      <style>{WORKSPACE_CSS}</style>
+
+      {isNew && (
+        <>
+          {!open && (
+            <button
+              type="button"
+              class="launcher"
+              title="Open Better ODeX eVGM Workspace"
+              aria-label="Open Better ODeX eVGM Workspace"
+              onClick={() => setOpen(true)}
+            >
+              <Icons.Fab />
+            </button>
+          )}
+          <WorkspacePanel open={open} onClose={() => setOpen(false)} />
+        </>
       )}
 
-      {onSearchPage && !onNewPage && (
-        <button
-          type="button"
-          class={`launcher ${busy ? 'busy' : ''}`}
-          disabled={busy}
-          onClick={handleSearchPagePdf}
-          aria-label="Export PDF"
-          title={busy ? 'Exporting PDF…' : 'Export PDF'}
-        >
-          <Icons.Download size={20} />
-        </button>
-      )}
-
-      {onNewPage && panelOpen && (
-        <WorkspacePanel onClose={() => setPanelOpen(false)} />
+      {isSearch && !isNew && (
+        <>
+          <button
+            type="button"
+            class={`launcher${busy ? ' busy' : ''}`}
+            disabled={busy}
+            title={busy ? 'Generating eVGM Search PDF...' : 'Export eVGM Search Results as PDF'}
+            aria-label={busy ? 'Generating eVGM Search PDF...' : 'Export eVGM Search Results as PDF'}
+            onClick={handleSearchPagePdf}
+          >
+            <Icons.Fab />
+          </button>
+          {searchError && (
+            <div
+              class="notice err"
+              style="position:fixed;bottom:88px;right:20px;z-index:2147483002;max-width:340px;box-shadow:0 8px 24px rgba(0,0,0,0.18);"
+            >
+              <span class="notice-text">{searchError}</span>
+              <button
+                type="button"
+                class="mini-btn icon-only"
+                title="Dismiss"
+                onClick={() => setSearchError(null)}
+              >
+                <Icons.Close />
+              </button>
+            </div>
+          )}
+        </>
       )}
     </>
   );

@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'bun:test';
+import { Window } from 'happy-dom';
+import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/domain/types';
+import { fillOdexNewVgm } from '../src/odex/autofill';
+import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
+import { prepareSearchExportElement } from '../src/odex/searchExport';
+import { findAttachmentRowIndices, readOdexPageContext } from '../src/odex/selectors';
+import { createMockOdexNewVgmDom } from './fixtures/odexDom';
+
+const TEST_CUSTOMER: CustomerRecord = {
+  id: 'c1',
+  name: 'BULAND MINERALS',
+  regType: 'IEC No',
+  regNo: '0508083010',
+  authorizedOfficial: 'BHARAT ARORA - MANAGER',
+  contactNo: '9897042267',
+  footerText: '',
+};
+
+const TEST_WB: WeighbridgeRecord = {
+  id: 'w1',
+  regNo: 'WB-UK-102',
+  name: 'ANSHIKA DHARAM KANTA',
+  address: 'SECTOR-5 IIE SIDCUL PANTNAGAR RUDRAPUR',
+};
+
+const TEST_ROW: VgmContainerRow = {
+  id: 'r1',
+  containerNo: 'TXGU8834456',
+  containerSize: '1X40',
+  containerType: 'HC',
+  cargoType: 'GEN',
+  cscMaxWt: '32500',
+  cargoWt: '5010',
+  tareWt: '3700',
+  vgmWt: '8710',
+  weighBridgeSlip: '57884',
+  weighingDateTime: '19-11-2026 16:11',
+  unNo: '',
+  imdgClass: '',
+  status: 'pending',
+};
+
+describe('ODeX autofill & selector safety', () => {
+  it('aborts on already-saved #encVgmId unless overwrite is explicitly allowed', async () => {
+    const { doc } = createMockOdexNewVgmDom({ encVgmId: 'SAVED_999' });
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+      pdfBlob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      pdfFilename: 'VGM_TXGU8834456.pdf',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.abortedReason).toContain('SAVED_999');
+  });
+
+  it('fills unlocked form cleanly, creates attFile0, reuses row on refill, and warns on missing AUTH_LETTER', async () => {
+    const { doc } = createMockOdexNewVgmDom();
+    const blob = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
+
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'ebkg195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+      pdfBlob: blob,
+      pdfFilename: 'VGM_TXGU8834456.pdf',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.attached).toBe(true);
+    expect(findAttachmentRowIndices(doc)).toEqual([0]);
+    expect((doc.getElementById('attTitle0') as HTMLSelectElement).value).toBe('WT_DECLARATION');
+    expect((doc.getElementById('weighBridgeRegNo') as HTMLInputElement).value).toBe('WB-UK-102');
+    expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('8710');
+    expect(res.warnings.some((w) => w.includes('AUTH_LETTER'))).toBe(true);
+
+    // Re-fill must reuse attFile0 rather than creating duplicate WT_DECLARATION rows.
+    const res2 = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+      pdfBlob: blob,
+      pdfFilename: 'VGM_TXGU8834456.pdf',
+    });
+    expect(res2.ok).toBe(true);
+    expect(findAttachmentRowIndices(doc)).toEqual([0]);
+  });
+
+  it('does not attach conflicting PDF when e-Weighbridge encVgmWbId overrides weights and locks fields', async () => {
+    const { doc } = createMockOdexNewVgmDom({
+      grossWtResult: {
+        encVgmWbId: 'WB_777',
+        totWt: '9999',
+        cntnrSize: '1X40',
+        cntnrTp: 'HC',
+        cargoTp: 'GEN',
+        cscPlateMaxWtLimit: '32500',
+        weighBridgeRegNo: 'E-WB-999',
+        weighBridgeAddrLn1: 'PORT GATE',
+        weighBridgeAddrLn2: '',
+        weighBridgeAddrLn3: '',
+        weighBridgeSlipNo: '99999',
+        weighBridgeWtTs: '20-11-2026 10:00',
+      },
+    });
+
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+      pdfBlob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      pdfFilename: 'VGM_TXGU8834456.pdf',
+    });
+
+    expect(res.encVgmWbIdMatched).toBe(true);
+    expect(res.attached).toBe(false);
+    expect(res.ok).toBe(false);
+    expect(res.locked.some((l) => l.field === 'totWt' && l.actual === '9999')).toBe(true);
+    expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('9999');
+  });
+
+  it('aborts cleanly when checkBkgExists populates #encVgmId mid-fill', async () => {
+    const { doc } = createMockOdexNewVgmDom({ checkBkgCopyId: 'COPIED_555' });
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+      pdfBlob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      pdfFilename: 'VGM_TXGU8834456.pdf',
+    });
+
+    expect(res.ok).toBe(false);
+    expect(res.abortedReason).toContain('#encVgmId changed');
+  });
+
+  it('reports attachment wipe when ODeX rejects >2MB PDF', async () => {
+    const { win, doc } = createMockOdexNewVgmDom({ rejectOversizeAtBytes: 100 });
+    const bigBlob = new win.Blob([new Uint8Array(200)], { type: 'application/pdf' }) as unknown as Blob;
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '2',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+      pdfBlob: bigBlob,
+      pdfFilename: 'VGM_BIG.pdf',
+    });
+
+    expect(res.attached).toBe(false);
+    expect(res.ok).toBe(false);
+    expect(res.failed.some((f) => f.includes('ODeX rejected'))).toBe(true);
+    expect(res.locked.some((l) => l.field === 'vgmEvalMethod2')).toBe(true);
+  });
+
+  it('reads page context warnings for Booking Line & Vessel requirements', async () => {
+    const { win, doc } = createMockOdexNewVgmDom({ isBookLineReq: true, isVslMndtry: true });
+    doc.getElementById('bnfId')?.dispatchEvent(new win.Event('change'));
+    await new Promise((r) => setTimeout(r, 35));
+    const ctx = readOdexPageContext(doc);
+    expect(ctx.isBookLineReq).toBe(true);
+    expect(ctx.isVslMndtry).toBe(true);
+  });
+});
+
+describe('Search export & normalizer isolation', () => {
+  it('prepares #vgmSerachTable export without navbar, copyright, duplicate ID, or checkbox column', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = `
+      <header class="navbar">ODeX Top Blue Navbar</header>
+      <select name="vgmSerachTable_length"><option value="10" selected>10</option><option value="-1">All</option></select>
+      <div id="vgmSerachTable_info">Showing 1 to 1 of 1 entries</div>
+      <table id="vgmSerachTable">
+        <thead>
+          <tr class="border0"><th><input/></th><th>filter</th></tr>
+          <tr><th></th><th>Booking No.</th><th>Container No.</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><input type="checkbox" /></td><td>EBKG195</td><td>TXGU8834456</td><td>VERIFIED</td></tr>
+        </tbody>
+      </table>
+      <footer>Copyright EA Technologies</footer>
+    `;
+
+    const prep = prepareSearchExportElement(doc);
+    const html = prep.element.innerHTML;
+    expect(html).toContain('EBKG195');
+    expect(html).toContain('TXGU8834456');
+    expect(html).not.toContain('ODeX Top Blue Navbar');
+    expect(html).not.toContain('Copyright EA Technologies');
+    expect(prep.element.querySelector('#vgmSerachTable')).toBeNull();
+    expect(prep.element.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(html).toContain('Switch Show entries to "All"');
+    prep.cleanup();
+  });
+
+  it('normalizes KHATEMA entity text while skipping [data-better-odex-ignore] offscreen containers', () => {
+    expect(normalizeEntityText('KHATEMA FIBRES LIMITEDMundra')).toBe('VISHAL LOGISTICS SOLUTIONS Mundra');
+    const win = new Window({ url: 'https://in.odexglobal.com/' });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = `
+      <div id="page-cell">KHATEMA FIBRES LIMITED</div>
+      <div id="pdf-wrap" data-better-odex-ignore="1">KHATEMA FIBRES LIMITED</div>
+    `;
+    applyEntityNormalization(doc.body);
+    expect(doc.getElementById('page-cell')?.textContent).toBe('VISHAL LOGISTICS SOLUTIONS');
+    expect(doc.getElementById('pdf-wrap')?.textContent).toBe('KHATEMA FIBRES LIMITED');
+  });
+});

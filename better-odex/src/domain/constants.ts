@@ -1,22 +1,21 @@
-import type {
-  CargoTypeCode,
-  ContainerSizeCode,
-  ContainerTypeCode,
-  CustomerRecord,
-  ShipperRegType,
-  WeighbridgeRecord,
-} from '../types';
+import type { CustomerRecord, WeighbridgeRecord } from './types';
 
 export const APP_HOST_ID = 'better-odex-host';
 export const PAGE_STYLE_ID = 'better-odex-page-style';
+export const IGNORE_NORMALIZE_ATTR = 'data-better-odex-ignore';
+
+export const ODEX_ATTACH_MAX_BYTES = 2_000_000;
+export const ODEX_TOTAL_ATTACH_MAX_BYTES = 4_000_000;
+export const PDF_SAFE_BUDGET_BYTES = 1_900_000;
 
 export const STORAGE_KEYS = {
   customers: 'better_odex_customers_v1',
-  customersInit: 'better_odex_customers_init_v1',
+  customersInitialized: 'better_odex_customers_init_v1',
   weighbridges: 'better_odex_weighbridges_v1',
-  weighbridgesInit: 'better_odex_weighbridges_init_v1',
+  weighbridgesInitialized: 'better_odex_weighbridges_init_v1',
   authDefaults: 'better_odex_auth_defaults_v1',
   sessionBatch: 'better_odex_active_batch_v1',
+  panelExpanded: 'better_odex_panel_expanded_v1',
 } as const;
 
 export const EXCLUDE_FROM_PDF_SELECTOR = [
@@ -31,29 +30,29 @@ export const EXCLUDE_FROM_PDF_SELECTOR = [
   `#${APP_HOST_ID}`,
 ].join(', ');
 
-export const SHIPPER_REG_TYPES: ReadonlyArray<{ value: ShipperRegType; label: string }> = [
+export const REG_TYPES = [
   { value: 'IEC No', label: 'IEC No.' },
   { value: 'CIN No', label: 'CIN No.' },
   { value: 'PAN No', label: 'PAN No.' },
   { value: 'Aadhaar No', label: 'Aadhaar No.' },
   { value: 'Passport No', label: 'Passport No.' },
-];
+] as const;
 
-export const SIZE_LABELS: Record<ContainerSizeCode, string> = {
+export const CONTAINER_SIZES: Record<string, string> = {
   '1X20': "20' (TEU)",
   '1X40': "40' (FEU)",
   '1X45': "45'",
   '1X53': "53'",
 };
 
-export const SIZE_SHORT: Record<ContainerSizeCode, string> = {
+export const CONTAINER_SIZE_SHORT: Record<string, string> = {
   '1X20': "20'",
   '1X40': "40'",
   '1X45': "45'",
   '1X53': "53'",
 };
 
-export const TYPE_LABELS: Record<ContainerTypeCode, string> = {
+export const CONTAINER_TYPES: Record<string, string> = {
   GPC: 'General Purpose',
   HC: 'High Cube',
   RC: 'Reefer',
@@ -62,7 +61,7 @@ export const TYPE_LABELS: Record<ContainerTypeCode, string> = {
   TC: 'Tank',
 };
 
-export const TYPE_SHORT: Record<ContainerTypeCode, string> = {
+export const CONTAINER_TYPE_SHORT: Record<string, string> = {
   GPC: 'GP',
   HC: 'HC',
   RC: 'RF',
@@ -71,7 +70,7 @@ export const TYPE_SHORT: Record<ContainerTypeCode, string> = {
   TC: 'TK',
 };
 
-export const CARGO_LABELS: Record<CargoTypeCode, string> = {
+export const CARGO_TYPES: Record<string, string> = {
   GEN: 'Normal (GEN)',
   HAZ: 'Hazardous (HAZ)',
   ODC: 'Over-Dimensional (ODC)',
@@ -79,7 +78,7 @@ export const CARGO_LABELS: Record<CargoTypeCode, string> = {
   REF: 'Reefer (REF)',
 };
 
-export const CARGO_PDF_LABELS: Record<CargoTypeCode, string> = {
+export const CARGO_TYPE_DOC_LABEL: Record<string, string> = {
   GEN: 'Normal',
   HAZ: 'Hazardous',
   ODC: 'Others (ODC)',
@@ -87,7 +86,7 @@ export const CARGO_PDF_LABELS: Record<CargoTypeCode, string> = {
   REF: 'Reefer',
 };
 
-export const IMO_CLASSES: ReadonlyArray<{ value: string; label: string }> = [
+export const IMO_CLASSES = [
   { value: '1.1', label: '1.1 — Explosives (Mass Explosion)' },
   { value: '1.2', label: '1.2 — Explosives (Projection)' },
   { value: '1.3', label: '1.3 — Explosives (Fire)' },
@@ -107,12 +106,8 @@ export const IMO_CLASSES: ReadonlyArray<{ value: string; label: string }> = [
   { value: '7', label: '7 — Radioactive Material' },
   { value: '8', label: '8 — Corrosives' },
   { value: '9', label: '9 — Miscellaneous Dangerous Goods' },
-];
+] as const;
 
-/**
- * Seeded once on first launch so the user sees how a customer record looks.
- * Can be freely edited or permanently deleted.
- */
 export const SAMPLE_CUSTOMER: CustomerRecord = {
   id: 'sample-customer-acme',
   name: 'ACME EXPORTS PRIVATE LIMITED',
@@ -125,9 +120,6 @@ export const SAMPLE_CUSTOMER: CustomerRecord = {
   isSample: true,
 };
 
-/**
- * Seeded once on first launch; freely editable or deletable.
- */
 export const SAMPLE_WEIGHBRIDGE: WeighbridgeRecord = {
   id: 'sample-wb-port',
   regNo: 'WB-IND-0001',

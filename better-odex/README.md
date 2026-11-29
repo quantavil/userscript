@@ -1,73 +1,87 @@
-# Better ODeX
+# Better ODeX (`v1.3.0`)
 
-**Author:** quantavil (https://github.com/quantavil)  
-**License:** GPL-3.0-or-later  
+Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
-A clean, docked eVGM workspace userscript for ODeX (`New eVGM Request` & `Search eVGM Request`) built with Vite+, Preact 11, and TypeScript.
+> Built with **Preact + TypeScript + Vite+ (`vite-plugin-monkey`)** and bundled for Tampermonkey / Violentmonkey.
+
+---
 
 ## Features
 
-- **Full-Height Docked Slide-Over Workspace**: Opens cleanly along the right edge (`Alt+V` keyboard shortcut) with an interactive **Compact (540px) / Expand (820px)** width toggle for expansive multi-container rosters.
-- **Unified Maritime Brand & Launcher**: Cohesive ship's wheel FAB icon (`Icons.Fab`) across the floating launcher and workspace header; hover elevation with tactile rotation, animated wait state only during PDF export/fill, and steady idle state.
-- **Dedicated Customer Directory**: Store each shipper/customer once (Name, IEC/CIN/PAN/Aadhaar/Passport, Authorized Official, 24×7 Contact, Logo, Seal/Signature, PDF Footer). Duplicate customer names and registration numbers are prevented automatically. Includes one clearly marked sample customer that you can edit or delete.
-- **Dedicated Weighbridges & CHA Defaults**: Save weighbridge presets (with automatic 3 × 35-character ODeX address wrapping preview), optional CHA Authorized Person defaults, and full JSON Backup/Restore.
-- **Clear Single vs. Multiple Container Workflows**:
-  - **Single Container Mode**: Focused single-container entry with ISO 6346 container validation, live CSC Max weight guard, and Portrait A4 Annexure-1 PDF output.
-  - **Multiple Containers Mode**: Interactive container roster with live batch totals (Total Tare, Cargo, VGM), per-row `Pending / Filled` tracking across ODeX reloads, `Duplicate`, `Apply Booking No. to All`, `Next Pending →`, and Landscape A4 Consolidated Multi-VGM PDF output.
-- **Separate PDF Export Button**: Download clean, SOLAS-compliant Annexure-1 PDFs anytime without touching the ODeX form, alongside one-click **Fill ODeX + Attach PDF** with DWR readiness polling.
-- **Automated Entity Normalization**: Continuously and reactively replaces `KHATEMA FIBRES LIMITED` with `VISHAL LOGISTICS SOLUTIONS` across DOM text nodes, inputs, and attributes on ODeX, handling tight boundary patterns (`LIMITEDMundra` -> `VISHAL LOGISTICS SOLUTIONS Mundra`).
-- **Reactive SPA Page Detection**: Uses a MutationObserver to detect `#genVGMReqBtn` and `#vgmSerachTable` dynamically, ensuring the FAB launches seamlessly even after asynchronous table hydration.
+1. **Docked Slide-Over eVGM Workspace** (`newPyrVGM.do`, `editPyrVGM.do`, `copyPyrVGM.do`)
+   - **Compact / Expanded Width Toggle:** Switch cleanly between `540px` and `820px` (persisted via `localStorage`).
+   - **Multi-Container Batch Roster:** Manage single or multiple containers under one booking, duplicate container specifications cleanly without carrying over weights/slips, confirm-guard deletions on populated rows, toggle explicit `Saved` (`done`) marks, and auto-advance to the next `Pending` container on fresh `newPyrVGM.do` forms.
+   - **Saved-Form Overwrite Guard:** Detects populated `#encVgmId` forms and prompts to open a fresh `/newPyrVGM.do` before risking unintended overwrites.
 
-## Directory Structure
+2. **DWR-Safe ODeX Auto-Fill & PDF Attachment (`src/odex/autofill.ts`)**
+   - Awaits ODeX's asynchronous DWR callbacks (`fillVgmVesselDrpDown`, `getVgmBnfConfig`, `checkBkgExists`, `getShipperByShipperType`, `getShipperDocsById`, `getGrossWt`) and aborts on timeout or unexpected `#encVgmId` changes.
+   - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and blocks attaching conflicting PDFs when e-Weighbridge values disagree.
+   - **Clean Attachment Handling:** Targets live `#table-bodyAttch` rows (`#attFile0`, etc.), reuses existing client `WT_DECLARATION` slots on re-fill, warns on `AUTH_LETTER` (unregistered third-party shippers) or missing Booking Line / Vessel fields, and verifies attachment acceptance against ODeX's **2 MB per-file / 4 MB total** caps.
+   - **Manual Submission Boundary:** Never clicks ODeX's `Save` or `Send To Liner` buttons automatically.
+
+3. **SOLAS Annexure-1 PDF Generator & Compression (`src/pdf/`)**
+   - Captures DOM once via `modern-screenshot` and steps JPEG quality / canvas scale automatically until under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling, with white-band page-break scanning.
+   - Supports full-width letterhead banners (`maxWidth = 960` upload compression), transparent PNG or white-backed JPEG seals (`maxWidth = 420`), conditional Method-1 `Cargo + Tare = VGM` breakdown, and entity normalizer isolation via `data-better-odex-ignore="1"`.
+
+4. **Search Results PDF Export (`loadPyrVGMRequest.do`)**
+   - Exports a clean unclipped capture of `#vgmSerachTable` with report header, active filters, checkbox column stripped, and no ODeX navbar/footer clutter.
+
+5. **Customer & Weighbridge Masters + Atomic Backup (`src/storage/`)**
+   - Persistent Shipper/Customer directory (with duplicate checks and confirmation deletes) and Weighbridges (live `3×35` ODeX address wrapping + overflow warning).
+   - Validated versioned (`version: 1`) JSON export/import with confirmation counts and atomic rollback on `localStorage` quota errors.
+
+---
+
+## Architecture
 
 ```text
-better-odex/
-├── LICENSE
-├── README.md
-├── biome.json
-├── knip.json
-├── package.json
-├── tsconfig.json
-├── vite.config.ts
-├── tests/
-│   ├── normalizer.test.ts
-│   ├── storage.test.ts
-│   ├── templates.test.ts
-│   └── validators.test.ts
-└── src/
-    ├── main.tsx
-    ├── types/
-    │   └── index.ts
-    ├── core/
-    │   ├── constants.ts
-    │   ├── normalizer.ts
-    │   ├── odexAutofill.ts
-    │   ├── storage.ts
-    │   └── validators.ts
-    ├── pdf/
-    │   ├── pdfEngine.ts
-    │   └── templates.ts
-    ├── styles/
-    │   ├── pageStyles.ts
-    │   └── workspaceStyles.ts
-    └── ui/
-        ├── App.tsx
-        ├── CustomersView.tsx
-        ├── icons.tsx
-        ├── VgmEntryView.tsx
-        ├── WeighbridgesView.tsx
-        └── WorkspacePanel.tsx
+src/
+├── main.tsx               # Host mount + entity normalizer + Shadow DOM root
+├── domain/                # Pure TS (zero DOM / browser storage)
+│   ├── types.ts
+│   ├── constants.ts
+│   ├── formatters.ts
+│   ├── validators.ts
+│   └── batch.ts
+├── storage/               # localStorage / sessionStorage / image compression
+│   ├── masters.ts         # Customer/Weighbridge CRUD + validated atomic backup
+│   ├── session.ts
+│   └── images.ts
+├── odex/                  # ODeX DOM, DWR, Search table & normalizer adapters
+│   ├── selectors.ts
+│   ├── autofill.ts
+│   ├── searchExport.ts
+│   └── normalizer.ts
+├── pdf/                   # SOLAS Annexure-1 templates & 2 MB canvas/jsPDF engine
+│   ├── engine.ts
+│   └── templates.ts
+├── styles/
+│   ├── pageStyles.ts
+│   └── workspaceStyles.ts
+└── ui/
+    ├── App.tsx
+    ├── WorkspacePanel.tsx
+    ├── ConfirmDeleteButton.tsx
+    ├── ContainerForm.tsx
+    ├── VgmEntryView.tsx
+    ├── CustomersView.tsx
+    ├── WeighbridgesView.tsx
+    └── icons.tsx
 ```
 
-## Verification
+---
+
+## Development & Verification
 
 ```bash
-bun test        # Run unit tests
-bun run tsc     # Typecheck without emit
-bun run lint    # Biome linter check
-bun run knip    # Knip unused exports & deps check
-bun run build   # Production userscript build
-bun run check   # Full check (tsc + test + lint + knip + build)
+bun install
+bun run check   # tsc --noEmit, bun test, biome check, knip, and vp build
 ```
 
-Output userscript: `dist/better-odex.user.js`.
+Output bundle: `dist/better-odex.user.js`.
+
+---
+
+## License
+
+GPL-3.0-or-later

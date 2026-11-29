@@ -1,4 +1,4 @@
-import { EXCLUDE_FROM_PDF_SELECTOR, PAGE_STYLE_ID } from '../core/constants';
+import { EXCLUDE_FROM_PDF_SELECTOR, PAGE_STYLE_ID } from '../domain/constants';
 
 export function purgeLegacyFab(): void {
   if (typeof document === 'undefined') return;

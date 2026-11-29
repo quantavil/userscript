@@ -18,12 +18,12 @@ export default defineConfig({
         author: pkg.author,
         license: pkg.license,
         match: ['*://*.odexglobal.com/*', '*://*.odex.co/*'],
-        include: ['*://*/*VGM*'],
         'run-at': 'document-idle',
         grant: ['none'],
       },
       build: {
         fileName: 'better-odex.user.js',
+        systemjs: 'inline',
       },
     }),
   ],
@@ -37,5 +37,10 @@ export default defineConfig({
   build: {
     minify: true,
     target: 'es2022',
+    rollupOptions: {
+      output: {
+        codeSplitting: false,
+      },
+    },
   },
 });

@@ -1,21 +1,20 @@
-import { useMemo, useState } from 'preact/hooks';
-import { SHIPPER_REG_TYPES } from '../core/constants';
-import { compressImageFile } from '../core/storage';
-import { findDuplicateCustomer } from '../core/validators';
-import type { CustomerRecord, ShipperRegType, StatusNotice } from '../types';
+import { useState } from 'preact/hooks';
+import { REG_TYPES } from '../domain/constants';
+import type { CustomerRecord } from '../domain/types';
+import { findDuplicateCustomer } from '../domain/validators';
+import { compressImageFile } from '../storage/images';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { Icons } from './icons';
 
 interface CustomersViewProps {
   customers: CustomerRecord[];
   selectedCustomerId: string;
-  onSaveList: (next: CustomerRecord[]) => boolean;
-  onSelectCustomer: (id: string, switchToVgm?: boolean) => void;
-  onNotice: (notice: StatusNotice) => void;
+  onSelectCustomer: (id: string) => void;
+  onSaveCustomers: (next: CustomerRecord[]) => boolean;
+  onNotify: (kind: 'ok' | 'err' | 'info' | 'warn', text: string) => void;
 }
 
-type DraftCustomer = Omit<CustomerRecord, 'id' | 'isSample'>;
-
-const EMPTY_DRAFT: DraftCustomer = {
+const EMPTY_DRAFT: Omit<CustomerRecord, 'id'> = {
   name: '',
   regType: 'IEC No',
   regNo: '',
@@ -29,371 +28,309 @@ const EMPTY_DRAFT: DraftCustomer = {
 export function CustomersView({
   customers,
   selectedCustomerId,
-  onSaveList,
   onSelectCustomer,
-  onNotice,
+  onSaveCustomers,
+  onNotify,
 }: CustomersViewProps) {
   const [search, setSearch] = useState('');
-  const [editingId, setEditingId] = useState<string | 'new' | null>(null);
-  const [draft, setDraft] = useState<DraftCustomer>(EMPTY_DRAFT);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Omit<CustomerRecord, 'id'> | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.regNo.toLowerCase().includes(q) ||
-        c.authorizedOfficial.toLowerCase().includes(q),
-    );
-  }, [customers, search]);
-
-  const startCreate = () => {
-    setFormError(null);
-    setDraft(EMPTY_DRAFT);
-    setEditingId('new');
+  const openNew = () => {
+    setEditingId(null);
+    setDraft({ ...EMPTY_DRAFT });
   };
 
-  const startEdit = (customer: CustomerRecord) => {
-    setFormError(null);
+  const openEdit = (c: CustomerRecord) => {
+    setEditingId(c.id);
     setDraft({
-      name: customer.name,
-      regType: customer.regType,
-      regNo: customer.regNo,
-      authorizedOfficial: customer.authorizedOfficial,
-      contactNo: customer.contactNo,
-      footerText: customer.footerText,
-      logoDataUrl: customer.logoDataUrl,
-      sealDataUrl: customer.sealDataUrl,
+      name: c.name,
+      regType: c.regType,
+      regNo: c.regNo,
+      authorizedOfficial: c.authorizedOfficial,
+      contactNo: c.contactNo,
+      footerText: c.footerText,
+      logoDataUrl: c.logoDataUrl,
+      sealDataUrl: c.sealDataUrl,
     });
-    setEditingId(customer.id);
   };
 
   const handleImageUpload = async (field: 'logoDataUrl' | 'sealDataUrl', e: Event) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
-    if (!file) return;
+    input.value = '';
+    if (!file || !draft) return;
     try {
-      const dataUrl = await compressImageFile(file);
-      setDraft((prev) => ({ ...prev, [field]: dataUrl }));
-    } catch {
-      setFormError('Could not read image.');
-    } finally {
-      input.value = '';
+      const kind = field === 'logoDataUrl' ? 'logo' : 'seal';
+      const dataUrl = await compressImageFile(file, kind);
+      setDraft({ ...draft, [field]: dataUrl });
+    } catch (err) {
+      onNotify('err', err instanceof Error ? err.message : 'Failed to process image');
     }
   };
 
-  const handleSave = () => {
-    const trimmedName = draft.name.trim();
-    if (!trimmedName) {
-      setFormError('Customer Name is required.');
+  const handleSaveDraft = () => {
+    if (!draft) return;
+    const cleanName = draft.name.trim();
+    const cleanReg = draft.regNo.trim();
+    if (!cleanName) {
+      onNotify('err', 'Customer / Shipper Name is required.');
+      return;
+    }
+    const duplicate = findDuplicateCustomer(customers, cleanName, cleanReg, editingId ?? undefined);
+    if (duplicate) {
+      onNotify('err', `Duplicate customer already exists: "${duplicate.name}".`);
       return;
     }
 
-    const dup = findDuplicateCustomer(
-      customers,
-      { name: trimmedName, regNo: draft.regNo },
-      editingId === 'new' ? undefined : editingId ?? undefined,
-    );
-    if (dup) {
-      setFormError(
-        dup.field === 'name'
-          ? `"${dup.existing.name}" already exists.`
-          : `Reg. No. "${dup.existing.regNo}" already belongs to "${dup.existing.name}".`,
-      );
-      return;
-    }
-
-    const cleanRecord: CustomerRecord = {
-      id: editingId === 'new' || !editingId ? `cust-${crypto.randomUUID()}` : editingId,
-      name: trimmedName,
-      regType: draft.regType,
-      regNo: draft.regNo.trim().toUpperCase(),
+    const record: CustomerRecord = {
+      ...draft,
+      id: editingId ?? `cust_${Date.now()}`,
+      name: cleanName,
+      regNo: cleanReg,
       authorizedOfficial: draft.authorizedOfficial.trim(),
       contactNo: draft.contactNo.trim(),
       footerText: draft.footerText.trim(),
-      logoDataUrl: draft.logoDataUrl,
-      sealDataUrl: draft.sealDataUrl,
       isSample: false,
     };
 
-    const next =
-      editingId === 'new'
-        ? [...customers, cleanRecord]
-        : customers.map((c) => (c.id === editingId ? cleanRecord : c));
-
-    if (!onSaveList(next)) {
-      setFormError('Storage full—remove unused images.');
-      return;
-    }
-
-    if (editingId === 'new' || !selectedCustomerId) {
-      onSelectCustomer(cleanRecord.id, false);
-    }
-
+    const next = editingId ? customers.map((c) => (c.id === editingId ? record : c)) : [record, ...customers];
+    if (!onSaveCustomers(next)) return;
+    onSelectCustomer(record.id);
+    setDraft(null);
     setEditingId(null);
-    setFormError(null);
-    onNotice({ type: 'ok', text: `Saved "${cleanRecord.name}".` });
+    onNotify('ok', `Saved customer "${record.name}".`);
   };
 
-  const handleDelete = (customer: CustomerRecord) => {
-    const next = customers.filter((c) => c.id !== customer.id);
-    onSaveList(next);
-    if (selectedCustomerId === customer.id) {
-      onSelectCustomer(next[0]?.id ?? '', false);
+  const handleDelete = (cust: CustomerRecord) => {
+    const next = customers.filter((c) => c.id !== cust.id);
+    if (!onSaveCustomers(next)) return;
+    if (selectedCustomerId === cust.id) {
+      onSelectCustomer(next[0]?.id ?? '');
     }
-    if (editingId === customer.id) setEditingId(null);
-    onNotice({ type: 'info', text: `Deleted "${customer.name}".` });
+    onNotify('info', `Deleted "${cust.name}".`);
   };
 
-  return (
-    <>
-      <div class="section-head">
-        <div class="section-title">Customers</div>
-        {editingId === null && (
-          <button type="button" class="mini-btn primary" onClick={startCreate}>
-            <Icons.Plus />
-            <span>Add Customer</span>
+  const filtered = customers.filter((c) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return c.name.toLowerCase().includes(q) || c.regNo.toLowerCase().includes(q);
+  });
+
+  if (draft) {
+    return (
+      <div class="section-card">
+        <div class="section-head">
+          <span class="section-title">{editingId ? 'Edit Customer' : 'Add Customer'}</span>
+          <button
+            type="button"
+            class="mini-btn"
+            onClick={() => {
+              setDraft(null);
+              setEditingId(null);
+            }}
+          >
+            Back to List
           </button>
-        )}
-      </div>
+        </div>
 
-      {editingId !== null && (
-        <div class="section-card">
-          <div class="section-head">
-            <span class="section-title">
-              {editingId === 'new' ? 'New Customer' : 'Edit Customer'}
-            </span>
-            <button type="button" class="link-btn" onClick={() => setEditingId(null)}>
-              Cancel
-            </button>
-          </div>
-
-          {formError && <div class="notice err">{formError}</div>}
-
-          <div class="grid-2">
-            <label class="field">
-              <span>Customer Name *</span>
-              <input
-                type="text"
-                placeholder="ACME EXPORTS PVT LTD"
-                value={draft.name}
-                onInput={(e) => setDraft((p) => ({ ...p, name: (e.target as HTMLInputElement).value }))}
-              />
-            </label>
-
-            <label class="field">
-              <span>Registration No.</span>
-              <div class="inline-pair">
-                <select
-                  value={draft.regType}
-                  onChange={(e) =>
-                    setDraft((p) => ({
-                      ...p,
-                      regType: (e.target as HTMLSelectElement).value as ShipperRegType,
-                    }))
-                  }
-                >
-                  {SHIPPER_REG_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  placeholder="0123456789"
-                  value={draft.regNo}
-                  onInput={(e) =>
-                    setDraft((p) => ({
-                      ...p,
-                      regNo: (e.target as HTMLInputElement).value.toUpperCase(),
-                    }))
-                  }
-                />
-              </div>
-            </label>
-          </div>
-
-          <div class="grid-2">
-            <label class="field">
-              <span>Authorized Official</span>
-              <input
-                type="text"
-                placeholder="NAME - DESIGNATION"
-                value={draft.authorizedOfficial}
-                onInput={(e) =>
-                  setDraft((p) => ({
-                    ...p,
-                    authorizedOfficial: (e.target as HTMLInputElement).value,
-                  }))
-                }
-              />
-            </label>
-
-            <label class="field">
-              <span>24 × 7 Phone</span>
-              <input
-                type="text"
-                placeholder="9800000000"
-                value={draft.contactNo}
-                onInput={(e) =>
-                  setDraft((p) => ({ ...p, contactNo: (e.target as HTMLInputElement).value }))
-                }
-              />
-            </label>
-          </div>
-
+        <div class="grid-1" style="gap:10px;">
           <label class="field">
-            <span>PDF Footer</span>
-            <textarea
-              rows={2}
-              placeholder="CIN & Factory / Office Address"
-              value={draft.footerText}
-              onInput={(e) =>
-                setDraft((p) => ({ ...p, footerText: (e.target as HTMLTextAreaElement).value }))
-              }
+            <span>
+              Shipper / Exporter Name <span class="req">*</span>
+            </span>
+            <input
+              type="text"
+              value={draft.name}
+              placeholder="e.g. DELTA ELECTRONICS INDIA PRIVATE LIMITED"
+              onInput={(e) => setDraft({ ...draft, name: (e.target as HTMLInputElement).value })}
             />
           </label>
 
           <div class="grid-2">
             <label class="field">
-              <span>Logo</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleImageUpload('logoDataUrl', e)}
-              />
-              {draft.logoDataUrl && (
-                <div class="thumb-row">
-                  <img src={draft.logoDataUrl} class="thumb" alt="Logo" />
-                  <button
-                    type="button"
-                    class="mini-btn danger icon-only"
-                    title="Remove"
-                    onClick={() => setDraft((p) => ({ ...p, logoDataUrl: undefined }))}
-                  >
-                    <Icons.Trash />
-                  </button>
-                </div>
-              )}
+              <span>Registration Type</span>
+              <select
+                value={draft.regType}
+                onChange={(e) => setDraft({ ...draft, regType: (e.target as HTMLSelectElement).value })}
+              >
+                {REG_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
             </label>
 
             <label class="field">
-              <span>Seal &amp; Signature</span>
+              <span>Registration / IEC / PAN No.</span>
               <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleImageUpload('sealDataUrl', e)}
+                type="text"
+                class="mono"
+                value={draft.regNo}
+                placeholder="e.g. 0508083010"
+                onInput={(e) => setDraft({ ...draft, regNo: (e.target as HTMLInputElement).value })}
               />
-              {draft.sealDataUrl && (
-                <div class="thumb-row">
-                  <img src={draft.sealDataUrl} class="thumb" alt="Seal" />
-                  <button
-                    type="button"
-                    class="mini-btn danger icon-only"
-                    title="Remove"
-                    onClick={() => setDraft((p) => ({ ...p, sealDataUrl: undefined }))}
-                  >
-                    <Icons.Trash />
-                  </button>
-                </div>
-              )}
             </label>
           </div>
 
-          <div class="btn-row">
-            <button type="button" class="mini-btn primary" onClick={handleSave}>
-              <Icons.Check />
-              <span>{editingId === 'new' ? 'Save' : 'Update'}</span>
-            </button>
-            <button type="button" class="mini-btn" onClick={() => setEditingId(null)}>
+          <div class="grid-2">
+            <label class="field">
+              <span>Authorized Official Name &amp; Designation</span>
+              <input
+                type="text"
+                value={draft.authorizedOfficial}
+                placeholder="e.g. BHARAT ARORA - MANAGER"
+                onInput={(e) => setDraft({ ...draft, authorizedOfficial: (e.target as HTMLInputElement).value })}
+              />
+            </label>
+
+            <label class="field">
+              <span>24x7 Contact Number</span>
+              <input
+                type="text"
+                class="mono"
+                value={draft.contactNo}
+                placeholder="e.g. 9897042267"
+                onInput={(e) => setDraft({ ...draft, contactNo: (e.target as HTMLInputElement).value })}
+              />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Company Address / Letterhead Footer</span>
+            <textarea
+              rows={2}
+              value={draft.footerText}
+              placeholder="Registered Office, Factory Address, CIN, Phone, Website"
+              onInput={(e) => setDraft({ ...draft, footerText: (e.target as HTMLTextAreaElement).value })}
+            />
+          </label>
+
+          <div class="grid-2">
+            <div class="field">
+              <span>Company Logo / Letterhead Banner (PNG/JPG)</span>
+              <input type="file" accept="image/*" onChange={(e) => handleImageUpload('logoDataUrl', e)} />
+              {draft.logoDataUrl && (
+                <div class="thumb-row">
+                  <img class="thumb" src={draft.logoDataUrl} alt="Logo preview" />
+                  <button
+                    type="button"
+                    class="mini-btn danger"
+                    onClick={() => setDraft({ ...draft, logoDataUrl: undefined })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div class="field">
+              <span>Authorized Seal &amp; Stamp (PNG/JPG)</span>
+              <input type="file" accept="image/*" onChange={(e) => handleImageUpload('sealDataUrl', e)} />
+              {draft.sealDataUrl && (
+                <div class="thumb-row">
+                  <img class="thumb" src={draft.sealDataUrl} alt="Seal preview" />
+                  <button
+                    type="button"
+                    class="mini-btn danger"
+                    onClick={() => setDraft({ ...draft, sealDataUrl: undefined })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
+            <button
+              type="button"
+              class="mini-btn"
+              onClick={() => {
+                setDraft(null);
+                setEditingId(null);
+              }}
+            >
               Cancel
+            </button>
+            <button type="button" class="mini-btn primary" onClick={handleSaveDraft}>
+              Save Customer
             </button>
           </div>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {customers.length > 0 && (
-        <label class="field">
-          <input
-            type="text"
-            placeholder="Search customers…"
-            value={search}
-            onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
-          />
-        </label>
-      )}
-
-      {customers.length === 0 ? (
-        <div class="empty-state">
-          <div class="empty-title">No customers saved</div>
-          <button type="button" class="mini-btn primary" onClick={startCreate}>
-            <Icons.Plus />
-            <span>Add Customer</span>
+  return (
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div class="section-card">
+        <div class="section-head">
+          <span class="section-title">Customer / Shipper Directory ({customers.length})</span>
+          <button type="button" class="mini-btn primary" onClick={openNew}>
+            <Icons.Plus /> Add Customer
           </button>
         </div>
-      ) : filtered.length === 0 ? (
+        <div class="field">
+          <input
+            type="search"
+            value={search}
+            placeholder="Search customer by name or IEC/PAN number..."
+            onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
+          />
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
         <div class="empty-state">
-          <div class="empty-title">No matches</div>
+          <div class="empty-title">No matching customers</div>
+          <button type="button" class="mini-btn primary" onClick={openNew}>
+            <Icons.Plus /> Add First Customer
+          </button>
         </div>
       ) : (
         <div class="dir-list">
           {filtered.map((c) => {
-            const isActive = c.id === selectedCustomerId;
+            const isSelected = c.id === selectedCustomerId;
             return (
-              <div key={c.id} class={`dir-card ${isActive ? 'selected' : ''}`}>
+              <div key={c.id} class={`dir-card${isSelected ? ' selected' : ''}`}>
                 <div class="dir-card-main">
                   <div class="dir-card-title">
-                    <span>{c.name}</span>
+                    {c.name}
                     {c.isSample && <span class="badge sample">Sample</span>}
-                    {isActive && <span class="badge filled">Active</span>}
+                    {isSelected && <span class="badge filled">Active</span>}
                   </div>
                   <div class="dir-card-meta">
-                    {c.regType}: <strong>{c.regNo || '—'}</strong>
-                    {c.authorizedOfficial ? ` • ${c.authorizedOfficial}` : ''}
-                    {c.contactNo ? ` • ${c.contactNo}` : ''}
+                    {c.regType}: <span class="mono">{c.regNo || 'N/A'}</span> &bull; {c.authorizedOfficial || 'No Official'} (
+                    {c.contactNo || 'No Contact'})
                   </div>
-                  {(c.logoDataUrl || c.sealDataUrl) && (
-                    <div class="dir-card-tags">
-                      {c.logoDataUrl && <span class="badge neutral">Logo</span>}
-                      {c.sealDataUrl && <span class="badge neutral">Seal</span>}
-                    </div>
-                  )}
+                  <div class="dir-card-tags">
+                    {c.logoDataUrl && <span class="badge neutral">Logo Ready</span>}
+                    {c.sealDataUrl && <span class="badge neutral">Seal Ready</span>}
+                  </div>
                 </div>
                 <div class="dir-card-actions">
-                  {!isActive && (
-                    <button
-                      type="button"
-                      class="mini-btn primary"
-                      onClick={() => onSelectCustomer(c.id, true)}
-                    >
+                  {!isSelected && (
+                    <button type="button" class="mini-btn primary" onClick={() => onSelectCustomer(c.id)}>
                       Use
                     </button>
                   )}
-                  <button
-                    type="button"
-                    class="mini-btn icon-only"
-                    title="Edit"
-                    onClick={() => startEdit(c)}
-                  >
-                    <Icons.Edit />
+                  <button type="button" class="mini-btn" title="Edit" onClick={() => openEdit(c)}>
+                    Edit
                   </button>
-                  <button
-                    type="button"
-                    class="mini-btn danger icon-only"
-                    title="Delete"
-                    onClick={() => handleDelete(c)}
-                  >
-                    <Icons.Trash />
-                  </button>
+                  <ConfirmDeleteButton
+                    iconOnly
+                    confirmLabel="Delete?"
+                    title="Delete Customer"
+                    onConfirm={() => handleDelete(c)}
+                  />
                 </div>
               </div>
             );
           })}
         </div>
       )}
-    </>
+    </div>
   );
 }

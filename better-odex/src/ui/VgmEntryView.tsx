@@ -1,449 +1,109 @@
-import {
-  CARGO_LABELS,
-  IMO_CLASSES,
-  SIZE_LABELS,
-  SIZE_SHORT,
-  TYPE_LABELS,
-  TYPE_SHORT,
-} from '../core/constants';
-import { createEmptyRow } from '../core/storage';
-import {
-  formatWeight,
-  fromDatetimeLocal,
-  isOverCscLimit,
-  isValidContainerNo,
-  toDatetimeLocal,
-} from '../core/validators';
+import { cloneRowForNewContainer, computeBatchTotals, createEmptyRow, resetFilledStatuses } from '../domain/batch';
+import { CARGO_TYPE_DOC_LABEL } from '../domain/constants';
 import type {
-  CargoTypeCode,
-  ContainerSizeCode,
-  ContainerTypeCode,
   CustomerRecord,
   ShippingLineOption,
   VgmBatch,
   VgmContainerRow,
+  VgmRowStatus,
   WeighbridgeRecord,
   WorkspaceTab,
-} from '../types';
+} from '../domain/types';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { ContainerForm } from './ContainerForm';
 import { Icons } from './icons';
 
 interface VgmEntryViewProps {
   batch: VgmBatch;
-  shippingLines: ShippingLineOption[];
   customers: CustomerRecord[];
   weighbridges: WeighbridgeRecord[];
+  shippingLines: ShippingLineOption[];
+  method2EnabledOnOdex: boolean;
+  busy: boolean;
   onUpdateBatch: (updater: (prev: VgmBatch) => VgmBatch) => void;
   onUpdateRow: (index: number, patch: Partial<VgmContainerRow>) => void;
-  onSwitchTab: (tab: WorkspaceTab) => void;
+  onRemoveRow: (index: number) => void;
+  onNavigateTab: (tab: WorkspaceTab) => void;
+}
+
+function statusBadgeMeta(status: VgmRowStatus): { cls: string; label: string } {
+  if (status === 'done') return { cls: 'badge done', label: 'Saved' };
+  if (status === 'filled') return { cls: 'badge filled', label: 'Filled' };
+  return { cls: 'badge pending', label: 'Pending' };
 }
 
 export function VgmEntryView({
   batch,
-  shippingLines,
   customers,
   weighbridges,
+  shippingLines,
+  method2EnabledOnOdex,
+  busy,
   onUpdateBatch,
   onUpdateRow,
-  onSwitchTab,
+  onRemoveRow,
+  onNavigateTab,
 }: VgmEntryViewProps) {
-  const activeIndex = Math.min(batch.activeIndex, Math.max(0, batch.rows.length - 1));
-  const activeRow = batch.rows[activeIndex] ?? batch.rows[0];
-  const multi = batch.rows.length > 1;
+  const activeIndex = Math.max(0, Math.min(batch.activeIndex, Math.max(0, batch.rows.length - 1)));
+  const activeRow = batch.rows[activeIndex] ?? createEmptyRow();
+  const totals = computeBatchTotals(batch.rows);
+  const selectedCustomer = customers.find((c) => c.id === batch.customerId) ?? null;
+  const selectedWb = weighbridges.find((w) => w.id === batch.weighbridgeId) ?? null;
 
-  const containerValid = isValidContainerNo(activeRow.containerNo);
-  const overCsc = isOverCscLimit(activeRow.vgmWt, activeRow.cscMaxWt);
+  const hasCustomerMismatch = Boolean(batch.customerId && !selectedCustomer);
+  const hasWbMismatch = Boolean(batch.weighbridgeId && !selectedWb);
 
-  const totalTare = batch.rows.reduce((s, r) => s + (Number(r.tareWt) || 0), 0);
-  const totalCargo = batch.rows.reduce((s, r) => s + (Number(r.cargoWt) || 0), 0);
-  const totalVgm = batch.rows.reduce((s, r) => s + (Number(r.vgmWt) || 0), 0);
-  const filledCount = batch.rows.filter((r) => r.fillStatus === 'filled').length;
-
-  const handleAddRow = () => {
+  const handleShipmentFieldChange = (patch: Partial<VgmBatch>) => {
     onUpdateBatch((prev) => ({
       ...prev,
-      rows: [
-        ...prev.rows,
-        createEmptyRow({
-          bookingNo: activeRow.bookingNo,
-          sizeCode: activeRow.sizeCode,
-          typeCode: activeRow.typeCode,
-          cscMaxWt: activeRow.cscMaxWt,
-        }),
-      ],
-      activeIndex: prev.rows.length,
+      ...patch,
+      rows: resetFilledStatuses(prev.rows),
     }));
-  };
-
-  const handleDuplicateRow = () => {
-    onUpdateBatch((prev) => {
-      const clone: VgmContainerRow = {
-        ...activeRow,
-        id: crypto.randomUUID(),
-        containerNo: '',
-        slipNo: '',
-        fillStatus: 'pending',
-      };
-      const rows = [...prev.rows];
-      rows.splice(activeIndex + 1, 0, clone);
-      return { ...prev, rows, activeIndex: activeIndex + 1 };
-    });
-  };
-
-  const handleRemoveRow = (index: number) => {
-    if (batch.rows.length <= 1) return;
-    onUpdateBatch((prev) => {
-      const rows = prev.rows.filter((_, idx) => idx !== index);
-      return {
-        ...prev,
-        rows,
-        activeIndex: Math.min(prev.activeIndex, rows.length - 1),
-      };
-    });
-  };
-
-  const handleApplyBookingToAll = () => {
-    const bkg = activeRow.bookingNo.trim().toUpperCase();
-    if (!bkg) return;
-    onUpdateBatch((prev) => ({
-      ...prev,
-      rows: prev.rows.map((r) => ({ ...r, bookingNo: bkg })),
-    }));
-  };
-
-  const handleNextPending = () => {
-    const nextIdx = batch.rows.findIndex(
-      (r, idx) => idx > activeIndex && r.fillStatus !== 'filled',
-    );
-    const wrapIdx =
-      nextIdx !== -1
-        ? nextIdx
-        : batch.rows.findIndex((r) => r.fillStatus !== 'filled');
-    if (wrapIdx !== -1) {
-      onUpdateBatch((prev) => ({ ...prev, activeIndex: wrapIdx }));
-    }
   };
 
   return (
-    <>
-      <div class="status-strip">
-        <div class="status-label">
-          {multi ? `Batch (${batch.rows.length})` : 'Single Container'}
-          {multi && (
-            <span class="status-sub">
-              {' '}
-              • {filledCount}/{batch.rows.length} filled
-            </span>
-          )}
-        </div>
-        {!multi && (
-          <button type="button" class="mini-btn primary" onClick={handleAddRow}>
-            <Icons.Plus />
-            <span>Add Container</span>
-          </button>
-        )}
-      </div>
-
+    <div style="display:flex;flex-direction:column;gap:12px;">
       <div class="section-card">
-        <div class="section-title">Shipment Details</div>
+        <div class="section-head">
+          <span class="section-title">Shipment &amp; Party Details</span>
+          <span class="badge neutral">
+            {batch.rows.length} {batch.rows.length === 1 ? 'Container' : 'Containers'}
+          </span>
+        </div>
 
         <div class="grid-2">
           <label class="field">
-            <span>Shipping Line</span>
+            <span>Shipping Line (ODeX)</span>
             <select
+              disabled={busy}
               value={batch.shippingLineId}
               onChange={(e) => {
                 const sel = e.target as HTMLSelectElement;
-                onUpdateBatch((p) => ({
-                  ...p,
-                  shippingLineId: sel.value,
-                  shippingLineName: sel.options[sel.selectedIndex]?.text ?? '',
-                }));
+                const label = sel.options[sel.selectedIndex]?.textContent ?? '';
+                handleShipmentFieldChange({ shippingLineId: sel.value, shippingLineName: label });
               }}
             >
-              <option value="">Select</option>
-              {shippingLines.map((line) => (
-                <option key={line.id} value={line.id}>
-                  {line.name}
+              <option value="">-- Select from ODeX --</option>
+              {shippingLines.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
           </label>
 
           <label class="field">
-            <span>Shipper Type</span>
-            <select
-              value={batch.shipperType}
-              onChange={(e) =>
-                onUpdateBatch((p) => ({
-                  ...p,
-                  shipperType: (e.target as HTMLSelectElement).value as 'S' | 'O',
-                }))
-              }
-            >
-              <option value="O">Third Party</option>
-              <option value="S">Self</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <div class="field-label-row">
-              <span>Customer</span>
-              <button
-                type="button"
-                class="link-btn"
-                onClick={() => onSwitchTab('customers')}
-              >
-                <span>Manage</span>
-                <Icons.ArrowRight />
-              </button>
-            </div>
-            <select
-              value={batch.customerId}
-              onChange={(e) =>
-                onUpdateBatch((p) => ({
-                  ...p,
-                  customerId: (e.target as HTMLSelectElement).value,
-                }))
-              }
-            >
-              {customers.length === 0 ? (
-                <option value="">None saved</option>
-              ) : (
-                customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.isSample ? ' (Sample)' : ''}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-
-          <label class="field">
-            <div class="field-label-row">
-              <span>Weighbridge</span>
-              <button
-                type="button"
-                class="link-btn"
-                onClick={() => onSwitchTab('weighbridges')}
-              >
-                <span>Manage</span>
-                <Icons.ArrowRight />
-              </button>
-            </div>
-            <select
-              value={batch.weighbridgeId}
-              onChange={(e) =>
-                onUpdateBatch((p) => ({
-                  ...p,
-                  weighbridgeId: (e.target as HTMLSelectElement).value,
-                }))
-              }
-            >
-              {weighbridges.length === 0 ? (
-                <option value="">None saved</option>
-              ) : (
-                weighbridges.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                    {w.isSample ? ' (Sample)' : ''}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Cargo Type</span>
-            <select
-              value={batch.cargoType}
-              onChange={(e) =>
-                onUpdateBatch((p) => ({
-                  ...p,
-                  cargoType: (e.target as HTMLSelectElement).value as CargoTypeCode,
-                }))
-              }
-            >
-              {Object.entries(CARGO_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label class="field">
-            <span>Method</span>
-            <select
-              value={batch.method}
-              onChange={(e) =>
-                onUpdateBatch((p) => ({
-                  ...p,
-                  method: (e.target as HTMLSelectElement).value as 'M1' | 'M2',
-                }))
-              }
-            >
-              <option value="M1">Method 1</option>
-              <option value="M2">Method 2</option>
-            </select>
-          </label>
-        </div>
-
-        {batch.cargoType === 'HAZ' && (
-          <div class="grid-2">
-            <label class="field">
-              <span>IMO Class</span>
-              <select
-                value={batch.imoNo}
-                onChange={(e) =>
-                  onUpdateBatch((p) => ({
-                    ...p,
-                    imoNo: (e.target as HTMLSelectElement).value,
-                  }))
-                }
-              >
-                <option value="">Select</option>
-                {IMO_CLASSES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label class="field">
-              <span>UN No.</span>
-              <input
-                type="text"
-                placeholder="1203"
-                value={batch.unNo}
-                onInput={(e) =>
-                  onUpdateBatch((p) => ({ ...p, unNo: (e.target as HTMLInputElement).value }))
-                }
-              />
-            </label>
-          </div>
-        )}
-      </div>
-
-      {multi && (
-        <div class="section-card">
-          <div class="section-head">
-            <span class="section-title">Containers ({batch.rows.length})</span>
-            <div class="btn-row">
-              {filledCount < batch.rows.length && (
-                <button type="button" class="mini-btn" onClick={handleNextPending}>
-                  <span>Next</span>
-                  <Icons.ArrowRight />
-                </button>
-              )}
-              <button type="button" class="mini-btn" onClick={handleDuplicateRow}>
-                <Icons.Copy />
-                <span>Clone</span>
-              </button>
-              <button type="button" class="mini-btn primary" onClick={handleAddRow}>
-                <Icons.Plus />
-                <span>Add</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="batch-summary">
-            <div class="stat-chip">
-              <div class="stat-label">Count</div>
-              <div class="stat-val">{batch.rows.length}</div>
-            </div>
-            <div class="stat-chip">
-              <div class="stat-label">Tare</div>
-              <div class="stat-val">{formatWeight(totalTare)}</div>
-            </div>
-            <div class="stat-chip">
-              <div class="stat-label">Cargo</div>
-              <div class="stat-val">{formatWeight(totalCargo)}</div>
-            </div>
-            <div class="stat-chip">
-              <div class="stat-label">Total VGM</div>
-              <div class="stat-val">{formatWeight(totalVgm)} KG</div>
-            </div>
-          </div>
-
-          <div class="roster-table-wrap">
-            <table class="roster-table">
-              <thead>
-                <tr>
-                  <th style="width:30px;">#</th>
-                  <th>Container No.</th>
-                  <th>Size</th>
-                  <th class="num-col">VGM (KG)</th>
-                  <th>Status</th>
-                  <th style="width:38px;"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {batch.rows.map((r, idx) => (
-                  <tr
-                    key={r.id}
-                    class={`roster-row ${idx === activeIndex ? 'active' : ''}`}
-                    onClick={() => onUpdateBatch((p) => ({ ...p, activeIndex: idx }))}
-                  >
-                    <td>{idx + 1}</td>
-                    <td>
-                      <strong>{r.containerNo || '—'}</strong>
-                    </td>
-                    <td>
-                      {SIZE_SHORT[r.sizeCode]} {TYPE_SHORT[r.typeCode]}
-                    </td>
-                    <td class="num-col">{formatWeight(r.vgmWt)}</td>
-                    <td>
-                      <span class={`badge ${r.fillStatus}`}>
-                        {r.fillStatus === 'filled' ? 'Filled' : 'Pending'}
-                      </span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        class="mini-btn danger icon-only"
-                        title="Remove"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveRow(idx);
-                        }}
-                      >
-                        <Icons.Trash />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      <div class="section-card white">
-        <div class="section-head">
-          <span class="section-title">
-            {multi ? `Container #${activeIndex + 1} of ${batch.rows.length}` : 'Container Details'}
-          </span>
-          {multi && activeRow.bookingNo.trim() && (
-            <button type="button" class="link-btn" onClick={handleApplyBookingToAll}>
-              Apply Booking # to All
-            </button>
-          )}
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Booking No. *</span>
+            <span>
+              Booking No. <span class="req">*</span>
+            </span>
             <input
               type="text"
-              placeholder="EBKG19519591"
-              value={activeRow.bookingNo}
+              class="mono"
+              disabled={busy}
+              value={batch.bookingNo}
+              placeholder="e.g. KAS587883JKR"
               onInput={(e) =>
-                onUpdateRow(activeIndex, {
+                handleShipmentFieldChange({
                   bookingNo: (e.target as HTMLInputElement).value.toUpperCase(),
                 })
               }
@@ -451,156 +111,190 @@ export function VgmEntryView({
           </label>
 
           <label class="field">
-            <span>Container No. *</span>
-            <input
-              type="text"
-              class={!containerValid ? 'invalid' : ''}
-              placeholder="TXGU8834456"
-              maxLength={11}
-              value={activeRow.containerNo}
-              onInput={(e) =>
-                onUpdateRow(activeIndex, {
-                  containerNo: (e.target as HTMLInputElement).value.toUpperCase(),
-                })
-              }
-            />
-            {!containerValid && <span class="warn-txt">4 letters + 7 digits</span>}
-          </label>
-        </div>
-
-        <div class="grid-3">
-          <label class="field">
-            <span>Size</span>
+            <span style="display:flex;justify-content:space-between;align-items:center;">
+              <span>
+                Customer / Shipper <span class="req">*</span>
+              </span>
+              <button type="button" class="link-btn" disabled={busy} onClick={() => onNavigateTab('customers')}>
+                Manage
+              </button>
+            </span>
             <select
-              value={activeRow.sizeCode}
-              onChange={(e) =>
-                onUpdateRow(activeIndex, {
-                  sizeCode: (e.target as HTMLSelectElement).value as ContainerSizeCode,
-                })
-              }
+              disabled={busy}
+              value={selectedCustomer ? selectedCustomer.id : ''}
+              onChange={(e) => handleShipmentFieldChange({ customerId: (e.target as HTMLSelectElement).value })}
             >
-              {Object.entries(SIZE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
+              <option value="">-- Select Customer --</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.regNo || 'No Reg'})
                 </option>
               ))}
             </select>
+            {hasCustomerMismatch && <small style="color:#b91c1c;">Saved customer missing; re-select above.</small>}
+            {selectedCustomer?.isSample && (
+              <small style="color:#9a3412;">Sample customer active — replace with real party before filing.</small>
+            )}
           </label>
 
           <label class="field">
-            <span>Type</span>
+            <span style="display:flex;justify-content:space-between;align-items:center;">
+              <span>
+                Weighbridge <span class="req">*</span>
+              </span>
+              <button type="button" class="link-btn" disabled={busy} onClick={() => onNavigateTab('weighbridges')}>
+                Manage
+              </button>
+            </span>
             <select
-              value={activeRow.typeCode}
-              onChange={(e) =>
-                onUpdateRow(activeIndex, {
-                  typeCode: (e.target as HTMLSelectElement).value as ContainerTypeCode,
-                })
-              }
+              disabled={busy}
+              value={selectedWb ? selectedWb.id : ''}
+              onChange={(e) => handleShipmentFieldChange({ weighbridgeId: (e.target as HTMLSelectElement).value })}
             >
-              {Object.entries(TYPE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
+              <option value="">-- Select Weighbridge --</option>
+              {weighbridges.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.regNo || 'No Reg'})
                 </option>
               ))}
             </select>
-          </label>
-
-          <label class="field">
-            <span>CSC Max (KG)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="32500"
-              value={activeRow.cscMaxWt}
-              onInput={(e) =>
-                onUpdateRow(activeIndex, {
-                  cscMaxWt: (e.target as HTMLInputElement).value,
-                })
-              }
-            />
+            {hasWbMismatch && <small style="color:#b91c1c;">Saved weighbridge missing; re-select above.</small>}
+            {selectedWb?.isSample && (
+              <small style="color:#9a3412;">Sample weighbridge active — replace with real site before filing.</small>
+            )}
           </label>
         </div>
 
-        <div class="grid-3">
+        <div style="margin-top:8px;">
           <label class="field">
-            <span>Tare (KG)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="3700"
-              value={activeRow.tareWt}
-              onInput={(e) =>
-                onUpdateRow(activeIndex, {
-                  tareWt: (e.target as HTMLInputElement).value,
-                })
-              }
-            />
-          </label>
-
-          <label class="field">
-            <span>Cargo (KG)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="5010"
-              value={activeRow.cargoWt}
-              onInput={(e) =>
-                onUpdateRow(activeIndex, {
-                  cargoWt: (e.target as HTMLInputElement).value,
-                })
-              }
-            />
-          </label>
-
-          <label class="field">
-            <span>VGM (KG) *</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              class={overCsc ? 'invalid' : ''}
-              placeholder="8710"
-              value={activeRow.vgmWt}
-              onInput={(e) =>
-                onUpdateRow(activeIndex, {
-                  vgmWt: (e.target as HTMLInputElement).value,
-                })
-              }
-            />
-            {overCsc && <span class="warn-txt">Exceeds CSC Max</span>}
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Slip No.</span>
-            <input
-              type="text"
-              placeholder="57884"
-              value={activeRow.slipNo}
-              onInput={(e) =>
-                onUpdateRow(activeIndex, {
-                  slipNo: (e.target as HTMLInputElement).value,
-                })
-              }
-            />
-          </label>
-
-          <label class="field">
-            <span>Weighing Date &amp; Time</span>
-            <input
-              type="datetime-local"
-              value={toDatetimeLocal(activeRow.weighingDateTime)}
+            <span>Weighing Method</span>
+            <select
+              disabled={busy}
+              value={batch.method}
               onChange={(e) =>
-                onUpdateRow(activeIndex, {
-                  weighingDateTime: fromDatetimeLocal(
-                    (e.target as HTMLInputElement).value,
-                  ),
-                })
+                handleShipmentFieldChange({ method: ((e.target as HTMLSelectElement).value === '2' ? '2' : '1') })
               }
-            />
+            >
+              <option value="1">Method-1 (Weighed Packed Container)</option>
+              <option value="2">Method-2 (Calculated Cargo + Tare)</option>
+            </select>
           </label>
         </div>
       </div>
-    </>
+
+      <div class="section-card">
+        <div class="section-head">
+          <span class="section-title">
+            Container Roster ({batch.rows.length}) &bull; Total VGM: {totals.totalVgm} kg
+          </span>
+          <div class="btn-row">
+            <button
+              type="button"
+              class="mini-btn"
+              disabled={busy}
+              title="Copy Size/Type/CSC/Cargo specs to a blank container row"
+              onClick={() =>
+                onUpdateBatch((prev) => {
+                  const source = prev.rows[activeIndex] ?? createEmptyRow();
+                  const rows = [...prev.rows, cloneRowForNewContainer(source)];
+                  return { ...prev, rows, activeIndex: rows.length - 1 };
+                })
+              }
+            >
+              <Icons.Copy /> Duplicate Specs
+            </button>
+            <button
+              type="button"
+              class="mini-btn primary"
+              disabled={busy}
+              onClick={() =>
+                onUpdateBatch((prev) => {
+                  const rows = [...prev.rows, createEmptyRow()];
+                  return { ...prev, rows, activeIndex: rows.length - 1 };
+                })
+              }
+            >
+              <Icons.Plus /> Add Row
+            </button>
+          </div>
+        </div>
+
+        <div class="roster-list">
+          {batch.rows.map((row, idx) => {
+            const isActive = idx === activeIndex;
+            const badge = statusBadgeMeta(row.status);
+            const hasData = Boolean(row.containerNo || row.vgmWt || row.weighBridgeSlip);
+            return (
+              <div key={row.id} class={`roster-row${isActive ? ' active' : ''}`}>
+                <button
+                  type="button"
+                  class="roster-main"
+                  style="background:none;border:0;padding:0;text-align:left;cursor:pointer;"
+                  disabled={busy}
+                  onClick={() => onUpdateBatch((prev) => ({ ...prev, activeIndex: idx }))}
+                >
+                  <div class="roster-title">
+                    <span class="badge neutral">#{idx + 1}</span>
+                    <span class="mono">{row.containerNo || 'NEW CONTAINER'}</span>
+                    <span class="badge neutral">{row.containerSize}</span>
+                    <span class="badge neutral">{CARGO_TYPE_DOC_LABEL[row.cargoType] || row.cargoType}</span>
+                    <span class={badge.cls}>{badge.label}</span>
+                  </div>
+                  <div class="roster-meta">
+                    VGM: <strong>{row.vgmWt ? `${row.vgmWt} kg` : 'Not set'}</strong>
+                    {row.weighBridgeSlip ? ` • Slip: ${row.weighBridgeSlip}` : ''}
+                    {row.weighingDateTime ? ` • ${row.weighingDateTime}` : ''}
+                  </div>
+                </button>
+                <div class="btn-row">
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    disabled={busy}
+                    title={row.status === 'done' ? 'Mark as Pending' : 'Mark manually saved on ODeX'}
+                    onClick={() =>
+                      onUpdateRow(idx, {
+                        status: row.status === 'done' ? 'pending' : 'done',
+                      })
+                    }
+                  >
+                    <Icons.Check /> {row.status === 'done' ? 'Saved' : 'Mark Saved'}
+                  </button>
+                  {batch.rows.length > 1 &&
+                    (hasData ? (
+                      <ConfirmDeleteButton
+                        iconOnly
+                        confirmLabel="Remove?"
+                        disabled={busy}
+                        title="Remove container"
+                        onConfirm={() => onRemoveRow(idx)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        class="mini-btn danger icon-only"
+                        disabled={busy}
+                        title="Remove empty container"
+                        onClick={() => onRemoveRow(idx)}
+                      >
+                        <Icons.Trash />
+                      </button>
+                    ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <ContainerForm
+        row={activeRow}
+        activeIndex={activeIndex}
+        method={batch.method}
+        method2EnabledOnOdex={method2EnabledOnOdex}
+        disabled={busy}
+        onUpdateRow={onUpdateRow}
+      />
+    </div>
   );
 }

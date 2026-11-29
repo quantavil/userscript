@@ -207,9 +207,12 @@ export const WORKSPACE_CSS = /* css */ `
   .status-label { font-size: 12.5px; font-weight: 600; color: #0f2942; }
   .status-sub { font-weight: 500; color: #64748b; }
 
+  .grid-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .inline-pair { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .req { color: #dc2626; }
 
   .field {
     display: flex;
@@ -283,10 +286,22 @@ export const WORKSPACE_CSS = /* css */ `
     border-bottom: 1px solid #e2e8f0;
   }
   .roster-table td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-  .roster-row { cursor: pointer; }
+  .roster-list { display: flex; flex-direction: column; gap: 6px; }
+  .roster-row {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: #ffffff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
   .roster-row:hover { background: #f8fafc; }
-  .roster-row.active { background: #e0f2fe; }
-  .roster-row:last-child td { border-bottom: none; }
+  .roster-row.active { border-color: #0284c7; background: #f0f9ff; }
+  .roster-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .roster-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: #0f2942; }
+  .roster-meta { font-size: 11px; color: #475569; }
   .num-col { text-align: right !important; }
 
   .badge {
@@ -300,8 +315,10 @@ export const WORKSPACE_CSS = /* css */ `
     white-space: nowrap;
   }
   .badge.pending { background: #fef3c7; color: #92400e; }
-  .badge.filled { background: #dcfce7; color: #166534; }
+  .badge.filled { background: #dbeafe; color: #1e40af; }
+  .badge.done { background: #dcfce7; color: #166534; }
   .badge.sample { background: #e0e7ff; color: #3730a3; }
+  .badge.warn { background: #ffedd5; color: #9a3412; }
   .badge.neutral { background: #f1f5f9; color: #475569; }
 
   .dir-list { display: flex; flex-direction: column; gap: 10px; }
@@ -395,9 +412,27 @@ export const WORKSPACE_CSS = /* css */ `
     background: #ecfdf5;
     color: #065f46;
     font-weight: 500;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
   }
   .notice.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
   .notice.info { background: #f0f9ff; border-color: #bae6fd; color: #075985; }
+  .notice.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+  .notice-text { flex: 1; line-height: 1.4; white-space: pre-line; }
+  .odex-banner {
+    font-size: 11.5px;
+    padding: 8px 11px;
+    border-radius: 7px;
+    border: 1px solid #fed7aa;
+    background: #fff7ed;
+    color: #9a3412;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
 
   .panel-footer {
     padding: 12px 16px;
