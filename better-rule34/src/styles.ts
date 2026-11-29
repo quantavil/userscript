@@ -3,13 +3,11 @@ export const CSS = `
    Better Rule34Video - Industrial Brutalism + Erotic Latex Edition
    ========================================================================== */
 
-/* --- SITE-WIDE THEME ENHANCEMENTS --- */
 body {
   background: #08060a !important;
   color: #e5e5e9 !important;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
 }
-
 
 /* Header & Container Cleanup */
 .header {
@@ -18,11 +16,9 @@ body {
   box-shadow: 0 4px 20px rgba(255, 0, 85, 0.15) !important;
 }
 
-
 .logo a svg {
   filter: drop-shadow(0 0 8px rgba(255, 0, 85, 0.6));
 }
-
 
 .headline .title {
   font-family: 'JetBrains Mono', 'IBM Plex Mono', monospace !important;
@@ -33,8 +29,7 @@ body {
   padding-left: 10px;
 }
 
-
-/* Card Enhancements - Brutalist Erotic Precision Frame */
+/* Card Enhancements */
 .item.thumb {
   background: #0e0a14 !important;
   border: 1px solid rgba(255, 0, 85, 0.25) !important;
@@ -47,15 +42,12 @@ body {
   box-sizing: border-box !important;
 }
 
-
 .item.thumb:hover {
   transform: translateY(-3px) !important;
   border-color: #ff0055 !important;
   box-shadow: 0 8px 24px rgba(255, 0, 85, 0.35), 0 0 10px rgba(255, 0, 85, 0.15) !important;
 }
 
-
-.item.thumb a.th,
 .item.thumb .th {
   display: block !important;
   text-decoration: none !important;
@@ -64,8 +56,6 @@ body {
   outline: none !important;
 }
 
-
-.item.thumb .img.wrap_image,
 .item.thumb .wrap_image,
 .th .wrap_image {
   position: relative !important;
@@ -77,13 +67,11 @@ body {
   display: block !important;
 }
 
-
 .item.thumb .wrap_image img {
   width: 100% !important;
   height: auto !important;
   display: block !important;
 }
-
 
 .item.thumb .thumb_title {
   color: #f1f1f5 !important;
@@ -103,15 +91,11 @@ body {
   transition: color 0.15s ease !important;
 }
 
-
 .item.thumb:hover .thumb_title {
   color: #ff0055 !important;
 }
 
-
-
-
-/* Metadata Row (Clean 2-item layout: Rating on left, Views on right - NO overlap) */
+/* Metadata Row (Clean 2-item layout: Rating on left, Views on right) */
 .item.thumb .thumb_info,
 .item.thumb .video-card-meta {
   display: flex !important;
@@ -128,8 +112,6 @@ body {
   box-sizing: border-box !important;
 }
 
-
-/* Rating */
 .item.thumb .thumb_info .rating,
 .item.thumb .video-card-meta__rating {
   color: #00e676 !important;
@@ -140,7 +122,6 @@ body {
   white-space: nowrap !important;
 }
 
-
 .item.thumb .thumb_info .rating svg,
 .item.thumb .video-card-meta__rating svg {
   fill: #00e676 !important;
@@ -148,8 +129,6 @@ body {
   height: 12px !important;
 }
 
-
-/* Views (Explicitly targeting video-views-count so comment count is never matched) */
 .item.thumb .video-views-count,
 .item.thumb .video-card-meta__views {
   color: #a5a2b3 !important;
@@ -160,7 +139,6 @@ body {
   white-space: nowrap !important;
 }
 
-
 .item.thumb .video-views-count svg,
 .item.thumb .video-card-meta__views svg {
   fill: #a5a2b3 !important;
@@ -168,28 +146,17 @@ body {
   height: 12px !important;
 }
 
-
-/* HIDE "x min / hours ago" as requested */
-.item.thumb .thumb_info .added,
-.item.thumb .video-card-meta__date,
+/* Hide "x min / hours ago" and card comment counts */
 .item.thumb .added,
 .thumb_info .added,
 .video-card-meta__date {
   display: none !important;
-  visibility: hidden !important;
-  width: 0 !important;
-  height: 0 !important;
-  overflow: hidden !important;
-  pointer-events: none !important;
 }
 
-
-/* HIDE comments on cards only (watch-page #comments_box untouched) */
 .item.thumb .video-comments-count,
 .item.thumb [class*="comment" i] {
   display: none !important;
 }
-
 
 /* Suppress ads */
 .spot-thumb,
@@ -200,14 +167,9 @@ ins.adsbyjuicy {
   display: none !important;
 }
 
-
 .item.thumb[data-br34-hidden="true"] {
   display: none !important;
 }
-
-/* ==========================================================================
-   Better Rule34Video
-   ========================================================================== */
 
 /* Autopager status: loading, end of list, retry */
 .br34-sentinel { height: 1px; }
@@ -245,8 +207,7 @@ ins.adsbyjuicy {
   font: 800 10.5px/1.4 'JetBrains Mono', monospace; letter-spacing: 0.1em; user-select: none;
 }
 
-/* Watched cards: a dark, desaturated layer over the whole thumbnail.
-   It does not depend on which element or class the site uses for the image. */
+/* Watched cards: a dark, desaturated layer over the whole thumbnail */
 .item.thumb.br34-watched .wrap_image::after {
   content: "";
   position: absolute;
@@ -258,7 +219,8 @@ ins.adsbyjuicy {
   pointer-events: none;
 }
 .item.thumb.br34-watched .thumb_title,
-.item.thumb.br34-watched .thumb_info { opacity: 0.5; }
+.item.thumb.br34-watched .thumb_info,
+.item.thumb.br34-watched .video-card-meta { opacity: 0.5; }
 .item.thumb .wrap_image .time,
 .item.thumb .wrap_image .quality,
 .item.thumb .wrap_image .sound,

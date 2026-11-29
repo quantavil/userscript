@@ -1,5 +1,11 @@
 import { cleanAds } from './adcleaner';
-import { AutoPager, findVideosContainer, isListingPage, readActiveSort, unclipBodyOverflow } from './autopager';
+import {
+  AutoPager,
+  findVideosContainer,
+  isListingPage,
+  readActiveSort,
+  unclipBodyOverflow,
+} from './autopager';
 import { AutoplayController } from './autoplay';
 import { decorateCard, paintCard } from './cardmark';
 import { hardenAnchorsIn, initNewTab } from './newtab';
@@ -7,9 +13,9 @@ import { cardIdOf, extractCardData, isAdCard, matchesClientFilter } from './pars
 import { isPaginationKey, stripPageSegment } from './routes';
 import { SheetFilter } from './sheetfilter';
 import { CSS } from './styles';
+import type { CardData, FilterState } from './types';
 import { isWatched, onWatchChange } from './watchstore';
 import { attachWatchTracker, mountWatchToggle } from './watchtrack';
-import type { CardData, FilterState } from './types';
 
 /** Previews playing at once. Phones decode fewer clips at a time. */
 const MAX_ACTIVE_PREVIEWS = window.matchMedia?.('(pointer: coarse)').matches ? 6 : 12;
@@ -36,7 +42,9 @@ let scanTimer = 0;
 
 /** Data saver on: no autoplay. */
 function saveDataOn(): boolean {
-  return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+  return (
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
+  );
 }
 
 function injectStyles(): void {
@@ -64,9 +72,10 @@ function adopt(el: HTMLElement): void {
 
 function scanCards(): void {
   const container = findVideosContainer();
-  if (!container) return;
-  for (const el of container.querySelectorAll<HTMLElement>('.item.thumb')) adopt(el);
-  for (const el of [...managed.keys()]) {
+  if (container) {
+    for (const el of container.querySelectorAll<HTMLElement>('.item.thumb')) adopt(el);
+  }
+  for (const el of Array.from(managed.keys())) {
     if (el.isConnected) continue;
     managed.delete(el);
     autoplay?.unobserve(el);
@@ -82,6 +91,7 @@ function applyFilter(): void {
     if (ok) visible++;
   }
   filterBar?.setCount(visible, managed.size);
+  autoplay?.refresh();
 }
 
 function syncWatchState(): void {
@@ -95,7 +105,7 @@ function syncUrlSort(sortBy: string | null): void {
     const url = new URL(window.location.href);
     if (sortBy) url.searchParams.set('sort_by', sortBy);
     else url.searchParams.delete('sort_by');
-    for (const k of [...url.searchParams.keys()]) {
+    for (const k of Array.from(url.searchParams.keys())) {
       if (isPaginationKey(k)) url.searchParams.delete(k);
     }
     url.pathname = stripPageSegment(url.pathname);
@@ -105,32 +115,35 @@ function syncUrlSort(sortBy: string | null): void {
   }
 }
 
-/** Id of the first real card on the page. Ad cards have no id and are skipped. */
-function firstCardId(): string {
+/** Top `limit` real card ids on the page. Ad cards have no id and are skipped. */
+function topCardIds(limit: number): string[] {
+  const ids: string[] = [];
   for (const el of findVideosContainer()?.querySelectorAll<HTMLElement>('.item.thumb') ?? []) {
     const id = cardIdOf(el);
-    if (id) return id;
+    if (!id) continue;
+    ids.push(id);
+    if (ids.length >= limit) break;
   }
-  return '';
+  return ids;
 }
 
 /**
- * Identifies the list on screen: page, filters, sort, and newest card. It changes when the
- * site swaps the list, whether that came from a sort, a filter, or Apply in the sheet.
+ * Identifies the list on screen: page, filters, sort, and leading cards. It changes when
+ * the site swaps the list, whether that came from a sort, a filter, or Apply in the sheet.
  */
 function currentListKey(): string {
   const params = new URLSearchParams(window.location.search);
-  for (const k of [...params.keys()]) {
+  for (const k of Array.from(params.keys())) {
     if (isPaginationKey(k) || k === 'sort_by') params.delete(k);
   }
-  return `${window.location.pathname}?${params}|${readActiveSort(document) ?? ''}|${firstCardId()}`;
+  return `${window.location.pathname}?${params}|${readActiveSort(document) ?? ''}|${topCardIds(5).join(',')}`;
 }
 
 /** Puts the rating and views pills into the ALL FILTERS sheet body, if the sheet is on the page. */
 function mountSheetControls(): void {
   if (!filterBar) return;
   for (const body of document.querySelectorAll<HTMLElement>('.fs-sheet__body')) {
-    if (body.querySelector(SHEET_MARK)) {
+    if (body.querySelector('[data-sec="date"]') && body.querySelector('[data-sec="dur"]')) {
       filterBar.mount(body);
       return;
     }
@@ -154,6 +167,11 @@ function reloadList(): void {
   refresh();
   autoPager?.reset();
   lastListKey = currentListKey();
+}
+
+function syncList(): void {
+  if (currentListKey() !== lastListKey) reloadList();
+  else refresh();
 }
 
 function onFilterChange(filter: FilterState): void {
@@ -191,7 +209,8 @@ function boot(): void {
     maxActive: MAX_ACTIVE_PREVIEWS,
     minRatio: MIN_VISIBLE_RATIO,
     enabled: !saveDataOn(),
-    isEligible: (card) => !card.classList.contains('br34-watched'),
+    isEligible: (card) =>
+      !card.classList.contains('br34-watched') && card.dataset.br34Hidden !== 'true',
   });
   if (!watchSubscribed) {
     watchSubscribed = true;
@@ -205,28 +224,37 @@ function boot(): void {
     lastListKey = currentListKey();
     return;
   }
-  if (currentListKey() !== lastListKey) reloadList();
-  else refresh();
+  syncList();
 }
 
 function scheduleScan(): void {
   window.clearTimeout(scanTimer);
   scanTimer = window.setTimeout(() => {
     if (!isListingPage()) return;
-    // Cards that arrived after the first boot: set the page up now.
     if (!filterBar) {
       boot();
       return;
     }
-    if (currentListKey() !== lastListKey) reloadList();
-    else refresh();
+    syncList();
   }, SCAN_DELAY_MS);
 }
 
+function hasSelector(nodes: NodeList, selector: string): boolean {
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement)) continue;
+    if (node.matches(selector) || node.querySelector(selector)) return true;
+  }
+  return false;
+}
+
 // Clear all in the ALL FILTERS sheet also clears the min rating and views.
-document.addEventListener('click', (e) => {
-  if (e.target instanceof Element && e.target.closest(SHEET_RESET)) filterBar?.reset();
-});
+document.addEventListener(
+  'click',
+  (e) => {
+    if (e.target instanceof Element && e.target.closest(SHEET_RESET)) filterBar?.reset();
+  },
+  true,
+);
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
@@ -234,14 +262,14 @@ else boot();
 window.addEventListener('load', boot);
 
 new MutationObserver((mutations) => {
-  if (autoPager?.getIsAppending()) return;
+  const appending = autoPager?.getIsAppending() ?? false;
   let cards = false;
   let sheet = false;
   for (const m of mutations) {
-    for (const node of m.addedNodes) {
-      if (!(node instanceof HTMLElement)) continue;
-      cards ||= node.matches('.item.thumb') || !!node.querySelector('.item.thumb');
-      sheet ||= node.matches(SHEET_MARK) || !!node.querySelector(SHEET_MARK);
+    sheet ||= hasSelector(m.addedNodes, SHEET_MARK);
+    if (!appending) {
+      cards ||=
+        hasSelector(m.addedNodes, '.item.thumb') || hasSelector(m.removedNodes, '.item.thumb');
     }
   }
   if (sheet) mountSheetControls();

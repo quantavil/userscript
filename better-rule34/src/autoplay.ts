@@ -9,7 +9,11 @@ interface RankedItem<T> {
 }
 
 /** The `max` most visible items at or above `minRatio`, most visible first. */
-export function pickTop<T>(items: ReadonlyArray<RankedItem<T>>, max: number, minRatio: number): T[] {
+export function pickTop<T>(
+  items: ReadonlyArray<RankedItem<T>>,
+  max: number,
+  minRatio: number,
+): T[] {
   return items
     .filter((c) => c.ratio >= minRatio)
     .sort((a, b) => b.ratio - a.ratio)
@@ -35,7 +39,9 @@ const RETRY_DELAY_MS = 1500;
 
 /** The preview clip URL. Read at play time because the site can set it after the card appears. */
 function previewUrlOf(wrap: HTMLElement): string | null {
-  return wrap.dataset.preview || wrap.closest<HTMLElement>('[data-preview]')?.dataset.preview || null;
+  return (
+    wrap.dataset.preview || wrap.closest<HTMLElement>('[data-preview]')?.dataset.preview || null
+  );
 }
 
 export class AutoplayController {
@@ -81,7 +87,7 @@ export class AutoplayController {
   }
 
   unobserve(card: HTMLElement): void {
-    for (const [wrap, t] of [...this.tracked]) {
+    for (const [wrap, t] of Array.from(this.tracked)) {
       if (t.card !== card) continue;
       this.io?.unobserve(wrap);
       this.forget(wrap);
@@ -103,11 +109,11 @@ export class AutoplayController {
   }
 
   private reconcile(): void {
-    for (const t of [...this.tracked.values()]) {
+    for (const t of Array.from(this.tracked.values())) {
       if (!t.card.isConnected) this.unobserve(t.card);
     }
     if (!this.enabled || document.hidden) {
-      for (const wrap of [...this.players.keys()]) this.stop(wrap);
+      for (const wrap of Array.from(this.players.keys())) this.stop(wrap);
       return;
     }
     const candidates: RankedItem<HTMLElement>[] = [];
@@ -117,7 +123,7 @@ export class AutoplayController {
       candidates.push({ item: wrap, ratio: t.ratio });
     }
     const wanted = new Set(pickTop(candidates, this.maxActive, this.minRatio));
-    for (const wrap of [...this.players.keys()]) {
+    for (const wrap of Array.from(this.players.keys())) {
       if (!wanted.has(wrap)) this.stop(wrap);
     }
     for (const wrap of wanted) {

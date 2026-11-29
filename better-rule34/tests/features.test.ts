@@ -73,24 +73,37 @@ describe('sheet filter choices', () => {
   it('loads saved choices and falls back to Any when unreadable', () => {
     expect(loadFilter(null)).toEqual({ minRating: 0, minViews: 0 });
     expect(loadFilter('not json')).toEqual({ minRating: 0, minViews: 0 });
-    expect(loadFilter(JSON.stringify({ minRating: 'x', minViews: null }))).toEqual({ minRating: 0, minViews: 0 });
+    expect(loadFilter(JSON.stringify({ minRating: 'x', minViews: null }))).toEqual({
+      minRating: 0,
+      minViews: 0,
+    });
   });
 
   it('snaps saved values to the nearest choice and clamps out-of-range ones', () => {
-    expect(loadFilter(JSON.stringify({ minRating: 78, minViews: 4000 }))).toEqual({ minRating: 80, minViews: 5000 });
-    expect(loadFilter(JSON.stringify({ minRating: 500, minViews: -5 }))).toEqual({ minRating: 95, minViews: 0 });
+    expect(loadFilter(JSON.stringify({ minRating: 78, minViews: 4000 }))).toEqual({
+      minRating: 80,
+      minViews: 5000,
+    });
+    expect(loadFilter(JSON.stringify({ minRating: 500, minViews: -5 }))).toEqual({
+      minRating: 95,
+      minViews: 0,
+    });
     expect(nearestPreset(999999, VIEWS_PRESETS)).toBe(500000);
     expect(nearestPreset(72000, VIEWS_PRESETS)).toBe(75000);
     expect(nearestPreset(300, VIEWS_PRESETS)).toBe(0);
     expect(RATING_PRESETS).toEqual([0, 50, 60, 70, 75, 80, 85, 90, 95]);
-    expect(VIEWS_PRESETS).toEqual([0, 1000, 5000, 10000, 25000, 50000, 75000, 100000, 250000, 500000]);
+    expect(VIEWS_PRESETS).toEqual([
+      0, 1000, 5000, 10000, 25000, 50000, 75000, 100000, 250000, 500000,
+    ]);
   });
 
   it('ignores the removed sound and autoplay settings', () => {
-    expect(loadFilter(JSON.stringify({ minRating: 70, soundOnly: true, autoplay: false }))).toEqual({
-      minRating: 70,
-      minViews: 0,
-    });
+    expect(loadFilter(JSON.stringify({ minRating: 70, soundOnly: true, autoplay: false }))).toEqual(
+      {
+        minRating: 70,
+        minViews: 0,
+      },
+    );
   });
 
   it('labels choices', () => {
@@ -145,7 +158,9 @@ describe('watch store', () => {
     expect(parseWatchMap('not json')).toEqual({});
     expect(parseWatchMap('[1,2]')).toEqual({});
     expect(
-      parseWatchMap(JSON.stringify({ '1': { at: 5, manual: true }, x: { at: 1 }, '2': { at: 'no' } })),
+      parseWatchMap(
+        JSON.stringify({ '1': { at: 5, manual: true }, x: { at: 1 }, '2': { at: 'no' } }),
+      ),
     ).toEqual({ '1': { at: 5, manual: true } });
   });
 

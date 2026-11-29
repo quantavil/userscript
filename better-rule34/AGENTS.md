@@ -3,6 +3,7 @@
 Guidance for development in `better-rule34`.
 
 ## Architecture & Modules
+
 - `src/main.ts`: Main bootloader, MutationObserver, card lifecycle (`adopt`, `scanCards`), sheet controls mounting, list swap detection (`currentListKey`), and filter coordination.
 - `src/sheetfilter.ts`: Native-looking minimum rating and views pills mounted directly inside the site's "ALL FILTERS" drawer/sheet (`.fs-sheet__body`). Presets snap on load and persist in localStorage.
   - `RATING_PRESETS`: `[0, 50, 60, 70, 75, 80, 85, 90, 95]` (0 = 'Any', 50%+ to 95%+).
@@ -20,7 +21,8 @@ Guidance for development in `better-rule34`.
 - `src/types.ts`: TypeScript contracts for `CardData` and `FilterState`.
 
 ## Critical Constraints & Gotchas
+
 - **Ad Detection False Positives**: `isAdCard` must ONLY match genuine ad indicators (ad network domains, iframes, spot classes, "AD" headers). It must never assume cards lacking `/video/` links are ads, as album cards (`/album/`) and playlist cards (`/playlist/`) share `.item.thumb`.
 - **KVS CMS Pagination**: The site uses both path-based pagination (`/latest-updates/2/`) and search query pagination (`?from_videos=2`). Stale offsets (`from`, `from_videos`, `page`, `p`) must be stripped when advancing pages.
 - **Scroll Clipping**: The site wraps body contents in a div with `overflow: hidden`, which breaks `IntersectionObserver` viewport intersections. `unclipBodyOverflow()` resets this wrapper to `overflow: visible`.
-- **Runtime**: Run tests with `bun test` and build with `bun run build`. Do not commit `package-lock.json` — use `bun.lock`.
+- **Runtime**: Run `bun run check` (`tsc --noEmit`, `bun test`, `vp check`, `knip`, and `vp build`) and `bun run smoke/run-smoke.mjs` before committing. Do not commit `package-lock.json` — use `bun.lock`.

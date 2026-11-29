@@ -1,9 +1,6 @@
 # Better Rule34Video
 
-> **NOTE (user):** `@match` is currently pointed at the placeholder host
-> `rule35video.com`. To switch back to Rule34, change the two match lines in
-> `vite.config.ts` back to `rule34video.com`, run `bun run build`, and
-> reinstall the userscript.
+> **NOTE:** `@match` includes both `rule34video.com` and `rule35video.com`.
 
 Adds in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup.
 
@@ -22,15 +19,16 @@ Adds in-sheet minimum rating and view count filters, seamless infinite scroll, v
 ## Development
 
 ```bash
-bun install        # or: npm install
+bun install        # install dependencies
 bun test           # unit tests
 bun run typecheck  # tsc
+bun run check      # typecheck, tests, format/lint, knip, and build
 bun run build      # writes dist/better-rule34.user.js
 ```
 
 ## Smoke test
 
-After a build, `npm i --no-save jsdom && node smoke/run-smoke.mjs` runs the built script against small fixtures in a simulated DOM. It covers the sheet controls, marking and greying, autoplay and retries, auto next page, list swaps, and watch tracking on the video page. It does not test the live site.
+After a build, `bun run smoke/run-smoke.mjs` runs the built script against small fixtures in a simulated DOM. It covers the sheet controls, min rating and min views filters, marking and greying, autoplay and retries, auto next page, list swaps, and watch tracking on the video page. It does not test the live site.
 
 ## Installation
 

@@ -14,8 +14,7 @@
     "noUnusedParameters": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["vite-plugin-monkey/client", "bun-types"]
+    "types": ["vite-plugin-monkey/client", "bun"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "vite.config.ts"]
 }
-

@@ -2,17 +2,37 @@
  * Shared route helpers for Rule34Video (KVS CMS) listing URLs.
  *
  * Single source of truth for entity/catalog route shapes so autopager and
- * archive logic cannot drift apart. All functions are pure and unit-tested.
+ * list-key logic cannot drift apart. All functions are pure and unit-tested.
  */
 
-/** Listing namespaces that address an entity: /tags/:id/, /categories/:slug/, ... */
 const ENTITY_SEGMENTS = ['tags', 'categories', 'models', 'channels', 'playlists'] as const;
+const NON_LISTING_SEGMENTS = new Set<string>([...ENTITY_SEGMENTS, 'video', 'videos']);
+const ENTITY_PATH_RE = new RegExp(
+  `^(\\/(?:${ENTITY_SEGMENTS.join('|')})\\/[^/]+)(?:\\/(\\d+))?\\/?$`,
+);
+const CATALOG_PATH_RE = /^(\/[^/]+)(?:\/(\d+))?\/?$/;
+const WATCH_PATH_RE = /^\/videos?\/\d+(?:\/|$)/;
 
-/** Watch pages are never listings and never carry a page segment. */
-const NON_LISTING_SEGMENTS = [...ENTITY_SEGMENTS, 'video'] as const;
+function parsePositiveInt(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
-function isNonListingSegment(segment: string): boolean {
-  return (NON_LISTING_SEGMENTS as readonly string[]).includes(segment);
+function parseListingPath(pathname: string): { base: string; page: number | null } | null {
+  if (!pathname || pathname === '/' || WATCH_PATH_RE.test(pathname)) return null;
+
+  const entityMatch = ENTITY_PATH_RE.exec(pathname);
+  if (entityMatch) {
+    return { base: entityMatch[1], page: parsePositiveInt(entityMatch[2]) };
+  }
+
+  const catalogMatch = CATALOG_PATH_RE.exec(pathname);
+  if (catalogMatch && !NON_LISTING_SEGMENTS.has(catalogMatch[1].slice(1))) {
+    return { base: catalogMatch[1], page: parsePositiveInt(catalogMatch[2]) };
+  }
+
+  return null;
 }
 
 /**
@@ -33,11 +53,8 @@ export function isPaginationKey(key: string): boolean {
  */
 export function stripPageSegment(pathname: string): string {
   if (!pathname || pathname === '/') return '/';
-  const entityMatch = /^\/(?:tags|categories|models|channels|playlists)\/[^/]+\/\d+\/?$/.exec(pathname);
-  if (entityMatch) return pathname.replace(/\/\d+\/?$/, '/');
-  const catalogMatch = /^\/([^/]+)\/\d+\/?$/.exec(pathname);
-  if (catalogMatch && !isNonListingSegment(catalogMatch[1])) return `/${catalogMatch[1]}/`;
-  return pathname;
+  const parsed = parseListingPath(pathname);
+  return parsed ? `${parsed.base}/` : pathname;
 }
 
 /**
@@ -45,17 +62,7 @@ export function stripPageSegment(pathname: string): string {
  * Returns null when the path carries no page number (page 1 or query paging).
  */
 export function pageNumberFromPath(pathname: string): number | null {
-  const entityMatch = /^\/(?:tags|categories|models|channels|playlists)\/[^/]+\/(\d+)\/?$/.exec(pathname);
-  if (entityMatch) {
-    const p = parseInt(entityMatch[1], 10);
-    if (!isNaN(p) && p > 0) return p;
-  }
-  const catalogMatch = /^\/([^/]+)\/(\d+)\/?$/.exec(pathname);
-  if (catalogMatch && !isNonListingSegment(catalogMatch[1])) {
-    const p = parseInt(catalogMatch[2], 10);
-    if (!isNaN(p) && p > 0) return p;
-  }
-  return null;
+  return parseListingPath(pathname)?.page ?? null;
 }
 
 /**
@@ -65,17 +72,8 @@ export function pageNumberFromPath(pathname: string): number | null {
  */
 export function appendPageToPath(pathname: string, pageNum: number): string {
   if (!pathname || pathname === '/') return `/latest-updates/${pageNum}/`;
-
-  const entityMatch = /^(\/(?:tags|categories|models|channels|playlists)\/[^/]+)(?:\/\d+)?\/?$/.exec(pathname);
-  if (entityMatch) return `${entityMatch[1]}/${pageNum}/`;
-
-  const catalogMatch = /^(\/[^/]+)(?:\/\d+)?\/?$/.exec(pathname);
-  if (catalogMatch && !isNonListingSegment(catalogMatch[1].slice(1))) {
-    return `${catalogMatch[1]}/${pageNum}/`;
-  }
-
+  const parsed = parseListingPath(pathname);
+  if (parsed) return `${parsed.base}/${pageNum}/`;
   if (/\/\d+\/?$/.test(pathname)) return pathname.replace(/\/\d+\/?$/, `/${pageNum}/`);
-  if (pathname.endsWith('/')) return `${pathname}${pageNum}/`;
-  return `${pathname}/${pageNum}/`;
+  return pathname.endsWith('/') ? `${pathname}${pageNum}/` : `${pathname}/${pageNum}/`;
 }
-

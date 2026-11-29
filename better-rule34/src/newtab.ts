@@ -1,16 +1,22 @@
+import { videoIdFromHref } from './parse';
+
 /**
  * Card links open in a new tab. A plain left-click is intercepted and opens the video in a
  * new tab. Middle-click and modifier clicks keep their native behavior.
  */
 
-export function hardenAnchor(a: HTMLAnchorElement): void {
+const VIDEO_LINK_SELECTOR = 'a[href*="/video/"], a[href*="/videos/"]';
+
+function hardenAnchor(a: HTMLAnchorElement): void {
   if (a.target !== '_blank') a.target = '_blank';
   const rel = (a.getAttribute('rel') || '').toLowerCase();
   if (!rel.includes('noopener')) a.setAttribute('rel', (rel ? `${rel} ` : '') + 'noopener');
 }
 
 export function hardenAnchorsIn(root: ParentNode): void {
-  for (const a of root.querySelectorAll<HTMLAnchorElement>('a[href*="/video/"]')) hardenAnchor(a);
+  for (const a of root.querySelectorAll<HTMLAnchorElement>(VIDEO_LINK_SELECTOR)) {
+    if (videoIdFromHref(a.getAttribute('href') || '')) hardenAnchor(a);
+  }
 }
 
 interface ClickModifiers {
@@ -40,8 +46,8 @@ export function initNewTab(scope: ParentNode = document): void {
     (e) => {
       const target = e.target instanceof Element ? e.target : null;
       if (!target || target.closest(OWN_CONTROLS)) return;
-      const anchor = target.closest<HTMLAnchorElement>('a[href*="/video/"]');
-      if (!anchor) return;
+      const anchor = target.closest<HTMLAnchorElement>(VIDEO_LINK_SELECTOR);
+      if (!anchor || !videoIdFromHref(anchor.getAttribute('href') || '')) return;
       hardenAnchor(anchor);
       if (!shouldNewTabClick(e)) return;
       e.preventDefault();

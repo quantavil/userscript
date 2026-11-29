@@ -1,5 +1,4 @@
 import { cleanAds } from './adcleaner';
-import { hardenAnchor } from './newtab';
 import { cardIdOf, isAdCard, parseKvsParameters, resolveNextPageUrl } from './parse';
 import { appendPageToPath, isPaginationKey, pageNumberFromPath } from './routes';
 
@@ -15,20 +14,20 @@ interface AutoPagerOptions {
 export function isListingPage(urlStr: string = window.location.href): boolean {
   try {
     const { pathname } = new URL(urlStr);
-    if (/\/video(\/|$)/.test(pathname)) return false;
+    if (/^\/video(\/|$)|^\/videos\/\d+(?:\/|$)/.test(pathname)) return false;
     return !/^\/(login|signup|invite|premium|static|info|feedback)/.test(pathname);
   } catch {
     return true;
   }
 }
 
-export function findVideosContainer(): HTMLElement | null {
+export function findVideosContainer(root: Document | Element = document): HTMLElement | null {
   return (
-    document.querySelector<HTMLElement>('.content_general .thumbs') ||
-    document.querySelector<HTMLElement>('[id^="custom_list_videos_"][id$="_items"].thumbs') ||
-    document.querySelector<HTMLElement>('.twocolumns .thumbs') ||
-    document.querySelector<HTMLElement>('.thumbs') ||
-    document.querySelector<HTMLElement>('[id$="_items"]')
+    root.querySelector<HTMLElement>('.content_general .thumbs') ||
+    root.querySelector<HTMLElement>('[id^="custom_list_videos_"][id$="_items"].thumbs') ||
+    root.querySelector<HTMLElement>('.twocolumns .thumbs') ||
+    root.querySelector<HTMLElement>('.thumbs') ||
+    root.querySelector<HTMLElement>('[id$="_items"]')
   );
 }
 
@@ -47,12 +46,18 @@ export function readActiveSort(root: Document | Element = document): string | nu
   const activeBtn = root.querySelector<HTMLElement>(
     '.filters-panel__section--sort .btn.active, .filters-panel .btn.active[data-parameters*="sort_by"]',
   );
-  const match = /(?:^|;)sort_by:([^;]*)(?:;|$)/.exec(activeBtn?.getAttribute('data-parameters') || '');
+  const match = /(?:^|;)sort_by:([^;]*)(?:;|$)/.exec(
+    activeBtn?.getAttribute('data-parameters') || '',
+  );
   return match?.[1] || null;
 }
 
 /** Builds the URL of page `nextPageNum`, keeping the listing base, query filters, and sort. */
-export function computeNextPageUrl(currentUrlStr: string, nextPageNum: number, sortBy?: string | null): string | null {
+export function computeNextPageUrl(
+  currentUrlStr: string,
+  nextPageNum: number,
+  sortBy?: string | null,
+): string | null {
   try {
     const url = new URL(currentUrlStr);
 
@@ -63,7 +68,7 @@ export function computeNextPageUrl(currentUrlStr: string, nextPageNum: number, s
 
     // Search routes page with ?from_videos=N.
     if (url.pathname.includes('/search/')) {
-      for (const k of [...url.searchParams.keys()]) {
+      for (const k of Array.from(url.searchParams.keys())) {
         if (isPaginationKey(k) && k !== 'from_videos') url.searchParams.delete(k);
       }
       url.searchParams.set('from_videos', String(nextPageNum));
@@ -72,7 +77,7 @@ export function computeNextPageUrl(currentUrlStr: string, nextPageNum: number, s
 
     // Root, entity, and catalog routes page with a path segment.
     url.pathname = appendPageToPath(url.pathname, nextPageNum);
-    for (const k of [...url.searchParams.keys()]) {
+    for (const k of Array.from(url.searchParams.keys())) {
       if (isPaginationKey(k)) url.searchParams.delete(k);
     }
     return url.toString();
@@ -98,7 +103,7 @@ export function parseNextLink(
 ): ParsedNextLinkResult {
   const none: ParsedNextLinkResult = { url: null, fromParam: null, sortBy: null };
   const nextLink = root.querySelector<HTMLAnchorElement>(
-    '.pagination .item.pager.next a, .pagination .item.active + .item a, .pagination a.next',
+    '.pagination .item.pager.next a, .pagination .item.active + .item a, .pagination a.next, .fs-pager a[rel="next"]',
   );
   if (!nextLink) return none;
 
@@ -109,18 +114,26 @@ export function parseNextLink(
   const parsed = parseKvsParameters(nextLink.getAttribute('data-parameters') || '');
   if (parsed.fromParam === null) return none;
   const sortBy = parsed.sortBy !== null ? parsed.sortBy : (fallbackSortBy ?? null);
-  return { url: computeNextPageUrl(baseUrl, parsed.fromParam, sortBy), fromParam: parsed.fromParam, sortBy };
+  return {
+    url: computeNextPageUrl(baseUrl, parsed.fromParam, sortBy),
+    fromParam: parsed.fromParam,
+    sortBy,
+  };
 }
 
 /** Next page URL for `root`, or null when the listing has ended. */
-function resolveNextUrl(root: Document | Element, baseUrl: string, currentPage: number): string | null {
+function resolveNextUrl(
+  root: Document | Element,
+  baseUrl: string,
+  currentPage: number,
+): string | null {
   const activeSort = readActiveSort(document);
-  const { url, fromParam, sortBy } = parseNextLink(root, baseUrl, activeSort);
+  const { url } = parseNextLink(root, baseUrl, activeSort);
   if (url) return url;
-  if (fromParam !== null) return computeNextPageUrl(baseUrl, fromParam, sortBy ?? activeSort);
   // No server link. Path paging is predictable, but search offsets are opaque, so stop there.
   try {
-    if (!new URL(baseUrl).pathname.includes('/search/')) return computeNextPageUrl(baseUrl, currentPage + 1, activeSort);
+    if (!new URL(baseUrl).pathname.includes('/search/'))
+      return computeNextPageUrl(baseUrl, currentPage + 1, activeSort);
   } catch {
     // fall through
   }
@@ -135,6 +148,8 @@ export class AutoPager {
   private observer: IntersectionObserver | null = null;
   private nextUrl: string | null = null;
   private currentPage = 1;
+  private generation = 0;
+  private activeFetch: AbortController | null = null;
   private isLoading = false;
   private isAppending = false;
   private scrollBound = false;
@@ -143,7 +158,8 @@ export class AutoPager {
 
   private readonly maybeLoad = (): void => {
     if (this.isLoading || !this.nextUrl || !this.sentinel) return;
-    if (this.sentinel.getBoundingClientRect().top <= window.innerHeight + LOAD_AHEAD_PX) void this.loadNextPage();
+    if (this.sentinel.getBoundingClientRect().top <= window.innerHeight + LOAD_AHEAD_PX)
+      void this.loadNextPage();
   };
 
   constructor(options: AutoPagerOptions) {
@@ -188,6 +204,9 @@ export class AutoPager {
 
   /** Starts over after the site swaps the list through AJAX (sort or native filter change). */
   reset(): void {
+    this.generation++;
+    this.activeFetch?.abort();
+    this.activeFetch = null;
     for (const sep of document.querySelectorAll('.br34-page-sep')) sep.remove();
     this.container = findVideosContainer();
     this.indexExistingCards();
@@ -216,8 +235,15 @@ export class AutoPager {
   private detectCurrentPageNumber(): number {
     try {
       const url = new URL(window.location.href);
-      for (const key of ['from_videos', 'from_videos+from_albums', 'from_videos from_albums', 'from', 'page', 'p']) {
-        const n = parseInt(url.searchParams.get(key) || '', 10);
+      for (const key of [
+        'from_videos',
+        'from_videos+from_albums',
+        'from_videos from_albums',
+        'from',
+        'page',
+        'p',
+      ]) {
+        const n = Number.parseInt(url.searchParams.get(key) || '', 10);
         if (n > 0) return n;
       }
       return pageNumberFromPath(url.pathname) ?? 1;
@@ -227,13 +253,18 @@ export class AutoPager {
   }
 
   private hideNativePagination(): void {
-    const pagination = document.querySelector<HTMLElement>('.pagination');
-    if (pagination) pagination.style.display = 'none';
+    for (const el of document.querySelectorAll<HTMLElement>(
+      '.pagination, .fs-ui.fs-pager, .fs-ui.fs-pages',
+    )) {
+      el.style.display = 'none';
+    }
   }
 
   private mountStatusElements(): void {
     if (!this.container) return;
-    this.statusContainer ??= Object.assign(document.createElement('div'), { className: 'br34-autopager-container' });
+    this.statusContainer ??= Object.assign(document.createElement('div'), {
+      className: 'br34-autopager-container',
+    });
     this.sentinel ??= Object.assign(document.createElement('div'), { className: 'br34-sentinel' });
     // Moving is a no-op when already in place, and re-attaches them if the site swapped the list.
     this.container.after(this.statusContainer);
@@ -244,7 +275,9 @@ export class AutoPager {
   private setupObserver(): void {
     this.observer?.disconnect();
     if (typeof IntersectionObserver === 'undefined' || !this.sentinel) return;
-    this.observer = new IntersectionObserver(this.maybeLoad, { rootMargin: `${LOAD_AHEAD_PX}px 0px` });
+    this.observer = new IntersectionObserver(this.maybeLoad, {
+      rootMargin: `${LOAD_AHEAD_PX}px 0px`,
+    });
     this.observer.observe(this.sentinel);
   }
 
@@ -262,12 +295,18 @@ export class AutoPager {
   private showError(): void {
     if (!this.statusContainer) return;
     this.statusContainer.innerHTML = `<div class="br34-autopager-end br34-autopager-error">[ COULD NOT LOAD PAGE · <button type="button" class="br34-retry">RETRY</button> ]</div>`;
-    this.statusContainer.querySelector('button')?.addEventListener('click', () => void this.loadNextPage());
+    this.statusContainer
+      .querySelector('button')
+      ?.addEventListener('click', () => void this.loadNextPage());
   }
 
   /** Fetches a page and returns its not-yet-seen cards, prepared for display. */
-  private async fetchCards(url: string): Promise<{ doc: Document; cards: HTMLElement[] }> {
+  private async fetchCards(
+    url: string,
+    gen: number,
+  ): Promise<{ doc: Document; cards: HTMLElement[] }> {
     const controller = new AbortController();
+    this.activeFetch = controller;
     const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
       const response = await fetch(url, {
@@ -277,9 +316,11 @@ export class AutoPager {
       });
       if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${url}`);
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (gen !== this.generation) return { doc, cards: [] };
       cleanAds(doc);
+      const scope = findVideosContainer(doc) ?? doc;
       const cards: HTMLElement[] = [];
-      for (const card of doc.querySelectorAll<HTMLElement>('.item.thumb')) {
+      for (const card of scope.querySelectorAll<HTMLElement>('.item.thumb')) {
         if (isAdCard(card)) continue;
         const id = cardIdOf(card);
         if (!id || this.seenCardIds.has(id)) continue;
@@ -290,6 +331,7 @@ export class AutoPager {
       return { doc, cards };
     } finally {
       window.clearTimeout(timer);
+      if (this.activeFetch === controller) this.activeFetch = null;
     }
   }
 
@@ -298,6 +340,7 @@ export class AutoPager {
     this.container = findVideosContainer();
     if (!this.container) return;
 
+    const gen = this.generation;
     this.isLoading = true;
     this.updateStatusDisplay();
     const fetchUrl = this.nextUrl;
@@ -305,7 +348,8 @@ export class AutoPager {
     let failed = false;
 
     try {
-      const { doc, cards } = await this.fetchCards(fetchUrl);
+      const { doc, cards } = await this.fetchCards(fetchUrl, gen);
+      if (gen !== this.generation) return;
       this.currentPage++;
 
       if (cards.length === 0) {
@@ -326,22 +370,24 @@ export class AutoPager {
         added = cards;
       }
     } catch (err) {
+      if (gen !== this.generation) return;
       failed = true;
       console.error('[Better Rule34] AutoPager error:', err);
       this.showError();
     } finally {
-      this.isLoading = false;
-      if (!failed) this.updateStatusDisplay();
-      unclipBodyOverflow();
+      if (gen === this.generation) {
+        this.isLoading = false;
+        if (!failed) this.updateStatusDisplay();
+        unclipBodyOverflow();
+      }
     }
     // Last, once loading state and the next URL are settled: the callback may ask for more.
     if (added.length > 0) this.onNewCards(added);
   }
 }
 
-/** Makes a fetched card behave like a native one: new-tab link and a real thumbnail. */
+/** Ensures a fetched card's lazy thumbnail is materialized immediately. */
 function prepareCard(card: HTMLElement): void {
-  for (const anchor of card.querySelectorAll<HTMLAnchorElement>('a[href*="/video/"]')) hardenAnchor(anchor);
   const img = card.querySelector<HTMLImageElement>('img');
   if (!img) return;
   const real =
@@ -350,7 +396,8 @@ function prepareCard(card: HTMLElement): void {
     img.getAttribute('data-original') ||
     img.getAttribute('data-src');
   if (real) img.src = real;
-  for (const attr of ['data-rd-src', 'data-original', 'data-webp', 'data-src']) img.removeAttribute(attr);
+  for (const attr of ['data-rd-src', 'data-original', 'data-webp', 'data-src'])
+    img.removeAttribute(attr);
   img.classList.remove('lazy-load');
   img.loading = 'lazy';
 }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Better Rule34Video
 // @namespace    https://github.com/quantavil/userscript/
-// @version      2.0.0
+// @version      2.0.1
 // @author       quantavil
 // @description  Rule34Video enhancements: in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup.
 // @license      GPL-3.0-or-later
@@ -14,68 +14,81 @@
 
 (function() {
 	"use strict";
-	var NON_LISTING_SEGMENTS = [...[
+	var ENTITY_SEGMENTS = [
 		"tags",
 		"categories",
 		"models",
 		"channels",
 		"playlists"
-	], "video"];
-	function isNonListingSegment(segment) {
-		return NON_LISTING_SEGMENTS.includes(segment);
+	];
+	var NON_LISTING_SEGMENTS = new Set([
+		...ENTITY_SEGMENTS,
+		"video",
+		"videos"
+	]);
+	var ENTITY_PATH_RE = new RegExp(`^(\\/(?:${ENTITY_SEGMENTS.join("|")})\\/[^/]+)(?:\\/(\\d+))?\\/?$`);
+	var CATALOG_PATH_RE = /^(\/[^/]+)(?:\/(\d+))?\/?$/;
+	var WATCH_PATH_RE = /^\/videos?\/\d+(?:\/|$)/;
+	function parsePositiveInt(raw) {
+		if (!raw) return null;
+		const n = Number.parseInt(raw, 10);
+		return Number.isFinite(n) && n > 0 ? n : null;
+	}
+	function parseListingPath(pathname) {
+		if (!pathname || pathname === "/" || WATCH_PATH_RE.test(pathname)) return null;
+		const entityMatch = ENTITY_PATH_RE.exec(pathname);
+		if (entityMatch) return {
+			base: entityMatch[1],
+			page: parsePositiveInt(entityMatch[2])
+		};
+		const catalogMatch = CATALOG_PATH_RE.exec(pathname);
+		if (catalogMatch && !NON_LISTING_SEGMENTS.has(catalogMatch[1].slice(1))) return {
+			base: catalogMatch[1],
+			page: parsePositiveInt(catalogMatch[2])
+		};
+		return null;
 	}
 	function isPaginationKey(key) {
 		return /^from/i.test(key) || /^page$/i.test(key) || /^p$/i.test(key);
 	}
 	function stripPageSegment(pathname) {
 		if (!pathname || pathname === "/") return "/";
-		if (/^\/(?:tags|categories|models|channels|playlists)\/[^/]+\/\d+\/?$/.exec(pathname)) return pathname.replace(/\/\d+\/?$/, "/");
-		const catalogMatch = /^\/([^/]+)\/\d+\/?$/.exec(pathname);
-		if (catalogMatch && !isNonListingSegment(catalogMatch[1])) return `/${catalogMatch[1]}/`;
-		return pathname;
+		const parsed = parseListingPath(pathname);
+		return parsed ? `${parsed.base}/` : pathname;
 	}
 	function pageNumberFromPath(pathname) {
-		const entityMatch = /^\/(?:tags|categories|models|channels|playlists)\/[^/]+\/(\d+)\/?$/.exec(pathname);
-		if (entityMatch) {
-			const p = parseInt(entityMatch[1], 10);
-			if (!isNaN(p) && p > 0) return p;
-		}
-		const catalogMatch = /^\/([^/]+)\/(\d+)\/?$/.exec(pathname);
-		if (catalogMatch && !isNonListingSegment(catalogMatch[1])) {
-			const p = parseInt(catalogMatch[2], 10);
-			if (!isNaN(p) && p > 0) return p;
-		}
-		return null;
+		return parseListingPath(pathname)?.page ?? null;
 	}
 	function appendPageToPath(pathname, pageNum) {
 		if (!pathname || pathname === "/") return `/latest-updates/${pageNum}/`;
-		const entityMatch = /^(\/(?:tags|categories|models|channels|playlists)\/[^/]+)(?:\/\d+)?\/?$/.exec(pathname);
-		if (entityMatch) return `${entityMatch[1]}/${pageNum}/`;
-		const catalogMatch = /^(\/[^/]+)(?:\/\d+)?\/?$/.exec(pathname);
-		if (catalogMatch && !isNonListingSegment(catalogMatch[1].slice(1))) return `${catalogMatch[1]}/${pageNum}/`;
+		const parsed = parseListingPath(pathname);
+		if (parsed) return `${parsed.base}/${pageNum}/`;
 		if (/\/\d+\/?$/.test(pathname)) return pathname.replace(/\/\d+\/?$/, `/${pageNum}/`);
-		if (pathname.endsWith("/")) return `${pathname}${pageNum}/`;
-		return `${pathname}/${pageNum}/`;
+		return pathname.endsWith("/") ? `${pathname}${pageNum}/` : `${pathname}/${pageNum}/`;
 	}
 	var DEFAULT_FILTER = {
 		minRating: 0,
 		minViews: 0
 	};
+	var VIEW_UNIT_MULTIPLIER = {
+		K: 1e3,
+		M: 1e6,
+		B: 1e9
+	};
 	function parseViews(viewStr) {
 		if (!viewStr) return null;
-		const match = /([\d.]+)\s*([KkMmBb])?/.exec(viewStr.replace(/,/g, "").trim());
+		const normalized = viewStr.trim().replace(/(\d)[\s\u00a0]+(?=\d)/g, "$1").replace(/(\d),(\d{1,2})(?=\s*[KkMmBb]\b)/g, "$1.$2").replace(/,/g, "");
+		const match = /(\d+(?:\.\d+)?|\.\d+)\s*([KkMmBb])?/.exec(normalized);
 		if (!match) return null;
-		const num = parseFloat(match[1]);
-		if (isNaN(num)) return null;
+		const num = Number.parseFloat(match[1]);
+		if (!Number.isFinite(num)) return null;
 		const unit = match[2]?.toUpperCase();
-		if (unit === "K") return Math.round(num * 1e3);
-		if (unit === "M") return Math.round(num * 1e6);
-		if (unit === "B") return Math.round(num * 1e9);
-		return Math.round(num);
+		const multiplier = unit ? VIEW_UNIT_MULTIPLIER[unit] ?? 1 : 1;
+		return Math.round(num * multiplier);
 	}
 	function parseRatingPercent(ratingStr) {
 		const match = /(\d{1,3})\s*%/.exec(ratingStr ?? "");
-		return match ? Math.min(100, parseInt(match[1], 10)) : null;
+		return match ? Math.min(100, Number.parseInt(match[1], 10)) : null;
 	}
 	var AD_URL_PATTERNS = [
 		"/v1/d.php",
@@ -88,16 +101,25 @@
 		"trialhd",
 		"exoclick"
 	];
+	var ALLOWED_HOSTS = [
+		"rule34video.com",
+		"rule34video.party",
+		"rule35video.com"
+	];
+	function isAllowedHost(hostname) {
+		const host = hostname.toLowerCase();
+		const currentHost = typeof window !== "undefined" ? window.location?.hostname?.toLowerCase() : "";
+		return (currentHost ? [...ALLOWED_HOSTS, currentHost] : ALLOWED_HOSTS).some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+	}
 	function isAdCard(el) {
 		if (el.classList.contains("spot-thumb") || el.closest(".spots")) return true;
 		if (el.querySelector("iframe")) return true;
 		const header = el.querySelector("header");
 		if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? "")) return true;
-		const href = el.querySelector("a.th, a")?.getAttribute("href") || "";
+		const href = el.querySelector("a.th, a[href]")?.getAttribute("href") || "";
 		if (AD_URL_PATTERNS.some((pattern) => href.includes(pattern))) return true;
 		if (/^https?:\/\//i.test(href)) try {
-			const u = new URL(href);
-			if (!u.hostname.endsWith("rule34video.com") && !u.hostname.endsWith("rule34video.party")) return true;
+			if (!isAllowedHost(new URL(href).hostname)) return true;
 		} catch {}
 		return false;
 	}
@@ -105,7 +127,7 @@
 		return /(?:video|videos)\/(\d+)/.exec(href || "")?.[1] ?? "";
 	}
 	function cardIdOf(el) {
-		const href = el.querySelector("a.th, a[href*=\"/video/\"]")?.getAttribute("href") || "";
+		const href = el.querySelector("a.th, a[href*=\"/video/\"], a[href*=\"/videos/\"]")?.getAttribute("href") || "";
 		return el.dataset.videoCardId || videoIdFromHref(href);
 	}
 	function extractCardData(el) {
@@ -113,11 +135,11 @@
 		const id = cardIdOf(el);
 		if (!id) return null;
 		const rating = el.querySelector(".video-card-meta__rating, .rating");
-		const views = el.querySelector(".video-views-count, .views");
+		const views = el.querySelector(".video-card-meta__views, .video-views-count, .video-views") ?? el.querySelector(".views:not([class*=\"comment\" i]), [data-views]");
 		return {
 			id,
-			ratingPercent: parseRatingPercent(rating?.textContent ?? ""),
-			viewsCount: parseViews(views?.textContent?.trim() ?? "")
+			ratingPercent: parseRatingPercent(rating?.textContent ?? "") ?? parseRatingPercent(rating?.getAttribute("title") || rating?.getAttribute("aria-label") || ""),
+			viewsCount: parseViews(views?.textContent?.trim() ?? "") ?? parseViews(views?.getAttribute("data-views") || views?.getAttribute("title") || views?.getAttribute("aria-label") || "")
 		};
 	}
 	function matchesClientFilter(card, filter) {
@@ -156,8 +178,8 @@
 		let fromParam = null;
 		for (const key of Object.keys(raw)) {
 			if (!/^from/i.test(key)) continue;
-			const parsed = parseInt(raw[key], 10);
-			if (!isNaN(parsed) && parsed > 0) {
+			const parsed = Number.parseInt(raw[key], 10);
+			if (!Number.isNaN(parsed) && parsed > 0) {
 				fromParam = parsed;
 				break;
 			}
@@ -187,48 +209,19 @@
 		for (const el of root.querySelectorAll(AD_SELECTOR)) (el.closest(".item.thumb") ?? el).remove();
 		for (const thumb of root.querySelectorAll(".item.thumb")) if (isAdCard(thumb)) thumb.remove();
 	}
-	function hardenAnchor(a) {
-		if (a.target !== "_blank") a.target = "_blank";
-		const rel = (a.getAttribute("rel") || "").toLowerCase();
-		if (!rel.includes("noopener")) a.setAttribute("rel", (rel ? `${rel} ` : "") + "noopener");
-	}
-	function hardenAnchorsIn(root) {
-		for (const a of root.querySelectorAll("a[href*=\"/video/\"]")) hardenAnchor(a);
-	}
-	function shouldNewTabClick(e) {
-		return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
-	}
-	var OWN_CONTROLS = ".br34-mark, .br34-watch-btn";
-	var wired = false;
-	function initNewTab(scope = document) {
-		hardenAnchorsIn(scope);
-		if (wired) return;
-		wired = true;
-		document.addEventListener("click", (e) => {
-			const target = e.target instanceof Element ? e.target : null;
-			if (!target || target.closest(OWN_CONTROLS)) return;
-			const anchor = target.closest("a[href*=\"/video/\"]");
-			if (!anchor) return;
-			hardenAnchor(anchor);
-			if (!shouldNewTabClick(e)) return;
-			e.preventDefault();
-			e.stopPropagation();
-			window.open(anchor.href, "_blank", "noopener");
-		}, true);
-	}
 	var FETCH_TIMEOUT_MS = 2e4;
 	var LOAD_AHEAD_PX = 1200;
 	function isListingPage(urlStr = window.location.href) {
 		try {
 			const { pathname } = new URL(urlStr);
-			if (/\/video(\/|$)/.test(pathname)) return false;
+			if (/^\/video(\/|$)|^\/videos\/\d+(?:\/|$)/.test(pathname)) return false;
 			return !/^\/(login|signup|invite|premium|static|info|feedback)/.test(pathname);
 		} catch {
 			return true;
 		}
 	}
-	function findVideosContainer() {
-		return document.querySelector(".content_general .thumbs") || document.querySelector("[id^=\"custom_list_videos_\"][id$=\"_items\"].thumbs") || document.querySelector(".twocolumns .thumbs") || document.querySelector(".thumbs") || document.querySelector("[id$=\"_items\"]");
+	function findVideosContainer(root = document) {
+		return root.querySelector(".content_general .thumbs") || root.querySelector("[id^=\"custom_list_videos_\"][id$=\"_items\"].thumbs") || root.querySelector(".twocolumns .thumbs") || root.querySelector(".thumbs") || root.querySelector("[id$=\"_items\"]");
 	}
 	function unclipBodyOverflow() {
 		for (const w of document.querySelectorAll("body > div")) if (w.style.overflow === "hidden") w.style.overflow = "visible";
@@ -245,12 +238,12 @@
 				else url.searchParams.delete("sort_by");
 			}
 			if (url.pathname.includes("/search/")) {
-				for (const k of [...url.searchParams.keys()]) if (isPaginationKey(k) && k !== "from_videos") url.searchParams.delete(k);
+				for (const k of Array.from(url.searchParams.keys())) if (isPaginationKey(k) && k !== "from_videos") url.searchParams.delete(k);
 				url.searchParams.set("from_videos", String(nextPageNum));
 				return url.toString();
 			}
 			url.pathname = appendPageToPath(url.pathname, nextPageNum);
-			for (const k of [...url.searchParams.keys()]) if (isPaginationKey(k)) url.searchParams.delete(k);
+			for (const k of Array.from(url.searchParams.keys())) if (isPaginationKey(k)) url.searchParams.delete(k);
 			return url.toString();
 		} catch {
 			return null;
@@ -262,7 +255,7 @@
 			fromParam: null,
 			sortBy: null
 		};
-		const nextLink = root.querySelector(".pagination .item.pager.next a, .pagination .item.active + .item a, .pagination a.next");
+		const nextLink = root.querySelector(".pagination .item.pager.next a, .pagination .item.active + .item a, .pagination a.next, .fs-pager a[rel=\"next\"]");
 		if (!nextLink) return none;
 		const raw = nextLink.getAttribute("href") || "";
 		if (raw && !raw.startsWith("#") && !raw.startsWith("javascript:")) return {
@@ -281,9 +274,8 @@
 	}
 	function resolveNextUrl(root, baseUrl, currentPage) {
 		const activeSort = readActiveSort(document);
-		const { url, fromParam, sortBy } = parseNextLink(root, baseUrl, activeSort);
+		const { url } = parseNextLink(root, baseUrl, activeSort);
 		if (url) return url;
-		if (fromParam !== null) return computeNextPageUrl(baseUrl, fromParam, sortBy ?? activeSort);
 		try {
 			if (!new URL(baseUrl).pathname.includes("/search/")) return computeNextPageUrl(baseUrl, currentPage + 1, activeSort);
 		} catch {}
@@ -296,6 +288,8 @@
 		observer = null;
 		nextUrl = null;
 		currentPage = 1;
+		generation = 0;
+		activeFetch = null;
 		isLoading = false;
 		isAppending = false;
 		scrollBound = false;
@@ -341,6 +335,9 @@
 			this.maybeLoad();
 		}
 		reset() {
+			this.generation++;
+			this.activeFetch?.abort();
+			this.activeFetch = null;
 			for (const sep of document.querySelectorAll(".br34-page-sep")) sep.remove();
 			this.container = findVideosContainer();
 			this.indexExistingCards();
@@ -375,7 +372,7 @@
 					"page",
 					"p"
 				]) {
-					const n = parseInt(url.searchParams.get(key) || "", 10);
+					const n = Number.parseInt(url.searchParams.get(key) || "", 10);
 					if (n > 0) return n;
 				}
 				return pageNumberFromPath(url.pathname) ?? 1;
@@ -384,8 +381,7 @@
 			}
 		}
 		hideNativePagination() {
-			const pagination = document.querySelector(".pagination");
-			if (pagination) pagination.style.display = "none";
+			for (const el of document.querySelectorAll(".pagination, .fs-ui.fs-pager, .fs-ui.fs-pages")) el.style.display = "none";
 		}
 		mountStatusElements() {
 			if (!this.container) return;
@@ -412,8 +408,9 @@
 			this.statusContainer.innerHTML = `<div class="br34-autopager-end br34-autopager-error">[ COULD NOT LOAD PAGE · <button type="button" class="br34-retry">RETRY</button> ]</div>`;
 			this.statusContainer.querySelector("button")?.addEventListener("click", () => void this.loadNextPage());
 		}
-		async fetchCards(url) {
+		async fetchCards(url, gen) {
 			const controller = new AbortController();
+			this.activeFetch = controller;
 			const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 			try {
 				const response = await fetch(url, {
@@ -423,9 +420,14 @@
 				});
 				if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${url}`);
 				const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+				if (gen !== this.generation) return {
+					doc,
+					cards: []
+				};
 				cleanAds(doc);
+				const scope = findVideosContainer(doc) ?? doc;
 				const cards = [];
-				for (const card of doc.querySelectorAll(".item.thumb")) {
+				for (const card of scope.querySelectorAll(".item.thumb")) {
 					if (isAdCard(card)) continue;
 					const id = cardIdOf(card);
 					if (!id || this.seenCardIds.has(id)) continue;
@@ -439,19 +441,22 @@
 				};
 			} finally {
 				window.clearTimeout(timer);
+				if (this.activeFetch === controller) this.activeFetch = null;
 			}
 		}
 		async loadNextPage() {
 			if (this.isLoading || !this.nextUrl) return;
 			this.container = findVideosContainer();
 			if (!this.container) return;
+			const gen = this.generation;
 			this.isLoading = true;
 			this.updateStatusDisplay();
 			const fetchUrl = this.nextUrl;
 			let added = [];
 			let failed = false;
 			try {
-				const { doc, cards } = await this.fetchCards(fetchUrl);
+				const { doc, cards } = await this.fetchCards(fetchUrl, gen);
+				if (gen !== this.generation) return;
 				this.currentPage++;
 				if (cards.length === 0) this.nextUrl = null;
 				else {
@@ -468,19 +473,21 @@
 					added = cards;
 				}
 			} catch (err) {
+				if (gen !== this.generation) return;
 				failed = true;
 				console.error("[Better Rule34] AutoPager error:", err);
 				this.showError();
 			} finally {
-				this.isLoading = false;
-				if (!failed) this.updateStatusDisplay();
-				unclipBodyOverflow();
+				if (gen === this.generation) {
+					this.isLoading = false;
+					if (!failed) this.updateStatusDisplay();
+					unclipBodyOverflow();
+				}
 			}
 			if (added.length > 0) this.onNewCards(added);
 		}
 	};
 	function prepareCard(card) {
-		for (const anchor of card.querySelectorAll("a[href*=\"/video/\"]")) hardenAnchor(anchor);
 		const img = card.querySelector("img");
 		if (!img) return;
 		const real = img.getAttribute("data-rd-src") || img.getAttribute("data-webp") || img.getAttribute("data-original") || img.getAttribute("data-src");
@@ -543,7 +550,7 @@
 			this.io.observe(wrap);
 		}
 		unobserve(card) {
-			for (const [wrap, t] of [...this.tracked]) {
+			for (const [wrap, t] of Array.from(this.tracked)) {
 				if (t.card !== card) continue;
 				this.io?.unobserve(wrap);
 				this.forget(wrap);
@@ -560,9 +567,9 @@
 			this.attempts.clear();
 		}
 		reconcile() {
-			for (const t of [...this.tracked.values()]) if (!t.card.isConnected) this.unobserve(t.card);
+			for (const t of Array.from(this.tracked.values())) if (!t.card.isConnected) this.unobserve(t.card);
 			if (!this.enabled || document.hidden) {
-				for (const wrap of [...this.players.keys()]) this.stop(wrap);
+				for (const wrap of Array.from(this.players.keys())) this.stop(wrap);
 				return;
 			}
 			const candidates = [];
@@ -575,7 +582,7 @@
 				});
 			}
 			const wanted = new Set(pickTop(candidates, this.maxActive, this.minRatio));
-			for (const wrap of [...this.players.keys()]) if (!wanted.has(wrap)) this.stop(wrap);
+			for (const wrap of Array.from(this.players.keys())) if (!wanted.has(wrap)) this.stop(wrap);
 			for (const wrap of wanted) if (!this.players.has(wrap) && !this.retryTimers.has(wrap)) this.start(wrap);
 		}
 		start(wrap) {
@@ -755,6 +762,36 @@
 		button.title = watched ? "Mark as unwatched" : "Mark as watched";
 		button.setAttribute("aria-pressed", String(watched));
 	}
+	var VIDEO_LINK_SELECTOR = "a[href*=\"/video/\"], a[href*=\"/videos/\"]";
+	function hardenAnchor(a) {
+		if (a.target !== "_blank") a.target = "_blank";
+		const rel = (a.getAttribute("rel") || "").toLowerCase();
+		if (!rel.includes("noopener")) a.setAttribute("rel", (rel ? `${rel} ` : "") + "noopener");
+	}
+	function hardenAnchorsIn(root) {
+		for (const a of root.querySelectorAll(VIDEO_LINK_SELECTOR)) if (videoIdFromHref(a.getAttribute("href") || "")) hardenAnchor(a);
+	}
+	function shouldNewTabClick(e) {
+		return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
+	}
+	var OWN_CONTROLS = ".br34-mark, .br34-watch-btn";
+	var wired = false;
+	function initNewTab(scope = document) {
+		hardenAnchorsIn(scope);
+		if (wired) return;
+		wired = true;
+		document.addEventListener("click", (e) => {
+			const target = e.target instanceof Element ? e.target : null;
+			if (!target || target.closest(OWN_CONTROLS)) return;
+			const anchor = target.closest(VIDEO_LINK_SELECTOR);
+			if (!anchor || !videoIdFromHref(anchor.getAttribute("href") || "")) return;
+			hardenAnchor(anchor);
+			if (!shouldNewTabClick(e)) return;
+			e.preventDefault();
+			e.stopPropagation();
+			window.open(anchor.href, "_blank", "noopener");
+		}, true);
+	}
 	var STORAGE_KEY = "better_rule34_console_v2";
 	var RATING_PRESETS = [
 		0,
@@ -851,7 +888,7 @@
 			return { ...this.filter };
 		}
 		mount(body) {
-			if (this.root.parentElement !== body) body.append(this.root);
+			if (this.root.parentElement !== body || body.lastElementChild !== this.root) body.append(this.root);
 		}
 		reset() {
 			this.filter = { ...DEFAULT_FILTER };
@@ -865,6 +902,7 @@
 			if (!pillEl) return;
 			e.stopPropagation();
 			const value = Number(pillEl.dataset.br34Value);
+			if (!Number.isFinite(value)) return;
 			if (pillEl.dataset.br34Kind === "rating") this.filter.minRating = value;
 			else this.filter.minViews = value;
 			this.commit();
@@ -892,13 +930,11 @@
    Better Rule34Video - Industrial Brutalism + Erotic Latex Edition
    ========================================================================== */
 
-/* --- SITE-WIDE THEME ENHANCEMENTS --- */
 body {
   background: #08060a !important;
   color: #e5e5e9 !important;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
 }
-
 
 /* Header & Container Cleanup */
 .header {
@@ -907,11 +943,9 @@ body {
   box-shadow: 0 4px 20px rgba(255, 0, 85, 0.15) !important;
 }
 
-
 .logo a svg {
   filter: drop-shadow(0 0 8px rgba(255, 0, 85, 0.6));
 }
-
 
 .headline .title {
   font-family: 'JetBrains Mono', 'IBM Plex Mono', monospace !important;
@@ -922,8 +956,7 @@ body {
   padding-left: 10px;
 }
 
-
-/* Card Enhancements - Brutalist Erotic Precision Frame */
+/* Card Enhancements */
 .item.thumb {
   background: #0e0a14 !important;
   border: 1px solid rgba(255, 0, 85, 0.25) !important;
@@ -936,15 +969,12 @@ body {
   box-sizing: border-box !important;
 }
 
-
 .item.thumb:hover {
   transform: translateY(-3px) !important;
   border-color: #ff0055 !important;
   box-shadow: 0 8px 24px rgba(255, 0, 85, 0.35), 0 0 10px rgba(255, 0, 85, 0.15) !important;
 }
 
-
-.item.thumb a.th,
 .item.thumb .th {
   display: block !important;
   text-decoration: none !important;
@@ -953,8 +983,6 @@ body {
   outline: none !important;
 }
 
-
-.item.thumb .img.wrap_image,
 .item.thumb .wrap_image,
 .th .wrap_image {
   position: relative !important;
@@ -966,13 +994,11 @@ body {
   display: block !important;
 }
 
-
 .item.thumb .wrap_image img {
   width: 100% !important;
   height: auto !important;
   display: block !important;
 }
-
 
 .item.thumb .thumb_title {
   color: #f1f1f5 !important;
@@ -992,15 +1018,11 @@ body {
   transition: color 0.15s ease !important;
 }
 
-
 .item.thumb:hover .thumb_title {
   color: #ff0055 !important;
 }
 
-
-
-
-/* Metadata Row (Clean 2-item layout: Rating on left, Views on right - NO overlap) */
+/* Metadata Row (Clean 2-item layout: Rating on left, Views on right) */
 .item.thumb .thumb_info,
 .item.thumb .video-card-meta {
   display: flex !important;
@@ -1017,8 +1039,6 @@ body {
   box-sizing: border-box !important;
 }
 
-
-/* Rating */
 .item.thumb .thumb_info .rating,
 .item.thumb .video-card-meta__rating {
   color: #00e676 !important;
@@ -1029,7 +1049,6 @@ body {
   white-space: nowrap !important;
 }
 
-
 .item.thumb .thumb_info .rating svg,
 .item.thumb .video-card-meta__rating svg {
   fill: #00e676 !important;
@@ -1037,8 +1056,6 @@ body {
   height: 12px !important;
 }
 
-
-/* Views (Explicitly targeting video-views-count so comment count is never matched) */
 .item.thumb .video-views-count,
 .item.thumb .video-card-meta__views {
   color: #a5a2b3 !important;
@@ -1049,7 +1066,6 @@ body {
   white-space: nowrap !important;
 }
 
-
 .item.thumb .video-views-count svg,
 .item.thumb .video-card-meta__views svg {
   fill: #a5a2b3 !important;
@@ -1057,28 +1073,17 @@ body {
   height: 12px !important;
 }
 
-
-/* HIDE "x min / hours ago" as requested */
-.item.thumb .thumb_info .added,
-.item.thumb .video-card-meta__date,
+/* Hide "x min / hours ago" and card comment counts */
 .item.thumb .added,
 .thumb_info .added,
 .video-card-meta__date {
   display: none !important;
-  visibility: hidden !important;
-  width: 0 !important;
-  height: 0 !important;
-  overflow: hidden !important;
-  pointer-events: none !important;
 }
 
-
-/* HIDE comments on cards only (watch-page #comments_box untouched) */
 .item.thumb .video-comments-count,
 .item.thumb [class*="comment" i] {
   display: none !important;
 }
-
 
 /* Suppress ads */
 .spot-thumb,
@@ -1089,14 +1094,9 @@ ins.adsbyjuicy {
   display: none !important;
 }
 
-
 .item.thumb[data-br34-hidden="true"] {
   display: none !important;
 }
-
-/* ==========================================================================
-   Better Rule34Video
-   ========================================================================== */
 
 /* Autopager status: loading, end of list, retry */
 .br34-sentinel { height: 1px; }
@@ -1134,8 +1134,7 @@ ins.adsbyjuicy {
   font: 800 10.5px/1.4 'JetBrains Mono', monospace; letter-spacing: 0.1em; user-select: none;
 }
 
-/* Watched cards: a dark, desaturated layer over the whole thumbnail.
-   It does not depend on which element or class the site uses for the image. */
+/* Watched cards: a dark, desaturated layer over the whole thumbnail */
 .item.thumb.br34-watched .wrap_image::after {
   content: "";
   position: absolute;
@@ -1147,7 +1146,8 @@ ins.adsbyjuicy {
   pointer-events: none;
 }
 .item.thumb.br34-watched .thumb_title,
-.item.thumb.br34-watched .thumb_info { opacity: 0.5; }
+.item.thumb.br34-watched .thumb_info,
+.item.thumb.br34-watched .video-card-meta { opacity: 0.5; }
 .item.thumb .wrap_image .time,
 .item.thumb .wrap_image .quality,
 .item.thumb .wrap_image .sound,
@@ -1280,7 +1280,7 @@ ins.adsbyjuicy {
 		if (!dock) {
 			dock = document.createElement("div");
 			dock.className = "br34-dock";
-			document.body.append(dock);
+			(document.body || document.documentElement).append(dock);
 		}
 		return dock;
 	}
@@ -1349,9 +1349,8 @@ ins.adsbyjuicy {
 	}
 	function scanCards() {
 		const container = findVideosContainer();
-		if (!container) return;
-		for (const el of container.querySelectorAll(".item.thumb")) adopt(el);
-		for (const el of [...managed.keys()]) {
+		if (container) for (const el of container.querySelectorAll(".item.thumb")) adopt(el);
+		for (const el of Array.from(managed.keys())) {
 			if (el.isConnected) continue;
 			managed.delete(el);
 			autoplay?.unobserve(el);
@@ -1366,6 +1365,7 @@ ins.adsbyjuicy {
 			if (ok) visible++;
 		}
 		filterBar?.setCount(visible, managed.size);
+		autoplay?.refresh();
 	}
 	function syncWatchState() {
 		for (const [el, data] of managed) paintCard(el, isWatched(data.id));
@@ -1376,26 +1376,29 @@ ins.adsbyjuicy {
 			const url = new URL(window.location.href);
 			if (sortBy) url.searchParams.set("sort_by", sortBy);
 			else url.searchParams.delete("sort_by");
-			for (const k of [...url.searchParams.keys()]) if (isPaginationKey(k)) url.searchParams.delete(k);
+			for (const k of Array.from(url.searchParams.keys())) if (isPaginationKey(k)) url.searchParams.delete(k);
 			url.pathname = stripPageSegment(url.pathname);
 			window.history.replaceState(window.history.state, "", url.toString());
 		} catch {}
 	}
-	function firstCardId() {
+	function topCardIds(limit) {
+		const ids = [];
 		for (const el of findVideosContainer()?.querySelectorAll(".item.thumb") ?? []) {
 			const id = cardIdOf(el);
-			if (id) return id;
+			if (!id) continue;
+			ids.push(id);
+			if (ids.length >= limit) break;
 		}
-		return "";
+		return ids;
 	}
 	function currentListKey() {
 		const params = new URLSearchParams(window.location.search);
-		for (const k of [...params.keys()]) if (isPaginationKey(k) || k === "sort_by") params.delete(k);
-		return `${window.location.pathname}?${params}|${readActiveSort(document) ?? ""}|${firstCardId()}`;
+		for (const k of Array.from(params.keys())) if (isPaginationKey(k) || k === "sort_by") params.delete(k);
+		return `${window.location.pathname}?${params}|${readActiveSort(document) ?? ""}|${topCardIds(5).join(",")}`;
 	}
 	function mountSheetControls() {
 		if (!filterBar) return;
-		for (const body of document.querySelectorAll(".fs-sheet__body")) if (body.querySelector(SHEET_MARK)) {
+		for (const body of document.querySelectorAll(".fs-sheet__body")) if (body.querySelector("[data-sec=\"date\"]") && body.querySelector("[data-sec=\"dur\"]")) {
 			filterBar.mount(body);
 			return;
 		}
@@ -1415,6 +1418,10 @@ ins.adsbyjuicy {
 		refresh();
 		autoPager?.reset();
 		lastListKey = currentListKey();
+	}
+	function syncList() {
+		if (currentListKey() !== lastListKey) reloadList();
+		else refresh();
 	}
 	function onFilterChange(filter) {
 		currentFilter = filter;
@@ -1445,7 +1452,7 @@ ins.adsbyjuicy {
 			maxActive: MAX_ACTIVE_PREVIEWS,
 			minRatio: MIN_VISIBLE_RATIO,
 			enabled: !saveDataOn(),
-			isEligible: (card) => !card.classList.contains("br34-watched")
+			isEligible: (card) => !card.classList.contains("br34-watched") && card.dataset.br34Hidden !== "true"
 		});
 		if (!watchSubscribed) {
 			watchSubscribed = true;
@@ -1458,8 +1465,7 @@ ins.adsbyjuicy {
 			lastListKey = currentListKey();
 			return;
 		}
-		if (currentListKey() !== lastListKey) reloadList();
-		else refresh();
+		syncList();
 	}
 	function scheduleScan() {
 		window.clearTimeout(scanTimer);
@@ -1469,24 +1475,29 @@ ins.adsbyjuicy {
 				boot();
 				return;
 			}
-			if (currentListKey() !== lastListKey) reloadList();
-			else refresh();
+			syncList();
 		}, SCAN_DELAY_MS);
+	}
+	function hasSelector(nodes, selector) {
+		for (const node of nodes) {
+			if (!(node instanceof HTMLElement)) continue;
+			if (node.matches(selector) || node.querySelector(selector)) return true;
+		}
+		return false;
 	}
 	document.addEventListener("click", (e) => {
 		if (e.target instanceof Element && e.target.closest(SHEET_RESET)) filterBar?.reset();
-	});
+	}, true);
 	if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
 	else boot();
 	window.addEventListener("load", boot);
 	new MutationObserver((mutations) => {
-		if (autoPager?.getIsAppending()) return;
+		const appending = autoPager?.getIsAppending() ?? false;
 		let cards = false;
 		let sheet = false;
-		for (const m of mutations) for (const node of m.addedNodes) {
-			if (!(node instanceof HTMLElement)) continue;
-			cards ||= node.matches(".item.thumb") || !!node.querySelector(".item.thumb");
-			sheet ||= node.matches(SHEET_MARK) || !!node.querySelector(SHEET_MARK);
+		for (const m of mutations) {
+			sheet ||= hasSelector(m.addedNodes, SHEET_MARK);
+			if (!appending) cards ||= hasSelector(m.addedNodes, ".item.thumb") || hasSelector(m.removedNodes, ".item.thumb");
 		}
 		if (sheet) mountSheetControls();
 		if (cards) scheduleScan();

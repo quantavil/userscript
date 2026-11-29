@@ -6,24 +6,33 @@ export const DEFAULT_FILTER: FilterState = {
   minViews: 0,
 };
 
-/** Parses "116", "4.9K", "105K", "1.2M". Returns null when no number is found. */
+const VIEW_UNIT_MULTIPLIER: Record<string, number> = {
+  K: 1_000,
+  M: 1_000_000,
+  B: 1_000_000_000,
+};
+
+/** Parses "116", "4.9K", "4,9K", "12 345", "105K", "1.2M". Returns null when no number is found. */
 export function parseViews(viewStr: string): number | null {
   if (!viewStr) return null;
-  const match = /([\d.]+)\s*([KkMmBb])?/.exec(viewStr.replace(/,/g, '').trim());
+  const normalized = viewStr
+    .trim()
+    .replace(/(\d)[\s\u00a0]+(?=\d)/g, '$1')
+    .replace(/(\d),(\d{1,2})(?=\s*[KkMmBb]\b)/g, '$1.$2')
+    .replace(/,/g, '');
+  const match = /(\d+(?:\.\d+)?|\.\d+)\s*([KkMmBb])?/.exec(normalized);
   if (!match) return null;
-  const num = parseFloat(match[1]);
-  if (isNaN(num)) return null;
+  const num = Number.parseFloat(match[1]);
+  if (!Number.isFinite(num)) return null;
   const unit = match[2]?.toUpperCase();
-  if (unit === 'K') return Math.round(num * 1_000);
-  if (unit === 'M') return Math.round(num * 1_000_000);
-  if (unit === 'B') return Math.round(num * 1_000_000_000);
-  return Math.round(num);
+  const multiplier = unit ? (VIEW_UNIT_MULTIPLIER[unit] ?? 1) : 1;
+  return Math.round(num * multiplier);
 }
 
 /** Parses "100% (2)", "81% (666)", "89%" into a percent. Returns null when there is no percent. */
 export function parseRatingPercent(ratingStr: string): number | null {
   const match = /(\d{1,3})\s*%/.exec(ratingStr ?? '');
-  return match ? Math.min(100, parseInt(match[1], 10)) : null;
+  return match ? Math.min(100, Number.parseInt(match[1], 10)) : null;
 }
 
 const AD_URL_PATTERNS = [
@@ -38,20 +47,28 @@ const AD_URL_PATTERNS = [
   'exoclick',
 ];
 
+const ALLOWED_HOSTS = ['rule34video.com', 'rule34video.party', 'rule35video.com'];
+
+function isAllowedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  const currentHost = typeof window !== 'undefined' ? window.location?.hostname?.toLowerCase() : '';
+  const hosts = currentHost ? [...ALLOWED_HOSTS, currentHost] : ALLOWED_HOSTS;
+  return hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+}
+
 /** True for sponsored cards: spot thumbs, iframes, "AD" headers, and ad-network links. */
 export function isAdCard(el: HTMLElement): boolean {
   if (el.classList.contains('spot-thumb') || el.closest('.spots')) return true;
   if (el.querySelector('iframe')) return true;
   const header = el.querySelector('header');
-  if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? '')) return true;
-  const href = el.querySelector<HTMLAnchorElement>('a.th, a')?.getAttribute('href') || '';
+  if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? ''))
+    return true;
+  const href = el.querySelector<HTMLAnchorElement>('a.th, a[href]')?.getAttribute('href') || '';
   if (AD_URL_PATTERNS.some((pattern) => href.includes(pattern))) return true;
   if (/^https?:\/\//i.test(href)) {
     try {
       const u = new URL(href);
-      if (!u.hostname.endsWith('rule34video.com') && !u.hostname.endsWith('rule34video.party')) {
-        return true;
-      }
+      if (!isAllowedHost(u.hostname)) return true;
     } catch {
       // ignore invalid URLs
     }
@@ -66,7 +83,10 @@ export function videoIdFromHref(href: string): string {
 
 /** The stable id of a card element, or '' when it has none. */
 export function cardIdOf(el: HTMLElement): string {
-  const href = el.querySelector<HTMLAnchorElement>('a.th, a[href*="/video/"]')?.getAttribute('href') || '';
+  const href =
+    el
+      .querySelector<HTMLAnchorElement>('a.th, a[href*="/video/"], a[href*="/videos/"]')
+      ?.getAttribute('href') || '';
   return el.dataset.videoCardId || videoIdFromHref(href);
 }
 
@@ -75,13 +95,26 @@ export function extractCardData(el: HTMLElement): CardData | null {
   if (isAdCard(el)) return null;
   const id = cardIdOf(el);
   if (!id) return null;
+
   const rating = el.querySelector('.video-card-meta__rating, .rating');
-  const views = el.querySelector('.video-views-count, .views');
-  return {
-    id,
-    ratingPercent: parseRatingPercent(rating?.textContent ?? ''),
-    viewsCount: parseViews(views?.textContent?.trim() ?? ''),
-  };
+  const views =
+    el.querySelector('.video-card-meta__views, .video-views-count, .video-views') ??
+    el.querySelector('.views:not([class*="comment" i]), [data-views]');
+
+  const ratingPercent =
+    parseRatingPercent(rating?.textContent ?? '') ??
+    parseRatingPercent(rating?.getAttribute('title') || rating?.getAttribute('aria-label') || '');
+
+  const viewsCount =
+    parseViews(views?.textContent?.trim() ?? '') ??
+    parseViews(
+      views?.getAttribute('data-views') ||
+        views?.getAttribute('title') ||
+        views?.getAttribute('aria-label') ||
+        '',
+    );
+
+  return { id, ratingPercent, viewsCount };
 }
 
 /**
@@ -89,8 +122,10 @@ export function extractCardData(el: HTMLElement): CardData | null {
  * card, so a markup change on the site cannot blank the whole list.
  */
 export function matchesClientFilter(card: CardData, filter: FilterState): boolean {
-  if (filter.minRating > 0 && card.ratingPercent !== null && card.ratingPercent < filter.minRating) return false;
-  if (filter.minViews > 0 && card.viewsCount !== null && card.viewsCount < filter.minViews) return false;
+  if (filter.minRating > 0 && card.ratingPercent !== null && card.ratingPercent < filter.minRating)
+    return false;
+  if (filter.minViews > 0 && card.viewsCount !== null && card.viewsCount < filter.minViews)
+    return false;
   return true;
 }
 
@@ -102,7 +137,8 @@ export function matchesClientFilter(card: CardData, filter: FilterState): boolea
 export function resolveNextPageUrl(currentUrlStr: string, nextRawHref: string): string {
   try {
     const trimmedHref = nextRawHref.trim();
-    if (!trimmedHref || trimmedHref.startsWith('#') || trimmedHref.startsWith('javascript:')) return '';
+    if (!trimmedHref || trimmedHref.startsWith('#') || trimmedHref.startsWith('javascript:'))
+      return '';
 
     const current = new URL(currentUrlStr);
     const next = new URL(trimmedHref, current.href);
@@ -142,8 +178,8 @@ export function parseKvsParameters(dataParams: string): KvsParameters {
   let fromParam: number | null = null;
   for (const key of Object.keys(raw)) {
     if (!/^from/i.test(key)) continue;
-    const parsed = parseInt(raw[key], 10);
-    if (!isNaN(parsed) && parsed > 0) {
+    const parsed = Number.parseInt(raw[key], 10);
+    if (!Number.isNaN(parsed) && parsed > 0) {
       fromParam = parsed;
       break;
     }

@@ -5,16 +5,7 @@ const STORAGE_KEY = 'better_rule34_console_v2';
 
 export const RATING_PRESETS = [0, 50, 60, 70, 75, 80, 85, 90, 95] as const;
 export const VIEWS_PRESETS = [
-  0,
-  1_000,
-  5_000,
-  10_000,
-  25_000,
-  50_000,
-  75_000,
-  100_000,
-  250_000,
-  500_000,
+  0, 1_000, 5_000, 10_000, 25_000, 50_000, 75_000, 100_000, 250_000, 500_000,
 ] as const;
 
 export function ratingLabel(min: number): string {
@@ -107,7 +98,8 @@ export class SheetFilter {
 
   /** Puts the controls at the end of the sheet body. Safe to call again after the site re-renders. */
   mount(body: HTMLElement): void {
-    if (this.root.parentElement !== body) body.append(this.root);
+    if (this.root.parentElement !== body || body.lastElementChild !== this.root)
+      body.append(this.root);
   }
 
   /** Clear all in the sheet. */
@@ -121,11 +113,13 @@ export class SheetFilter {
   }
 
   private readonly onPillClick = (e: Event): void => {
-    const pillEl = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('[data-br34-kind]') : null;
+    const pillEl =
+      e.target instanceof Element ? e.target.closest<HTMLButtonElement>('[data-br34-kind]') : null;
     if (!pillEl) return;
     // The pills reuse the site's classes. Stop the event here so the site's own handlers ignore them.
     e.stopPropagation();
     const value = Number(pillEl.dataset.br34Value);
+    if (!Number.isFinite(value)) return;
     if (pillEl.dataset.br34Kind === 'rating') this.filter.minRating = value;
     else this.filter.minViews = value;
     this.commit();
@@ -143,12 +137,15 @@ export class SheetFilter {
 
   private paint(): void {
     for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-br34-kind]')) {
-      const current = btn.dataset.br34Kind === 'rating' ? this.filter.minRating : this.filter.minViews;
+      const current =
+        btn.dataset.br34Kind === 'rating' ? this.filter.minRating : this.filter.minViews;
       const on = Number(btn.dataset.br34Value) === current;
       btn.classList.toggle('is-on', on);
       btn.setAttribute('aria-pressed', String(on));
     }
-    this.root.querySelector('[data-out="rating"]')!.textContent = ratingLabel(this.filter.minRating);
+    this.root.querySelector('[data-out="rating"]')!.textContent = ratingLabel(
+      this.filter.minRating,
+    );
     this.root.querySelector('[data-out="views"]')!.textContent = viewsLabel(this.filter.minViews);
   }
 }

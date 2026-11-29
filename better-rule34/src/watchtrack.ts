@@ -62,7 +62,9 @@ function findMainVideo(): HTMLVideoElement | null {
     const src = v.currentSrc || v.src || v.querySelector<HTMLSourceElement>('source')?.src || '';
     if (src.includes('/get_file/')) return v;
   }
-  return document.querySelector<HTMLVideoElement>('#kt_player video, .player video, .video-player video');
+  return document.querySelector<HTMLVideoElement>(
+    '#kt_player video, .player video, .video-player video',
+  );
 }
 
 let attached = false;
@@ -129,7 +131,7 @@ function floatingHost(): HTMLElement {
   if (!dock) {
     dock = document.createElement('div');
     dock.className = 'br34-dock';
-    document.body.append(dock);
+    (document.body || document.documentElement).append(dock);
   }
   return dock;
 }
@@ -160,7 +162,8 @@ export function mountWatchToggle(): void {
   if (!toggleSubscribed) {
     toggleSubscribed = true;
     onWatchChange(() => {
-      for (const b of document.querySelectorAll<HTMLButtonElement>('.br34-watch-btn')) paintToggle(b);
+      for (const b of document.querySelectorAll<HTMLButtonElement>('.br34-watch-btn'))
+        paintToggle(b);
     });
   }
 }
