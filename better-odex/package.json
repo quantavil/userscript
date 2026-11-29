@@ -1,6 +1,6 @@
 {
   "name": "better-odex",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Docked eVGM workspace, Customer directory, ODeX auto-fill, and SOLAS Annexure-1 PDF generator for ODeX.",
   "author": "quantavil (https://github.com/quantavil)",
   "license": "GPL-3.0-or-later",

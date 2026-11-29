@@ -343,8 +343,8 @@ export interface FillOdexOptions {
   weighbridge: WeighbridgeRecord;
   authDefaults: AuthPersonDefaults;
   row: VgmContainerRow;
-  pdfBlob: Blob;
-  pdfFilename: string;
+  pdfBlob?: Blob;
+  pdfFilename?: string;
   allowOverwriteSaved?: boolean;
 }
 
@@ -556,9 +556,11 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
     );
   }
 
-  // Phase 6: Attachment check — block attaching conflicting PDF if ODeX e-Weighbridge disagrees!
+  // Phase 6: Optional attachment check — block attaching conflicting PDF if ODeX e-Weighbridge disagrees!
   const wbConflicts = result.encVgmWbIdMatched ? hasRowWbConflict(doc, options.row, options.weighbridge) : [];
-  if (wbConflicts.length > 0) {
+  if (!options.pdfBlob || !options.pdfFilename) {
+    result.attached = false;
+  } else if (wbConflicts.length > 0) {
     result.warnings.push(
       `ODeX e-Weighbridge (${wbConflicts.map((c) => c.label).join(', ')}) disagrees with your roster row. Sync roster to ODeX values before attaching the Annexure-1 PDF.`,
     );

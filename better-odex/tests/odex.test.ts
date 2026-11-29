@@ -181,6 +181,25 @@ describe('ODeX autofill & selector safety', () => {
     expect(res.locked.some((l) => l.field === 'vgmEvalMethod2')).toBe(true);
   });
 
+  it('fills ODeX cleanly without attaching PDF when pdfBlob is omitted', async () => {
+    const { doc } = createMockOdexNewVgmDom();
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.attached).toBe(false);
+    expect(findAttachmentRowIndices(doc)).toEqual([]);
+    expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('8710');
+  });
+
   it('reads page context warnings for Booking Line & Vessel requirements', async () => {
     const { win, doc } = createMockOdexNewVgmDom({ isBookLineReq: true, isVslMndtry: true });
     doc.getElementById('bnfId')?.dispatchEvent(new win.Event('change'));

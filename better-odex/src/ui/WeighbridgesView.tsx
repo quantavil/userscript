@@ -153,7 +153,7 @@ export function WeighbridgesView({
                 placeholder="PLOT 14, SECTOR-5, IIE SIDCUL PANTNAGAR, RUDRAPUR"
                 onInput={(e) => setDraft({ ...draft, address: (e.target as HTMLTextAreaElement).value })}
               />
-              <small style="color:#64748b;">
+              <small style="color:#334155;font-size:11.5px;font-weight:500;">
                 ODeX preview: {splitAddressLines(draft.address).filter(Boolean).join(' / ') || '(empty)'}
               </small>
               {doesAddressOverflow3x35(draft.address) && (

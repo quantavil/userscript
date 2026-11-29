@@ -44,13 +44,17 @@ interface WorkspacePanelProps {
   onClose: () => void;
 }
 
-function summarizeFillResult(containerNo: string, res: OdexFillResult): { kind: StatusNotice['kind']; text: string } {
+function summarizeFillResult(
+  containerNo: string,
+  res: OdexFillResult,
+  attachRequested: boolean,
+): { kind: StatusNotice['kind']; text: string } {
   if (res.abortedReason) {
     return { kind: 'err', text: res.abortedReason };
   }
 
   const lines: string[] = [];
-  if (res.failed.length > 0 || !res.attached) {
+  if (res.failed.length > 0 || (attachRequested && !res.attached)) {
     lines.push(`Filled ${containerNo} with issues:`);
     for (const f of res.failed) lines.push(`• ${f}`);
     for (const w of res.warnings) lines.push(`• ${w}`);
@@ -58,7 +62,11 @@ function summarizeFillResult(containerNo: string, res: OdexFillResult): { kind: 
     return { kind: 'err', text: lines.join('\n') };
   }
 
-  lines.push(`Filled ${containerNo} & attached PDF. Review and click Save / Send To Liner on ODeX.`);
+  lines.push(
+    attachRequested
+      ? `Filled ${containerNo} & attached PDF. Review and click Save / Send To Liner on ODeX.`
+      : `Filled ${containerNo} (PDF attachment skipped). Review and click Save / Send To Liner on ODeX.`,
+  );
   if (res.locked.length > 0) {
     lines.push(
       `Locked on ODeX (skipped): ${res.locked.map((l) => `${l.label}=${l.actual || 'empty'}`).join(', ')}`,
@@ -80,6 +88,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
   const [batch, setBatch] = useState<VgmBatch>(() => loadSessionBatch(customers, weighbridges));
   const [shippingLines, setShippingLines] = useState<ShippingLineOption[]>(() => getOdexShippingLines());
   const [odexCtx, setOdexCtx] = useState<OdexPageContext>(() => readOdexPageContext());
+  const [attachPdf, setAttachPdf] = useState(true);
   const [attachCombined, setAttachCombined] = useState(true);
   const [allowOverwriteSaved, setAllowOverwriteSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -184,7 +193,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
     }
 
     const row = batch.rows[activeIndex] ?? createEmptyRow();
-    const pdfMode = batch.rows.length > 1 && attachCombined ? 'multi' : 'single';
+    const pdfMode = attachPdf && batch.rows.length > 1 && attachCombined ? 'multi' : 'single';
     const report = validateBatchForAction(batch, activeCustomer, activeWeighbridge, pdfMode, {
       requireBooking: true,
     });
@@ -196,7 +205,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
     setBusy(true);
     try {
-      const pdf = await renderVgmPdf(pdfMode);
+      const pdf = attachPdf ? await renderVgmPdf(pdfMode) : null;
       const fillResult = await fillOdexNewVgm({
         shippingLineId: batch.shippingLineId,
         bookingNo: batch.bookingNo,
@@ -205,20 +214,20 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
         weighbridge: activeWeighbridge,
         authDefaults,
         row,
-        pdfBlob: pdf.blob,
-        pdfFilename: pdf.filename,
+        pdfBlob: pdf?.blob,
+        pdfFilename: pdf?.filename,
         allowOverwriteSaved,
       });
 
       setOdexCtx(readOdexPageContext());
-      const summary = summarizeFillResult(row.containerNo.toUpperCase(), fillResult);
+      const summary = summarizeFillResult(row.containerNo.toUpperCase(), fillResult, attachPdf);
       if (report.warnings.length > 0 && summary.kind === 'ok') {
         summary.kind = 'warn';
         summary.text += `\nNote: ${report.warnings[0]}`;
       }
       notify(summary.kind, summary.text);
 
-      if (fillResult.ok && fillResult.attached) {
+      if (fillResult.ok && (!attachPdf || fillResult.attached)) {
         updateRow(activeIndex, { status: 'filled' });
       }
     } catch (err) {
@@ -419,15 +428,28 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
         <footer class="panel-footer">
           <div class="footer-sub-row">
-            <label class="check-inline">
-              <input
-                type="checkbox"
-                checked={attachCombined}
-                disabled={busy}
-                onChange={(e) => setAttachCombined((e.target as HTMLInputElement).checked)}
-              />
-              Attach Combined PDF when multiple containers
-            </label>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <label class="check-inline">
+                <input
+                  type="checkbox"
+                  checked={attachPdf}
+                  disabled={busy}
+                  onChange={(e) => setAttachPdf((e.target as HTMLInputElement).checked)}
+                />
+                Attach Annexure-1 PDF
+              </label>
+              {attachPdf && batch.rows.length > 1 && (
+                <label class="check-inline">
+                  <input
+                    type="checkbox"
+                    checked={attachCombined}
+                    disabled={busy}
+                    onChange={(e) => setAttachCombined((e.target as HTMLInputElement).checked)}
+                  />
+                  Combined multi-PDF
+                </label>
+              )}
+            </div>
             <span class="mono">Active: #{activeIndex + 1}</span>
           </div>
           <div class="footer-grid">
@@ -435,7 +457,12 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
               <Icons.Download /> {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-PDF' : 'Export Single PDF'}
             </button>
             <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
-              <Icons.Fill /> {busy ? 'Filling...' : `Fill ODeX & Attach (#${activeIndex + 1})`}
+              <Icons.Fill />{' '}
+              {busy
+                ? 'Filling...'
+                : attachPdf
+                  ? `Fill ODeX & Attach (#${activeIndex + 1})`
+                  : `Fill ODeX Only (#${activeIndex + 1})`}
             </button>
           </div>
         </footer>

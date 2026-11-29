@@ -181,7 +181,7 @@ export function ContainerForm({
           />
         </label>
         <div class="field" style="justify-content:flex-end;">
-          <small style="color:#475569;font-size:11px;line-height:1.35;">
+          <small style="color:#334155;font-size:11.5px;font-weight:500;line-height:1.35;">
             {breakdownMatches
               ? `PDF will include breakdown: ${row.cargoWt} + ${row.tareWt} = ${row.vgmWt} Kgs.`
               : 'Optional Cargo + Tare prints on PDF only when both are entered and sum to VGM.'}

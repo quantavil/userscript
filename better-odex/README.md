@@ -1,4 +1,4 @@
-# Better ODeX (`v1.3.0`)
+# Better ODeX (`v1.4.0`)
 
 Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
@@ -16,6 +16,7 @@ Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Repor
 2. **DWR-Safe ODeX Auto-Fill & PDF Attachment (`src/odex/autofill.ts`)**
    - Awaits ODeX's asynchronous DWR callbacks (`fillVgmVesselDrpDown`, `getVgmBnfConfig`, `checkBkgExists`, `getShipperByShipperType`, `getShipperDocsById`, `getGrossWt`) and aborts on timeout or unexpected `#encVgmId` changes.
    - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and blocks attaching conflicting PDFs when e-Weighbridge values disagree.
+   - **Optional PDF Attachment (`Attach Annexure-1 PDF`):** Toggle whether filling ODeX auto-attaches a `WT_DECLARATION` PDF or fills form fields only (`Combined multi-PDF` appears when attaching across 2+ containers).
    - **Clean Attachment Handling:** Targets live `#table-bodyAttch` rows (`#attFile0`, etc.), reuses existing client `WT_DECLARATION` slots on re-fill, warns on `AUTH_LETTER` (unregistered third-party shippers) or missing Booking Line / Vessel fields, and verifies attachment acceptance against ODeX's **2 MB per-file / 4 MB total** caps.
    - **Manual Submission Boundary:** Never clicks ODeX's `Save` or `Send To Liner` buttons automatically.
 
