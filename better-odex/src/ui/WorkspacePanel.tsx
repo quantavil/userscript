@@ -6,7 +6,6 @@ import {
   patchContainerRow,
   removeContainerRow,
 } from '../domain/batch';
-import { PDF_SAFE_BUDGET_BYTES } from '../domain/constants';
 import { formatDateDDMMYYYY } from '../domain/formatters';
 import type {
   AuthPersonDefaults,
@@ -23,8 +22,7 @@ import type {
 import { validateBatchForAction } from '../domain/validators';
 import { fillOdexNewVgm, openFreshNewVgm } from '../odex/autofill';
 import { getOdexShippingLines, readDomAuthPerson, readOdexPageContext } from '../odex/selectors';
-import { renderElementToPdf } from '../pdf/engine';
-import { buildMultiVgmElement, buildSingleVgmElement } from '../pdf/templates';
+import { buildMultiVgmDoc, buildSingleVgmDoc, finishVgmPdf } from '../pdf/vgm';
 import { loadCustomers, loadWeighbridges, saveCustomers, saveWeighbridges } from '../storage/masters';
 import {
   loadAuthDefaults,
@@ -136,28 +134,14 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
     setBatch((prev) => removeContainerRow(prev, index));
   };
 
-  const renderVgmPdf = async (mode: 'single' | 'multi') => {
+  const renderVgmPdf = (mode: 'single' | 'multi') => {
     const row = batch.rows[activeIndex] ?? createEmptyRow();
-    const element =
+    const name = mode === 'multi' ? batch.bookingNo || 'BATCH' : row.containerNo || 'CONTAINER';
+    const doc =
       mode === 'multi'
-        ? buildMultiVgmElement(batch, activeCustomer, activeWeighbridge)
-        : buildSingleVgmElement(batch, row, activeCustomer, activeWeighbridge);
-    const filename =
-      mode === 'multi'
-        ? `VGM_${(batch.bookingNo || 'BATCH').toUpperCase()}_${formatDateDDMMYYYY()}.pdf`
-        : `VGM_${(row.containerNo || 'CONTAINER').toUpperCase()}_${formatDateDDMMYYYY()}.pdf`;
-
-    try {
-      return await renderElementToPdf({
-        element,
-        filename,
-        orientation: mode === 'multi' ? 'landscape' : 'portrait',
-        widthPx: mode === 'multi' ? 1040 : 780,
-        maxBytes: PDF_SAFE_BUDGET_BYTES,
-      });
-    } finally {
-      element.remove();
-    }
+        ? buildMultiVgmDoc(batch, activeCustomer, activeWeighbridge)
+        : buildSingleVgmDoc(batch, row, activeCustomer, activeWeighbridge);
+    return finishVgmPdf(doc, `VGM_${name.toUpperCase()}_${formatDateDDMMYYYY()}.pdf`);
   };
 
   const handleExportPdf = async () => {
@@ -171,7 +155,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
     setBusy(true);
     try {
-      const pdf = await renderVgmPdf(mode);
+      const pdf = renderVgmPdf(mode);
       pdf.save();
       const kb = Math.round(pdf.blob.size / 1024);
       const warnSuffix = report.warnings.length > 0 ? `\nNote: ${report.warnings[0]}` : '';
@@ -205,7 +189,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
     setBusy(true);
     try {
-      const pdf = attachPdf ? await renderVgmPdf(pdfMode) : null;
+      const pdf = attachPdf ? renderVgmPdf(pdfMode) : null;
       const fillResult = await fillOdexNewVgm({
         shippingLineId: batch.shippingLineId,
         bookingNo: batch.bookingNo,

@@ -13,7 +13,7 @@ Domain-specific architecture and engineering constraints for `better-odex`.
    - `#cntnrNo` (`getGrossWt`) before evaluating container/weight/weighbridge fields.
 4. **Live Attachment Rows:** Template `#attachmentRowId` (`#ref_attFile0`) must never be targeted directly; live cloned rows in `#table-bodyAttch` use `#attTitle{i}` / `#attFile{i}` with potential numeric gaps. Reuse client-owned `WT_DECLARATION` rows on re-fill, stay within ODeX's **2,000,000-byte per-file** (`validateFileSizeAndTp`) and **4,000,000-byte total** (`validateAttDiv`) limits, and verify `input.files.length === 1` after `change`.
 5. **Pure Domain Isolation:** Keep `src/domain/` free of `window`, `document`, and Web Storage APIs. Isolate all ODeX selectors/DOM mutations inside `src/odex/`.
-6. **Normalizer Isolation:** `src/odex/normalizer.ts` (`KHATEMA FIBRES LIMITED` -> `VISHAL LOGISTICS SOLUTIONS`) is required by the target account. Always mark generated PDF / search-export offscreen DOM wrappers with `data-better-odex-ignore="1"` so customer names in PDFs are not rewritten.
+6. **Normalizer Isolation:** `src/odex/normalizer.ts` (`KHATEMA FIBRES LIMITED` -> `VISHAL LOGISTICS SOLUTIONS`) is required by the target account. Always mark search-export offscreen DOM wrappers with `data-better-odex-ignore="1"` so customer names in PDFs are not rewritten.
 
 ## Verification
 

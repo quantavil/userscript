@@ -38,14 +38,7 @@ export function App() {
     try {
       prep = prepareSearchExportElement(document);
       const filename = `Better_ODeX_eVGM_Report_${formatDateDDMMYYYY()}.pdf`;
-      const pdf = await renderElementToPdf({
-        element: prep.element,
-        filename,
-        orientation: 'landscape',
-        widthPx: prep.widthPx,
-        filterExcluded: false,
-        maxBytes: null,
-      });
+      const pdf = await renderElementToPdf(prep.element, filename, prep.widthPx);
       pdf.save();
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Failed to export Search table PDF.');

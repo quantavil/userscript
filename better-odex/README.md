@@ -1,4 +1,4 @@
-# Better ODeX (`v1.4.3`)
+# Better ODeX (`v1.5.0`)
 
 Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
@@ -21,7 +21,7 @@ Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Repor
    - **Manual Submission Boundary:** Never clicks ODeX's `Save` or `Send To Liner` buttons automatically.
 
 3. **SOLAS Annexure-1 PDF Generator & Compression (`src/pdf/`)**
-   - Captures DOM once via `modern-screenshot` and steps JPEG quality / canvas scale automatically until under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling, with white-band page-break scanning.
+   - Draws real, selectable text and tables with `jsPDF` + `jspdf-autotable` (single and multi-container), staying under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling. Text must be Latin script (built-in PDF fonts). The search report PDF is still a screenshot.
    - Supports full-width letterhead banners (`maxWidth = 960` upload compression), transparent PNG or white-backed JPEG seals (`maxWidth = 420`), conditional Method-1 `Cargo + Tare = VGM` breakdown, and entity normalizer isolation via `data-better-odex-ignore="1"`.
 
 4. **Search Results PDF Export (`loadPyrVGMRequest.do`)**
@@ -53,7 +53,7 @@ src/
 │   ├── autofill.ts
 │   ├── searchExport.ts
 │   └── normalizer.ts
-├── pdf/                   # SOLAS Annexure-1 templates & 2 MB canvas/jsPDF engine
+├── pdf/                   # SOLAS Annexure-1 text PDFs & search-page screenshot PDF
 │   ├── engine.ts
 │   └── templates.ts
 ├── styles/

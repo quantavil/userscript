@@ -1,45 +1,13 @@
 import { jsPDF } from 'jspdf';
 import { domToCanvas } from 'modern-screenshot';
-import { EXCLUDE_FROM_PDF_SELECTOR, PDF_SAFE_BUDGET_BYTES } from '../domain/constants';
 
-export interface PdfBuildOptions {
-  element: HTMLElement;
-  filename: string;
-  orientation: 'portrait' | 'landscape';
-  widthPx: number;
-  filterExcluded?: boolean;
-  /** Maximum output PDF byte size; set null to disable size compression loop (e.g. search reports). */
-  maxBytes?: number | null;
-}
-
+/** Screenshot-based PDF, used for the search results page so it looks like the screen. */
 export interface GeneratedPdf {
   blob: Blob;
   filename: string;
   pageCount: number;
   save: () => void;
 }
-
-export interface PdfRendererDeps {
-  captureCanvas?: (element: HTMLElement, widthPx: number, scale: number, filterExcluded: boolean) => Promise<HTMLCanvasElement>;
-  scaleCanvas?: (source: HTMLCanvasElement, factor: number) => HTMLCanvasElement;
-  buildPdfFromCanvas?: (
-    canvas: HTMLCanvasElement,
-    orientation: 'portrait' | 'landscape',
-    quality: number,
-  ) => { blob: Blob; pageCount: number };
-}
-
-interface CompressionStep {
-  scaleFactor: number;
-  quality: number;
-}
-
-const COMPRESSION_LADDER: readonly CompressionStep[] = [
-  { scaleFactor: 1, quality: 0.92 },
-  { scaleFactor: 1, quality: 0.8 },
-  { scaleFactor: 0.8, quality: 0.74 },
-  { scaleFactor: 0.64, quality: 0.64 },
-];
 
 async function waitForImages(root: HTMLElement): Promise<void> {
   const imgs = Array.from(root.querySelectorAll('img'));
@@ -61,19 +29,6 @@ async function waitForImages(root: HTMLElement): Promise<void> {
         }),
     ),
   );
-}
-
-function defaultScaleCanvas(source: HTMLCanvasElement, factor: number): HTMLCanvasElement {
-  if (factor >= 0.999) return source;
-  const scaled = document.createElement('canvas');
-  scaled.width = Math.max(1, Math.round(source.width * factor));
-  scaled.height = Math.max(1, Math.round(source.height * factor));
-  const ctx = scaled.getContext('2d');
-  if (!ctx) return source;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, scaled.width, scaled.height);
-  ctx.drawImage(source, 0, 0, scaled.width, scaled.height);
-  return scaled;
 }
 
 /**
@@ -115,12 +70,8 @@ function findSafeBreakY(canvas: HTMLCanvasElement, idealBottomY: number, startY:
   return idealBottomY;
 }
 
-function defaultBuildPdfFromCanvas(
-  canvas: HTMLCanvasElement,
-  orientation: 'portrait' | 'landscape',
-  quality: number,
-): { blob: Blob; pageCount: number } {
-  const pdf = new jsPDF({ orientation, unit: 'mm', format: 'a4', compress: true });
+function buildPdfFromCanvas(canvas: HTMLCanvasElement): { blob: Blob; pageCount: number } {
+  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
   const pageWidthMm = pdf.internal.pageSize.getWidth();
   const pageHeightMm = pdf.internal.pageSize.getHeight();
   const marginMm = 7;
@@ -147,7 +98,7 @@ function defaultBuildPdfFromCanvas(
     }
 
     const sliceHeightMm = (sliceHeightPx * printableWidthMm) / canvas.width;
-    pdf.addImage(slice.toDataURL('image/jpeg', quality), 'JPEG', marginMm, marginMm, printableWidthMm, sliceHeightMm);
+    pdf.addImage(slice.toDataURL('image/jpeg', 0.92), 'JPEG', marginMm, marginMm, printableWidthMm, sliceHeightMm);
 
     // Explicitly release intermediate slice bitmap memory.
     slice.width = 0;
@@ -163,78 +114,28 @@ function defaultBuildPdfFromCanvas(
   };
 }
 
-async function defaultCaptureCanvas(
-  element: HTMLElement,
-  widthPx: number,
-  scale: number,
-  filterExcluded: boolean,
-): Promise<HTMLCanvasElement> {
-  await waitForImages(element);
-  return domToCanvas(element, {
-    backgroundColor: '#ffffff',
-    scale,
-    width: widthPx,
-    filter: filterExcluded
-      ? (node) => !(node instanceof Element && node.matches(EXCLUDE_FROM_PDF_SELECTOR))
-      : undefined,
-  });
-}
-
-export async function renderElementToPdf(
-  opts: PdfBuildOptions,
-  deps: PdfRendererDeps = {},
-): Promise<GeneratedPdf> {
-  const captureCanvas = deps.captureCanvas ?? defaultCaptureCanvas;
-  const scaleCanvas = deps.scaleCanvas ?? defaultScaleCanvas;
-  const buildPdf = deps.buildPdfFromCanvas ?? defaultBuildPdfFromCanvas;
-  const maxBytes = opts.maxBytes === undefined ? PDF_SAFE_BUDGET_BYTES : opts.maxBytes;
-
-  const initialScale = Math.min(Math.max(window.devicePixelRatio || 2, 2), 2.5);
-  const masterCanvas = await captureCanvas(opts.element, opts.widthPx, initialScale, Boolean(opts.filterExcluded));
-
-  let bestResult: { blob: Blob; pageCount: number } | null = null;
-  const steps = maxBytes === null ? [COMPRESSION_LADDER[0]] : COMPRESSION_LADDER;
-
-  for (const step of steps) {
-    const workingCanvas = step.scaleFactor < 1 ? scaleCanvas(masterCanvas, step.scaleFactor) : masterCanvas;
-    try {
-      const attempt = buildPdf(workingCanvas, opts.orientation, step.quality);
-      bestResult = attempt;
-      if (maxBytes === null || attempt.blob.size <= maxBytes) {
-        break;
-      }
-    } finally {
-      if (workingCanvas !== masterCanvas) {
-        workingCanvas.width = 0;
-        workingCanvas.height = 0;
-      }
-    }
-  }
-
-  masterCanvas.width = 0;
-  masterCanvas.height = 0;
-
-  if (!bestResult) {
-    throw new Error('Failed to generate PDF document.');
-  }
-  if (maxBytes !== null && bestResult.blob.size > maxBytes) {
-    throw new Error(
-      `Generated PDF (${(bestResult.blob.size / 1_000_000).toFixed(2)} MB) exceeds ODeX's 2 MB upload limit even after compression. Try a smaller letterhead or seal image.`,
-    );
-  }
-
-  const { blob, pageCount } = bestResult;
+export function toGeneratedPdf(blob: Blob, filename: string, pageCount: number): GeneratedPdf {
   return {
     blob,
-    filename: opts.filename,
+    filename,
     pageCount,
     save: () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = opts.filename;
+      a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     },
   };
+}
+
+export async function renderElementToPdf(element: HTMLElement, filename: string, widthPx: number): Promise<GeneratedPdf> {
+  await waitForImages(element);
+  const scale = Math.min(Math.max(window.devicePixelRatio || 2, 2), 2.5);
+  const canvas = await domToCanvas(element, { backgroundColor: '#ffffff', scale, width: widthPx });
+  const { blob, pageCount } = buildPdfFromCanvas(canvas);
+  canvas.width = 0;
+  canvas.height = 0;
+  return toGeneratedPdf(blob, filename, pageCount);
 }

@@ -167,3 +167,9 @@ Guidance for work in this repository (`~/Documents/userscript`).
 - The search PDF copies ODeX's navbar, title, "Results For" line, table and entry count, styled by ODeX's own CSS; the custom report heading and page-size note are gone.
 - Known gap: the two row icons stack in the PDF.
 - **Verification**: 26 tests, strict TypeScript, Biome, Knip, and production build passed; live export checked.
+
+## Better ODeX v1.5.0 — real-text VGM PDFs (2026-11-30)
+
+- Single and multi-container PDFs are drawn with `jsPDF` + `jspdf-autotable` (`src/pdf/vgm.ts`), so text is selectable. Built-in fonts are Latin only; other characters stop the export with a message.
+- With no letterhead uploaded, the top 3 cm stays blank for adding one by hand. The search report PDF is still a screenshot.
+- **Verification**: 26 tests, strict TypeScript, Biome, Knip, and production build passed; sample PDFs checked by eye. Live ODeX auto-attach and search export not re-tested.
