@@ -110,6 +110,12 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
       'border:1px solid #e2e8f0;padding:5px 8px;color:#0f172a;vertical-align:top;white-space:nowrap;';
   }
 
+  // ODeX's own header bar, exactly as on screen.
+  const navbar = doc.querySelector('.navbar')?.cloneNode(true) as HTMLElement | undefined;
+  if (navbar) {
+    navbar.style.position = 'static';
+    host.appendChild(navbar);
+  }
   host.appendChild(header);
   host.appendChild(clone);
   doc.body.appendChild(host);

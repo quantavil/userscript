@@ -5,7 +5,12 @@ import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/
 import { fillOdexNewVgm } from '../src/odex/autofill';
 import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
 import { prepareSearchExportElement } from '../src/odex/searchExport';
-import { findAttachmentRowIndices, readOdexPageContext } from '../src/odex/selectors';
+import {
+  findAttachmentRowIndices,
+  isNewVgmPage,
+  isSearchVgmPage,
+  readOdexPageContext,
+} from '../src/odex/selectors';
 import { App } from '../src/ui/App';
 import { createMockOdexNewVgmDom } from './fixtures/odexDom';
 
@@ -212,8 +217,31 @@ describe('ODeX autofill & selector safety', () => {
   });
 });
 
+describe('Page detection (new vs search)', () => {
+  it('treats searchPyrVGMRequest.do with cntnrNo/bnfId form fields as search, not new eVGM', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/searchPyrVGMRequest.do' });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = `
+      <input id="cntnrNo" /><select id="bnfId"><option value="1">Line</option></select>
+      <table id="vgmSerachTable"><tbody><tr><td>EBKG195</td></tr></tbody></table>
+    `;
+    const loc = win.location as unknown as Location;
+    expect(isNewVgmPage(loc, doc)).toBe(false);
+    expect(isSearchVgmPage(loc, doc)).toBe(true);
+  });
+
+  it('still treats newPyrVGM.do as new eVGM and not search', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/newPyrVGM.do' });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = `<input id="cntnrNo" /><select id="bnfId"></select>`;
+    const loc = win.location as unknown as Location;
+    expect(isNewVgmPage(loc, doc)).toBe(true);
+    expect(isSearchVgmPage(loc, doc)).toBe(false);
+  });
+});
+
 describe('Search export & normalizer isolation', () => {
-  it('prepares #vgmSerachTable export without navbar, copyright, duplicate ID, or checkbox column', () => {
+  it('prepares #vgmSerachTable export with the ODeX navbar, without copyright, duplicate ID, or checkbox column', () => {
     const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
     const doc = win.document as unknown as Document;
     doc.body.innerHTML = `
@@ -236,7 +264,7 @@ describe('Search export & normalizer isolation', () => {
     const html = prep.element.innerHTML;
     expect(html).toContain('EBKG195');
     expect(html).toContain('TXGU8834456');
-    expect(html).not.toContain('ODeX Top Blue Navbar');
+    expect(html).toContain('ODeX Top Blue Navbar');
     expect(html).not.toContain('Copyright EA Technologies');
     expect(prep.element.querySelector('#vgmSerachTable')).toBeNull();
     expect(prep.element.querySelector('input[type="checkbox"]')).toBeNull();

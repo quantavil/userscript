@@ -1,4 +1,4 @@
-# Better ODeX (`v1.4.1`)
+# Better ODeX (`v1.4.2`)
 
 Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
