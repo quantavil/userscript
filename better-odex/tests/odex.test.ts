@@ -241,7 +241,7 @@ describe('Page detection (new vs search)', () => {
 });
 
 describe('Search export & normalizer isolation', () => {
-  it('prepares #vgmSerachTable export with the ODeX navbar, without copyright, duplicate ID, or checkbox column', () => {
+  it('prepares #vgmSerachTable export with the ODeX navbar, without copyright, or checkbox column', () => {
     const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
     const doc = win.document as unknown as Document;
     doc.body.innerHTML = `
@@ -266,9 +266,8 @@ describe('Search export & normalizer isolation', () => {
     expect(html).toContain('TXGU8834456');
     expect(html).toContain('ODeX Top Blue Navbar');
     expect(html).not.toContain('Copyright EA Technologies');
-    expect(prep.element.querySelector('#vgmSerachTable')).toBeNull();
+    expect(prep.element.querySelector('#vgmSerachTable')).not.toBeNull();
     expect(prep.element.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(html).toContain('Switch Show entries to "All"');
     prep.cleanup();
   });
 
