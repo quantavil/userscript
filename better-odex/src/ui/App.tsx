@@ -84,13 +84,13 @@ export function App() {
         <>
           <button
             type="button"
-            class={`launcher${busy ? ' busy' : ''}`}
+            class={`launcher launcher-download${busy ? ' busy' : ''}`}
             disabled={busy}
             title={busy ? 'Generating eVGM Search PDF...' : 'Export eVGM Search Results as PDF'}
             aria-label={busy ? 'Generating eVGM Search PDF...' : 'Export eVGM Search Results as PDF'}
             onClick={handleSearchPagePdf}
           >
-            <Icons.Fab />
+            {busy ? <Icons.Spinner size={20} /> : <Icons.Download size={20} />}
           </button>
           {searchError && (
             <div

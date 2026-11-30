@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
+import { h, render } from 'preact';
 import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/domain/types';
 import { fillOdexNewVgm } from '../src/odex/autofill';
 import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
 import { prepareSearchExportElement } from '../src/odex/searchExport';
 import { findAttachmentRowIndices, readOdexPageContext } from '../src/odex/selectors';
+import { App } from '../src/ui/App';
 import { createMockOdexNewVgmDom } from './fixtures/odexDom';
 
 const TEST_CUSTOMER: CustomerRecord = {
@@ -253,5 +255,33 @@ describe('Search export & normalizer isolation', () => {
     applyEntityNormalization(doc.body);
     expect(doc.getElementById('page-cell')?.textContent).toBe('VISHAL LOGISTICS SOLUTIONS');
     expect(doc.getElementById('pdf-wrap')?.textContent).toBe('KHATEMA FIBRES LIMITED');
+  });
+
+  it('renders the Download icon (not the rotating Fab gear/helm) on the eVGM search/track page', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevMutationObserver = globalThis.MutationObserver;
+    globalThis.window = win as unknown as Window & typeof globalThis;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.MutationObserver = win.MutationObserver as unknown as typeof MutationObserver;
+
+    try {
+      win.document.body.innerHTML = '<table id="vgmSerachTable"></table><div id="mount"></div>';
+      const mount = win.document.getElementById('mount') as Element;
+      render(h(App, null), mount);
+
+      const btn = mount.querySelector('button.launcher.launcher-download');
+      expect(btn).not.toBeNull();
+      expect(btn?.getAttribute('aria-label')).toBe('Export eVGM Search Results as PDF');
+      expect(btn?.querySelector('polyline[points="7 10 12 15 17 10"]')).not.toBeNull();
+      expect(btn?.querySelector('circle')).toBeNull();
+
+      render(null, mount);
+    } finally {
+      globalThis.window = prevWindow;
+      globalThis.document = prevDocument;
+      globalThis.MutationObserver = prevMutationObserver;
+    }
   });
 });

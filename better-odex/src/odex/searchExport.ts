@@ -70,15 +70,14 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
       ? `Note: Showing current table page (${lengthSel.options[lengthSel.selectedIndex]?.textContent?.trim() || lengthSel.value} rows/page). Switch Show entries to "All" for complete multi-page exports.`
       : '';
 
-  const widthPx = Math.max(origTable.scrollWidth + 48, clone.scrollWidth + 48, 1220);
-
   const host = doc.createElement('div');
   host.setAttribute(IGNORE_NORMALIZE_ATTR, '1');
   host.style.cssText = [
     'position:fixed',
     'left:-10000px',
     'top:0',
-    `width:${widthPx}px`,
+    'width:max-content',
+    'min-width:1220px',
     'background:#ffffff',
     'padding:20px 24px',
     'color:#0f172a',
@@ -90,7 +89,7 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
 
   const summary = collectFilterSummary(doc);
   const header = doc.createElement('div');
-  header.style.cssText = 'margin-bottom:12px;border-bottom:2px solid #0284c7;padding-bottom:8px;';
+  header.style.cssText = 'margin-bottom:12px;border-bottom:2px solid #0284c7;padding-bottom:8px;overflow-wrap:anywhere;';
   header.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
       <div style="font-size:17px;font-weight:700;color:#0f2942;">ODeX eVGM Search Report</div>
@@ -114,6 +113,9 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
   host.appendChild(header);
   host.appendChild(clone);
   doc.body.appendChild(host);
+
+  const widthPx = Math.max(origTable.scrollWidth + 48, clone.scrollWidth + 48, host.scrollWidth, 1220);
+  host.style.width = `${widthPx}px`;
 
   return {
     element: host,
