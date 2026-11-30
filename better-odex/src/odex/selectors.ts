@@ -19,19 +19,21 @@ export interface OdexWindow extends Window {
   calTotWt?: () => void;
 }
 
+const SEARCH_PATHS = ['loadPyrVGMRequest.do', 'searchPyrVGMRequest.do'];
+const NEW_PATHS = ['newPyrVGM.do', 'editPyrVGM.do', 'copyPyrVGM.do', 'savePyrVGM.do'];
+
+function isSearchPath(path: string): boolean {
+  return SEARCH_PATHS.some((p) => path.includes(p));
+}
+
 export function isNewVgmPage(
   loc: Location | undefined = typeof window !== 'undefined' ? window.location : undefined,
   doc: Document = document,
 ): boolean {
   const path = loc?.pathname ?? '';
-  if (
-    path.includes('newPyrVGM.do') ||
-    path.includes('editPyrVGM.do') ||
-    path.includes('copyPyrVGM.do') ||
-    path.includes('savePyrVGM.do')
-  ) {
-    return true;
-  }
+  if (NEW_PATHS.some((p) => path.includes(p))) return true;
+  // The search page also carries cntnrNo/bnfId in its filter form, so a results table means search, not new.
+  if (isSearchPath(path) || doc.getElementById('vgmSerachTable')) return false;
   return Boolean(doc.getElementById('cntnrNo') && doc.getElementById('bnfId'));
 }
 
@@ -39,7 +41,7 @@ export function isSearchVgmPage(
   loc: Location | undefined = typeof window !== 'undefined' ? window.location : undefined,
   doc: Document = document,
 ): boolean {
-  if (loc?.pathname.includes('loadPyrVGMRequest.do')) return true;
+  if (isSearchPath(loc?.pathname ?? '')) return true;
   return Boolean(doc.getElementById('vgmSerachTable'));
 }
 
