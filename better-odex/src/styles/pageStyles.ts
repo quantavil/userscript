@@ -21,16 +21,9 @@ export function injectPageStyles(): void {
       pointer-events: none !important;
     }
 
-    #vgmSerachTable thead th {
-      font-weight: 700 !important;
-      color: #0f172a !important;
-    }
-
-    #vgmSerachTable tbody td {
-      font-weight: 600 !important;
-      color: #111827 !important;
-      letter-spacing: 0.01em;
-      -webkit-font-smoothing: antialiased;
+    /* Suppress promotional popup modals before they flash */
+    .modal:has(a[href*="sales@odexglobal.com"], img[src*="ERP_pop_up"], img[src*="oneLine"], img[usemap="#clientImageMap"]) {
+      display: none !important;
     }
 
     @media print {

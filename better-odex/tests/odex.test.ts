@@ -4,6 +4,7 @@ import { h, render } from 'preact';
 import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/domain/types';
 import { fillOdexNewVgm } from '../src/odex/autofill';
 import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
+import { dismissPromoPopups } from '../src/odex/promoPopup';
 import { prepareSearchExportElement } from '../src/odex/searchExport';
 import {
   findAttachmentRowIndices,
@@ -310,5 +311,40 @@ describe('Search export & normalizer isolation', () => {
       globalThis.document = prevDocument;
       globalThis.MutationObserver = prevMutationObserver;
     }
+  });
+
+  it('removes promotional ERP popup modals and clears backdrop/scroll-lock without touching real modals', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
+    const doc = win.document as unknown as Document;
+    doc.body.className = 'modal-open';
+    doc.body.style.paddingRight = '17px';
+    doc.body.innerHTML = `
+      <div class="modal fade in" style="display: block;">
+        <div class="modal-content" style="width:100%">
+          <div class="modal-body">
+            <a href="mailto:sales@odexglobal.com"><img src="./img/ERP_pop_up.jpeg" width="100%"></a>
+          </div>
+        </div>
+      </div>
+      <div class="modal fade in" style="display: block;">
+        <div class="modal-content">
+          <div class="modal-body">
+            <img src="img/oneLine.png" alt="oneLine" style="width: 100%;" usemap="#clientImageMap">
+          </div>
+        </div>
+      </div>
+      <div class="modal fade" id="realConfirmModal">
+        <div class="modal-content"><div class="modal-body">Confirm?</div></div>
+      </div>
+      <div class="modal-backdrop fade in"></div>
+    `;
+
+    expect(dismissPromoPopups(doc)).toBe(true);
+    expect(doc.querySelector('img[src*="ERP_pop_up"]')).toBeNull();
+    expect(doc.querySelector('img[src*="oneLine"]')).toBeNull();
+    expect(doc.querySelector('.modal-backdrop')).toBeNull();
+    expect(doc.body.classList.contains('modal-open')).toBe(false);
+    expect(doc.body.style.paddingRight).toBe('');
+    expect(doc.getElementById('realConfirmModal')).not.toBeNull();
   });
 });

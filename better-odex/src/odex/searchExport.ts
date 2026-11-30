@@ -53,9 +53,7 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
     'width:max-content',
     'min-width:1220px',
     'background:#ffffff',
-    'padding:20px 24px',
-    'color:#0f172a',
-    'font-family:Arial,Helvetica,sans-serif',
+    'padding:96px 24px 20px',
     'box-sizing:border-box',
     'z-index:-1',
     'pointer-events:none',
@@ -71,7 +69,7 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
   if (navbar) navbar.style.position = 'static';
 
   const heading = doc.createElement('div');
-  heading.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;';
+  heading.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;margin:22px 0 12px;';
   heading.append(...[copy('h1.title'), copy('#srchAdvDtlsId')].filter((el) => el !== null));
 
   clone.style.width = '100%';
