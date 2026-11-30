@@ -161,3 +161,9 @@ Guidance for work in this repository (`~/Documents/userscript`).
 - `searchPyrVGMRequest.do` is detected as the search page, so it shows the PDF download button instead of the workspace launcher (its filter form also has `cntnrNo`/`bnfId`).
 - The search PDF starts with a copy of ODeX's own `.navbar`.
 - **Verification**: 26 tests, strict TypeScript, Biome, Knip, and production build passed; live export checked.
+
+## Better ODeX v1.4.3 — search PDF matches the screen (2026-11-30)
+
+- The search PDF copies ODeX's navbar, title, "Results For" line, table and entry count, styled by ODeX's own CSS; the custom report heading and page-size note are gone.
+- Known gap: the two row icons stack in the PDF.
+- **Verification**: 26 tests, strict TypeScript, Biome, Knip, and production build passed; live export checked.
