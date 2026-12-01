@@ -15,7 +15,6 @@ export interface OdexWindow extends Window {
   $?: (el: Element) => { trigger: (ev: string) => void };
   setTPShipperId?: () => void;
   getShipperDocsById?: () => void;
-  addAttachment?: (flag: string) => void;
   calTotWt?: () => void;
 }
 
@@ -31,9 +30,9 @@ export function isNewVgmPage(
   doc: Document = document,
 ): boolean {
   const path = loc?.pathname ?? '';
-  if (NEW_PATHS.some((p) => path.includes(p))) return true;
-  // The search page also carries cntnrNo/bnfId in its filter form, so a results table means search, not new.
+  // The search page also carries cntnrNo/bnfId in its filter form, so a search route or results table wins over form paths.
   if (isSearchPath(path) || doc.getElementById('vgmSerachTable')) return false;
+  if (NEW_PATHS.some((p) => path.includes(p))) return true;
   return Boolean(doc.getElementById('cntnrNo') && doc.getElementById('bnfId'));
 }
 
@@ -98,35 +97,26 @@ export function hasAuthLetterAttachment(doc: Document = document): boolean {
   return false;
 }
 
-function isElementVisible(el: HTMLElement | null): boolean {
-  if (!el) return false;
-  return el.style.display !== 'none' && !el.hidden;
+function isElementVisible(doc: Document, el: HTMLElement | null): boolean {
+  if (!el || el.hidden || el.style.display === 'none') return false;
+  const computed = doc.defaultView?.getComputedStyle?.(el);
+  if (computed && (computed.display === 'none' || computed.visibility === 'hidden')) return false;
+  return true;
 }
 
-export function readOdexPageContext(
-  doc: Document = document,
-  loc: Location | undefined = doc.defaultView?.location,
-): OdexPageContext {
+export function readOdexPageContext(doc: Document = document): OdexPageContext {
   const win = doc.defaultView as OdexWindow | null;
   const encVgmId = (doc.getElementById('encVgmId') as HTMLInputElement | null)?.value?.trim() ?? '';
-  const encVgmWbId = (doc.getElementById('encVgmWbId') as HTMLInputElement | null)?.value?.trim() ?? '';
-  const bnfId = (doc.getElementById('bnfId') as HTMLSelectElement | null)?.value?.trim() ?? '';
   const bookLinField = doc.getElementById('bookLinField');
   const bookLinId = (doc.getElementById('bookLinId') as HTMLSelectElement | null)?.value?.trim() ?? '';
   const vesselNm = (doc.getElementById('vesselNm') as HTMLSelectElement | HTMLInputElement | null)?.value?.trim() ?? '';
-  const wbRegEl = doc.getElementById('weighBridgeRegNo') as HTMLInputElement | null;
   const method2El = doc.getElementById('vgmEvalMethod2') as HTMLInputElement | null;
   const othersEl = doc.getElementById('others') as HTMLInputElement | null;
   const shipperId = (doc.getElementById('shipperId') as HTMLInputElement | null)?.value?.trim() ?? '';
 
   return {
-    isNewVgm: isNewVgmPage(loc, doc),
-    isSearchVgm: isSearchVgmPage(loc, doc),
     encVgmId,
-    encVgmWbId,
-    bnfId,
-    isWbDataOnly: Boolean(win?.isWbDataOnly === true || wbRegEl?.readOnly),
-    isBookLineReq: Boolean(win?.isbookLineReq === true || isElementVisible(bookLinField)),
+    isBookLineReq: Boolean(win?.isbookLineReq === true || isElementVisible(doc, bookLinField)),
     bookLinId,
     isVslMndtry: Boolean(win?.isVslMndtry === true || doc.querySelector('.vslFiled.required')),
     vesselNm,

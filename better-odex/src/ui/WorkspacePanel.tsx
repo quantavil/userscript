@@ -2,11 +2,13 @@ import { useEffect, useState } from 'preact/hooks';
 import pkg from '../../package.json';
 import {
   clampActiveIndex,
+  computeBatchTotals,
   createEmptyRow,
   findNextPendingIndex,
   normalizeBatchState,
   patchContainerRow,
   removeContainerRow,
+  resetFilledStatuses,
 } from '../domain/batch';
 import { formatDateDDMMYYYY, parseWeight } from '../domain/formatters';
 import type {
@@ -99,23 +101,29 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
   useEffect(() => {
     if (!open) return;
-    setShippingLines(getOdexShippingLines());
+    const syncOdexState = () => {
+      setShippingLines(getOdexShippingLines());
+      setOdexCtx(readOdexPageContext());
+    };
+    syncOdexState();
     setHistory(loadHistory());
     const ctx = readOdexPageContext();
-    setOdexCtx(ctx);
     // On a fresh ODeX form, advance focus cleanly to the first pending row if the current row was marked Saved.
     if (!ctx.encVgmId) {
       setBatch((prev) => {
-        const cur = prev.rows[clampActiveIndex(prev.activeIndex, prev.rows.length)];
+        const curIdx = clampActiveIndex(prev.activeIndex, prev.rows.length);
+        const cur = prev.rows[curIdx];
         if (cur && cur.status === 'done') {
           const nextIdx = findNextPendingIndex(prev.rows);
-          if (nextIdx !== prev.activeIndex && prev.rows[nextIdx]?.status === 'pending') {
+          if (nextIdx !== curIdx && prev.rows[nextIdx]?.status === 'pending') {
             return { ...prev, activeIndex: nextIdx };
           }
         }
         return prev;
       });
     }
+    document.addEventListener('change', syncOdexState, true);
+    return () => document.removeEventListener('change', syncOdexState, true);
   }, [open]);
 
   const notify = (kind: StatusNotice['kind'], text: string) => setNotice({ kind, text });
@@ -168,10 +176,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
           : await generateVgmDocx(mode, batch, row, activeCustomer, activeWeighbridge, buildVgmFilename(mode, 'docx'));
       file.save();
       const exportedRows = mode === 'multi' ? batch.rows : [row];
-      const totalVgmKg = exportedRows.reduce((sum, r) => {
-        const w = parseWeight(r.vgmWt);
-        return Number.isFinite(w) && w > 0 ? sum + w : sum;
-      }, 0);
+      const { totalVgm: totalVgmKg } = computeBatchTotals(exportedRows);
       setHistory(
         appendHistoryEntry({
           action: format === 'pdf' ? (mode === 'multi' ? 'pdf-multi' : 'pdf-single') : mode === 'multi' ? 'docx-multi' : 'docx-single',
@@ -237,6 +242,17 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
       notify(summary.kind, summary.text);
 
       if (fillResult.ok) {
+        const parsedVgm = parseWeight(row.vgmWt);
+        let snapshotForHistory = batch;
+        setBatch((prev) => {
+          const idx = clampActiveIndex(prev.activeIndex, prev.rows.length);
+          const nextBatch: VgmBatch = {
+            ...prev,
+            rows: prev.rows.map((r, i) => (i === idx ? patchContainerRow(r, { status: 'filled' }) : r)),
+          };
+          snapshotForHistory = nextBatch;
+          return nextBatch;
+        });
         setHistory(
           appendHistoryEntry({
             action: 'fill',
@@ -245,11 +261,10 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             customerName: activeCustomer.name,
             weighbridgeName: activeWeighbridge.name,
             containers: [row.containerNo.trim().toUpperCase()].filter(Boolean),
-            totalVgmKg: Number.isFinite(parseWeight(row.vgmWt)) ? parseWeight(row.vgmWt) : 0,
-            batchSnapshot: batch,
+            totalVgmKg: Number.isFinite(parsedVgm) ? parsedVgm : 0,
+            batchSnapshot: snapshotForHistory,
           }),
         );
-        updateRow(activeIndex, { status: 'filled' });
       }
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'ODeX autofill failed.');
@@ -273,10 +288,11 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
   const showOdexHintBanner =
     !showSavedVgmBanner &&
     ((odexCtx.isBookLineReq && !odexCtx.bookLinId) ||
+      (odexCtx.isVslMndtry && !odexCtx.vesselNm) ||
       (odexCtx.thirdPartyChecked && !odexCtx.shipperId && !odexCtx.hasAuthLetter));
 
   return (
-    <div class={`panel-shell${expanded ? ' expanded' : ''}`} role="dialog" aria-modal="true" aria-label="Better ODeX Workspace">
+    <aside class={`panel-shell${expanded ? ' expanded' : ''}`} aria-label="Better ODeX Workspace">
       <header class="panel-header">
         <div class="brand-wrap">
           <div class="brand-icon">
@@ -289,7 +305,9 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
           <button
             type="button"
             class="header-btn"
+            disabled={busy}
             title={expanded ? 'Compact width (540px)' : 'Expand width (820px)'}
+            aria-label={expanded ? 'Compact panel width' : 'Expand panel width'}
             onClick={() => {
               const next = !expanded;
               setExpanded(next);
@@ -298,7 +316,14 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
           >
             {expanded ? <Icons.Shrink /> : <Icons.Expand />}
           </button>
-          <button type="button" class="header-btn" title="Close" onClick={onClose}>
+          <button
+            type="button"
+            class="header-btn"
+            disabled={busy}
+            title="Close"
+            aria-label="Close workspace"
+            onClick={onClose}
+          >
             <Icons.Close />
           </button>
         </div>
@@ -307,6 +332,8 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
       <div class="tab-bar" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'entry'}
           class={`tab-btn${tab === 'entry' ? ' active' : ''}`}
           disabled={busy}
           onClick={() => setTab('entry')}
@@ -315,6 +342,8 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'history'}
           class={`tab-btn${tab === 'history' ? ' active' : ''}`}
           disabled={busy}
           onClick={() => setTab('history')}
@@ -323,6 +352,8 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'customers'}
           class={`tab-btn${tab === 'customers' ? ' active' : ''}`}
           disabled={busy}
           onClick={() => setTab('customers')}
@@ -331,6 +362,8 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'weighbridges'}
           class={`tab-btn${tab === 'weighbridges' ? ' active' : ''}`}
           disabled={busy}
           onClick={() => setTab('weighbridges')}
@@ -339,7 +372,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
         </button>
       </div>
 
-        <div class="panel-body">
+        <div class="panel-body" role="tabpanel">
           {showSavedVgmBanner && (
             <div class="odex-banner">
               <div>
@@ -349,6 +382,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
                   <label class="check-inline">
                     <input
                       type="checkbox"
+                      disabled={busy}
                       checked={allowOverwriteSaved}
                       onChange={(e) => setAllowOverwriteSaved((e.target as HTMLInputElement).checked)}
                     />
@@ -367,6 +401,9 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
               <div>
                 {odexCtx.isBookLineReq && !odexCtx.bookLinId && (
                   <div>ODeX requires Booking Line (#bookLinId) for this shipping line.</div>
+                )}
+                {odexCtx.isVslMndtry && !odexCtx.vesselNm && (
+                  <div>ODeX requires Vessel Name (#vesselNm) for this shipping line.</div>
                 )}
                 {odexCtx.thirdPartyChecked && !odexCtx.shipperId && !odexCtx.hasAuthLetter && (
                   <div>Unregistered 3rd-party shipper needs AUTH_LETTER attached before Send To Liner.</div>
@@ -419,9 +456,14 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             <CustomersView
               customers={customers}
               selectedCustomerId={batch.customerId}
-              onSelectCustomer={(id) => {
-                setBatch((prev) => ({ ...prev, customerId: id }));
-                setTab('entry');
+              disabled={busy}
+              onSelectCustomer={(id, navigateToEntry = true) => {
+                setBatch((prev) => ({
+                  ...prev,
+                  customerId: id,
+                  rows: resetFilledStatuses(prev.rows),
+                }));
+                if (navigateToEntry) setTab('entry');
               }}
               onSaveCustomers={(next) => {
                 const res = saveCustomers(next);
@@ -430,6 +472,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
                   return false;
                 }
                 setCustomers(next);
+                setBatch((prev) => ({ ...prev, rows: resetFilledStatuses(prev.rows) }));
                 return true;
               }}
               onNotify={notify}
@@ -441,9 +484,14 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
               weighbridges={weighbridges}
               selectedWeighbridgeId={batch.weighbridgeId}
               authDefaults={authDefaults}
-              onSelectWeighbridge={(id) => {
-                setBatch((prev) => ({ ...prev, weighbridgeId: id }));
-                setTab('entry');
+              disabled={busy}
+              onSelectWeighbridge={(id, navigateToEntry = true) => {
+                setBatch((prev) => ({
+                  ...prev,
+                  weighbridgeId: id,
+                  rows: resetFilledStatuses(prev.rows),
+                }));
+                if (navigateToEntry) setTab('entry');
               }}
               onSaveWeighbridges={(next) => {
                 const res = saveWeighbridges(next);
@@ -452,6 +500,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
                   return false;
                 }
                 setWeighbridges(next);
+                setBatch((prev) => ({ ...prev, rows: resetFilledStatuses(prev.rows) }));
                 return true;
               }}
               onSaveAuthDefaults={(next) => {
@@ -465,6 +514,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
                   ...prev,
                   customerId: nextCust[0]?.id ?? '',
                   weighbridgeId: nextWb[0]?.id ?? '',
+                  rows: resetFilledStatuses(prev.rows),
                 }));
               }}
               onNotify={notify}
@@ -490,16 +540,19 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
           </div>
           <div class="footer-grid">
             <button type="button" class="btn-pdf" disabled={busy} onClick={() => handleExportDocument('pdf')}>
-              <Icons.Download /> {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-PDF' : 'Export Single PDF'}
+              {busy ? <Icons.Spinner size={14} /> : <Icons.Download />}{' '}
+              {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-PDF' : 'Export Single PDF'}
             </button>
             <button type="button" class="btn-docx" disabled={busy} onClick={() => handleExportDocument('docx')}>
-              <Icons.Download /> {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-DOCX' : 'Export Single DOCX'}
+              {busy ? <Icons.Spinner size={14} /> : <Icons.Download />}{' '}
+              {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-DOCX' : 'Export Single DOCX'}
             </button>
           </div>
           <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
-            <Icons.Fill /> {busy ? 'Filling...' : `Fill ODeX Form (#${activeIndex + 1})`}
+            {busy ? <Icons.Spinner size={14} /> : <Icons.Fill />}{' '}
+            {busy ? 'Filling...' : `Fill ODeX Form (#${activeIndex + 1})`}
           </button>
         </footer>
-    </div>
+    </aside>
   );
 }

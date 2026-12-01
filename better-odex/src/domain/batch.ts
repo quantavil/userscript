@@ -101,8 +101,12 @@ export function resetFilledStatuses(rows: VgmContainerRow[]): VgmContainerRow[] 
   return rows.map((row) => (row.status === 'filled' ? { ...row, status: 'pending' } : row));
 }
 
+function asStr(val: unknown, fallback = ''): string {
+  return typeof val === 'string' ? val : fallback;
+}
+
 export function normalizeBatchState(raw: Partial<VgmBatch> | null | undefined): VgmBatch {
-  if (!raw || !Array.isArray(raw.rows) || raw.rows.length === 0) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rows) || raw.rows.length === 0) {
     return {
       shippingLineId: '',
       shippingLineName: '',
@@ -114,19 +118,34 @@ export function normalizeBatchState(raw: Partial<VgmBatch> | null | undefined): 
       rows: [createEmptyRow()],
     };
   }
-  const rows: VgmContainerRow[] = raw.rows.map((r) => {
-    const normalized = createEmptyRow(r);
-    normalized.status = r.status === 'done' || r.status === 'filled' ? r.status : 'pending';
-    return normalized;
+  const rows: VgmContainerRow[] = raw.rows.map((item) => {
+    const r = item && typeof item === 'object' ? (item as Partial<VgmContainerRow>) : {};
+    const defaults = createEmptyRow();
+    return {
+      id: asStr(r.id, defaults.id) || defaults.id,
+      containerNo: asStr(r.containerNo),
+      containerSize: asStr(r.containerSize, defaults.containerSize) || defaults.containerSize,
+      containerType: asStr(r.containerType, defaults.containerType) || defaults.containerType,
+      cargoType: asStr(r.cargoType, defaults.cargoType) || defaults.cargoType,
+      cscMaxWt: asStr(r.cscMaxWt, defaults.cscMaxWt),
+      cargoWt: asStr(r.cargoWt),
+      tareWt: asStr(r.tareWt),
+      vgmWt: asStr(r.vgmWt),
+      weighBridgeSlip: asStr(r.weighBridgeSlip),
+      weighingDateTime: asStr(r.weighingDateTime, defaults.weighingDateTime),
+      unNo: asStr(r.unNo),
+      imdgClass: asStr(r.imdgClass),
+      status: r.status === 'done' || r.status === 'filled' ? r.status : 'pending',
+    };
   });
   return {
-    shippingLineId: raw.shippingLineId ?? '',
-    shippingLineName: raw.shippingLineName ?? '',
-    bookingNo: raw.bookingNo ?? '',
-    customerId: raw.customerId ?? '',
-    weighbridgeId: raw.weighbridgeId ?? '',
+    shippingLineId: asStr(raw.shippingLineId),
+    shippingLineName: asStr(raw.shippingLineName),
+    bookingNo: asStr(raw.bookingNo),
+    customerId: asStr(raw.customerId),
+    weighbridgeId: asStr(raw.weighbridgeId),
     method: raw.method === '2' ? '2' : '1',
-    activeIndex: clampActiveIndex(raw.activeIndex ?? 0, rows.length),
+    activeIndex: clampActiveIndex(typeof raw.activeIndex === 'number' && Number.isFinite(raw.activeIndex) ? raw.activeIndex : 0, rows.length),
     rows,
   };
 }

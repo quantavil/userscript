@@ -1,5 +1,5 @@
-const PROMO_SELECTOR =
-  'a[href*="sales@odexglobal.com"], img[src*="ERP_pop_up"], img[src*="oneLine"], img[usemap="#clientImageMap"]';
+import { PROMO_MODAL_CONTENT_SELECTOR } from '../domain/constants';
+
 const OPEN_MODAL_SELECTOR = '.modal.in, .modal.show, .modal[style*="display: block"], .modal[style*="display:block"]';
 
 function clearBootstrapBackdrop(doc: Document): void {
@@ -14,7 +14,7 @@ function clearBootstrapBackdrop(doc: Document): void {
 }
 
 export function dismissPromoPopups(doc: Document = document): boolean {
-  const matches = Array.from(doc.querySelectorAll(PROMO_SELECTOR));
+  const matches = Array.from(doc.querySelectorAll(PROMO_MODAL_CONTENT_SELECTOR));
   if (matches.length === 0) return false;
 
   let removed = false;
@@ -59,6 +59,8 @@ export function startPromoPopupBlocker(doc: Document = document): () => void {
         const el = m.target as Element;
         if (el.classList?.contains('modal')) {
           checkPromo = true;
+        } else if (el === doc.body) {
+          checkOrphanBackdrop = true;
         }
       }
     }

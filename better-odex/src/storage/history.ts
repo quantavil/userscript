@@ -50,7 +50,17 @@ export function loadHistory(): HistoryEntry[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeEntry).filter((entry): entry is HistoryEntry => entry !== null).slice(0, MAX_HISTORY_ENTRIES);
+    const entries: HistoryEntry[] = [];
+    for (const item of parsed) {
+      if (entries.length >= MAX_HISTORY_ENTRIES) break;
+      try {
+        const entry = normalizeEntry(item);
+        if (entry) entries.push(entry);
+      } catch {
+        // Skip single corrupted entry rather than losing all history.
+      }
+    }
+    return entries;
   } catch {
     return [];
   }

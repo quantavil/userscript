@@ -1,4 +1,4 @@
-# Better ODeX (`v1.8.1`)
+# Better ODeX (`v1.8.2`)
 
 Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF & DOCX generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
@@ -14,12 +14,12 @@ Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Repor
    - **Saved-Form Overwrite Guard:** Detects populated `#encVgmId` forms and prompts to open a fresh `/newPyrVGM.do` before risking unintended overwrites.
 
 2. **DWR-Safe ODeX Form Auto-Fill (`src/odex/autofill.ts`)**
-   - Awaits ODeX's asynchronous DWR callbacks (`fillVgmVesselDrpDown`, `getVgmBnfConfig`, `checkBkgExists`, `getShipperByShipperType`, `getShipperDocsById`, `getGrossWt`) and aborts on timeout or unexpected `#encVgmId` changes.
+   - Polls ODeX's global DWR batch queue (`dwr.engine._batchesLength` / `_batches` / `_batchQueue`) across shipping line, booking lookup, third-party shipper lookup, and container weighbridge steps, aborting on timeout or unexpected `#encVgmId` changes.
    - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and warns on missing `AUTH_LETTER`, Booking Line, or Vessel fields.
    - **Manual Attachment & Submission Boundary:** Only fills form fields; never auto-attaches files or clicks ODeX's `Save` / `Send To Liner` buttons.
 
-3. **Identical SOLAS Annexure-1 PDF & DOCX Generators (`src/domain/vgmDocument.ts`, `src/pdf/`)**
-   - Renders both **PDF** (`jsPDF` + `jspdf-autotable`) and native editable **DOCX** (`docx`) from a single shared document model in **vertical (portrait) A4** for both single and multi-container VGM sheets.
+3. **Shared-Model SOLAS Annexure-1 PDF & DOCX Generators (`src/domain/vgmDocument.ts`, `src/pdf/`)**
+   - Renders both **PDF** (`jsPDF` + `jspdf-autotable`) and editable **DOCX** (`docx`) from a single shared document model in **portrait A4** for both single and multi-container VGM sheets.
    - Styled with `#1F3864` navy headers, `#215F9A` container table header, `#D9E2F3` alternating rows, `#E8EFF7` cargo totals footer, `DECLARATION & SIGNATURE` box, 24-hour timestamps, and embedded logo/seal images while keeping PDFs under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling.
 
 4. **Search Results PDF Export (`loadPyrVGMRequest.do`)**
@@ -44,10 +44,11 @@ src/
 │   ├── constants.ts
 │   ├── formatters.ts
 │   ├── validators.ts
-│   └── batch.ts
+│   ├── batch.ts
+│   └── vgmDocument.ts     # Shared SOLAS Annexure-1 single/multi document model
 ├── storage/               # localStorage / sessionStorage / image compression
 │   ├── history.ts         # Persistent activity history log & clear helpers
-│   ├── masters.ts         # Customer/Weighbridge CRUD + validated atomic backup
+│   ├── masters.ts         # Customer/Weighbridge CRUD + validated backup restore
 │   ├── session.ts
 │   └── images.ts
 ├── odex/                  # ODeX DOM, DWR, Search table & normalizer adapters
@@ -56,9 +57,10 @@ src/
 │   ├── promoPopup.ts
 │   ├── searchExport.ts
 │   └── normalizer.ts
-├── pdf/                   # Vertical real-text SOLAS Annexure-1 & search table PDFs
+├── pdf/                   # Portrait A4 SOLAS Annexure-1 PDF/DOCX & search table PDFs
 │   ├── engine.ts
-│   └── vgm.ts
+│   ├── vgm.ts
+│   └── vgmDocx.ts
 ├── styles/
 │   ├── pageStyles.ts
 │   └── workspaceStyles.ts

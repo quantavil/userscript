@@ -112,6 +112,18 @@ describe('VGM PDFs & DOCXs', () => {
 
     const mismatch = textOf(buildSingleVgmDoc(BATCH, { ...BATCH.rows[0], cargoWt: '5000' }, CUST, WB));
     expect(mismatch).not.toContain('5000 Kgs + 3700 Kgs');
+
+    const longSignatory = buildSingleVgmDoc(
+      BATCH,
+      BATCH.rows[0],
+      {
+        ...CUST,
+        name: 'VERY LONG INTERNATIONAL EXPORTS AND LOGISTICS PRIVATE LIMITED INDIA UNIT II',
+        authorizedOfficial: 'MR. VERY LONG AUTHORIZED SIGNATORY NAME - SENIOR EXPORT OPERATIONS MANAGER\u202F',
+      },
+      WB,
+    );
+    expect(longSignatory.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
 
   it('builds portrait multi-VGM PDF with corporate blue layout, 24-hour clock, total cargo row, and flows long batches', () => {
@@ -146,6 +158,7 @@ describe('VGM PDFs & DOCXs', () => {
           ...BATCH.rows[0],
           id: '2',
           containerNo: 'MSKU1234567',
+          containerSize: '1X45',
           cargoWt: '6000',
           vgmWt: '9700',
           weighBridgeSlip: '57885',
@@ -153,9 +166,10 @@ describe('VGM PDFs & DOCXs', () => {
         },
       ],
     };
+    const multiCust: CustomerRecord = { ...CUST, footerText: 'Line 1 Office\nLine 2 Factory' };
 
-    const singleFile = await generateVgmDocx('single', multiBatch, multiBatch.rows[0], CUST, WB, 'single.docx');
-    const multiFile = await generateVgmDocx('multi', multiBatch, undefined, CUST, WB, 'multi.docx');
+    const singleFile = await generateVgmDocx('single', multiBatch, multiBatch.rows[0], multiCust, WB, 'single.docx');
+    const multiFile = await generateVgmDocx('multi', multiBatch, undefined, multiCust, WB, 'multi.docx');
 
     expect(singleFile.filename).toBe('single.docx');
     expect(multiFile.filename).toBe('multi.docx');
@@ -194,9 +208,12 @@ describe('VGM PDFs & DOCXs', () => {
     expect(multiXml).toContain('DECLARATION & SIGNATURE');
     expect(multiXml).toContain('19-11-2026 23:30');
     expect(multiXml).not.toContain('11:30 PM');
+    expect(multiXml).toContain("45' HC");
+    expect(multiXml).toContain('Line 1 Office');
+    expect(multiXml).toContain('Line 2 Factory');
 
     // Same model fields as PDF
-    const multiModel = buildVgmDocumentModel('multi', multiBatch, CUST, WB);
+    const multiModel = buildVgmDocumentModel('multi', multiBatch, multiCust, WB);
     for (const [, label, val] of multiModel.particulars) {
       expect(multiXml).toContain(label);
       expect(multiXml).toContain(val);

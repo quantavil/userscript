@@ -13,6 +13,7 @@ import {
   formatWeight,
   hasMatchingMethodBreakdown,
   normalizeTime24Hour,
+  parseTime24Input,
   parseWeighingTimestamp,
   parseWeight,
   sanitizeContainerNo,
@@ -27,6 +28,7 @@ import {
   validateBatchForAction,
   validateRowForSubmission,
 } from '../src/domain/validators';
+import { buildVgmDocumentModel } from '../src/domain/vgmDocument';
 
 describe('domain validators & formatters', () => {
   it('parses weights safely with commas and rejects NaN', () => {
@@ -121,23 +123,87 @@ describe('domain validators & formatters', () => {
     };
     expect(hasMatchingMethodBreakdown(r1)).toBe(true);
     expect(hasMatchingMethodBreakdown({ ...r1, cargoWt: '5000' })).toBe(false);
+    expect(hasMatchingMethodBreakdown({ ...r1, cargoWt: '5010.04' })).toBe(false);
     expect(summarizeContainerSizes([r1, r1])).toBe("2 X 40' HC");
   });
 
-  it('converts AM/PM timestamps to 24-hour clock while leaving 24-hour values unchanged', () => {
+  it('converts AM/PM timestamps to 24-hour clock, parses typed 24-hr input, and rejects invalid dates', () => {
     expect(normalizeTime24Hour('19-11-2026 04:11 PM')).toBe('19-11-2026 16:11');
     expect(normalizeTime24Hour('19-11-2026 12:05 AM')).toBe('19-11-2026 00:05');
     expect(normalizeTime24Hour('19-11-2026 12:30 PM')).toBe('19-11-2026 12:30');
     expect(normalizeTime24Hour('19/11/2026 4:05:09 pm')).toBe('19/11/2026 16:05:09');
     expect(normalizeTime24Hour('19-11-2026 16:11')).toBe('19-11-2026 16:11');
 
+    expect(parseTime24Input('1430')).toBe('14:30');
+    expect(parseTime24Input('930')).toBe('09:30');
+    expect(parseTime24Input('4:11 PM')).toBe('16:11');
+    expect(parseTime24Input('25:00')).toBeNull();
+    expect(parseTime24Input('12:99')).toBeNull();
+    expect(parseTime24Input('')).toBe('');
+
     expect(parseWeighingTimestamp('29-11-2026 04:11 PM')).toEqual({
       isoDate: '2026-11-29',
       hour: '16',
       minute: '11',
     });
+    expect(parseWeighingTimestamp('2026-11-30T14:30')).toEqual({
+      isoDate: '2026-11-30',
+      hour: '14',
+      minute: '30',
+    });
+    expect(parseWeighingTimestamp('31-02-2026 10:00').isoDate).toBe('');
     expect(buildWeighingTimestamp('2026-11-29', '00', '03')).toBe('29-11-2026 00:03');
+    expect(buildWeighingTimestamp('2026-02-31', '10', '00')).toBe('');
     expect(buildWeighingTimestamp('', '16', '11')).toBe('');
+  });
+
+  it('validates Method-2 sum mismatch, clamps negative activeIndex, and warns on duplicate containers', () => {
+    const base = normalizeBatchState(null).rows[0];
+    const row = { ...base, containerNo: 'CSQU3054383', cargoWt: '5000', tareWt: '3700', vgmWt: '9000' };
+    expect(validateRowForSubmission(row, '2').some((e) => e.includes('Cargo + Tare'))).toBe(true);
+    expect(
+      validateRowForSubmission({ ...row, weighingDateTime: '29-11-2026 25:00' }, '1').some((e) =>
+        e.includes('Weighing Date & Time'),
+      ),
+    ).toBe(true);
+
+    const batch: VgmBatch = {
+      shippingLineId: '12',
+      shippingLineName: 'MSC',
+      bookingNo: 'EBKG1',
+      customerId: SAMPLE_CUSTOMER.id,
+      weighbridgeId: SAMPLE_WEIGHBRIDGE.id,
+      method: '1',
+      activeIndex: -1,
+      rows: [
+        { ...row, vgmWt: '8700' },
+        { ...row, id: 'r2', vgmWt: '8700' },
+      ],
+    };
+    const single = validateBatchForAction(batch, SAMPLE_CUSTOMER, SAMPLE_WEIGHBRIDGE, 'single');
+    expect(single.errors).toEqual([]);
+
+    const multi = validateBatchForAction(batch, SAMPLE_CUSTOMER, SAMPLE_WEIGHBRIDGE, 'multi');
+    expect(multi.warnings.some((w) => w.includes('Duplicate container number CSQU3054383'))).toBe(true);
+  });
+
+  it('builds consistent 45ft/53ft short size labels and hides 0 KG cargo total when cargo weights are absent', () => {
+    const base = normalizeBatchState(null).rows[0];
+    const batch: VgmBatch = {
+      shippingLineId: '12',
+      shippingLineName: 'MSC',
+      bookingNo: 'EBKG1',
+      customerId: SAMPLE_CUSTOMER.id,
+      weighbridgeId: SAMPLE_WEIGHBRIDGE.id,
+      method: '1',
+      activeIndex: 0,
+      rows: [
+        { ...base, containerNo: 'CSQU3054383', containerSize: '1X45', containerType: 'GPC', vgmWt: '9000' },
+      ],
+    };
+    const model = buildVgmDocumentModel('multi', batch, SAMPLE_CUSTOMER, SAMPLE_WEIGHBRIDGE);
+    expect(model.containerDetails?.rows[0][3]).toBe("45' GP");
+    expect(model.containerDetails?.totalCargoValue).toBe('-');
   });
 });
 
@@ -192,5 +258,14 @@ describe('batch state helpers', () => {
     expect(cloned.status).toBe('pending');
     expect(cloned.containerSize).toBe('1X40');
     expect(cloned.cscMaxWt).toBe('32500');
+  });
+
+  it('normalizes malformed row entries safely without crashing', () => {
+    const messy = normalizeBatchState({
+      rows: [null as unknown as VgmBatch['rows'][0], { containerNo: undefined as unknown as string, status: 'done' }],
+    });
+    expect(messy.rows.length).toBe(2);
+    expect(messy.rows[0].containerNo).toBe('');
+    expect(messy.rows[1].status).toBe('done');
   });
 });

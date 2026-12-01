@@ -12,7 +12,7 @@ function canvasHasTransparency(ctx: CanvasRenderingContext2D, width: number, hei
 
 export async function compressImageFile(file: File, kind: 'logo' | 'seal' = 'seal'): Promise<string> {
   const maxWidth = kind === 'logo' ? 960 : 420;
-  const maxHeight = kind === 'logo' ? 280 : 280;
+  const maxHeight = 280;
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
@@ -34,11 +34,18 @@ export async function compressImageFile(file: File, kind: 'logo' | 'seal' = 'sea
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return rawUrl;
+  if (!ctx) {
+    throw new Error('Could not initialize canvas for image compression.');
+  }
 
   ctx.drawImage(img, 0, 0, w, h);
 
-  const mayHaveAlpha = file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif';
+  const mayHaveAlpha =
+    file.type === 'image/png' ||
+    file.type === 'image/webp' ||
+    file.type === 'image/gif' ||
+    /^data:image\/(png|webp|gif);/i.test(rawUrl) ||
+    /\.(png|webp|gif)$/i.test(file.name);
   if (mayHaveAlpha && canvasHasTransparency(ctx, w, h)) {
     return canvas.toDataURL('image/png');
   }

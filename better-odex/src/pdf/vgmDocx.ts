@@ -15,6 +15,7 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
+import { sanitizeDocText } from '../domain/formatters';
 import type { CustomerRecord, VgmBatch, VgmContainerRow, WeighbridgeRecord } from '../domain/types';
 import {
   buildVgmDocumentModel,
@@ -74,22 +75,24 @@ function readImageDimensions(type: DocxImageType, bytes: Uint8Array): { width: n
   }
   if (type === 'jpg' && bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
     let i = 2;
-    while (i + 9 < bytes.length) {
-      if (bytes[i] !== 0xff) {
-        i += 1;
+    while (i + 3 < bytes.length) {
+      while (i < bytes.length && bytes[i] !== 0xff) i += 1;
+      while (i < bytes.length && bytes[i] === 0xff) i += 1;
+      if (i >= bytes.length) break;
+      const marker = bytes[i];
+      i += 1;
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
         continue;
       }
-      const marker = bytes[i + 1];
-      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2 || marker === 0xc3) {
-        return { height: readUint16BE(bytes, i + 5), width: readUint16BE(bytes, i + 7) };
+      if (marker === 0xda) break;
+      const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+      if (isSof && i + 6 < bytes.length) {
+        return { height: readUint16BE(bytes, i + 3), width: readUint16BE(bytes, i + 5) };
       }
-      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
-        i += 2;
-        continue;
-      }
-      const segLen = readUint16BE(bytes, i + 2);
+      if (i + 1 >= bytes.length) break;
+      const segLen = readUint16BE(bytes, i);
       if (segLen < 2) break;
-      i += 2 + segLen;
+      i += segLen;
     }
   }
   return { width: 120, height: 48 };
@@ -130,12 +133,21 @@ function cellBorders(color = VGM_THEME.borderHex) {
   return { top: side, bottom: side, left: side, right: side };
 }
 
+function distributeColTwips(weights: readonly number[]): number[] {
+  const widths = weights.map((w) => Math.round(CONTENT_W_TWIPS * w));
+  const diff = CONTENT_W_TWIPS - widths.reduce((sum, w) => sum + w, 0);
+  if (widths.length > 0 && diff !== 0) {
+    widths[widths.length - 1] += diff;
+  }
+  return widths;
+}
+
 function run(
   text: string,
   opts?: { sizePt?: number; bold?: boolean; italics?: boolean; color?: string },
 ): TextRun {
   return new TextRun({
-    text,
+    text: sanitizeDocText(text),
     font: FONT_FAMILY,
     size: Math.round((opts?.sizePt ?? 8.5) * 2),
     bold: opts?.bold ?? false,
@@ -188,7 +200,7 @@ function buildDocxFromModel(model: VgmDocumentModel, customer: CustomerRecord | 
   } else {
     children.push(
       new Paragraph({
-        spacing: { before: convertMillimetersToTwip(10), after: 0 },
+        spacing: { before: convertMillimetersToTwip(6), after: 0, line: 20, lineRule: 'exact' },
         children: [],
       }),
     );
@@ -207,7 +219,7 @@ function buildDocxFromModel(model: VgmDocumentModel, customer: CustomerRecord | 
   );
 
   // Table 1: Particulars (Sr.No | Details of Information | Particulars)
-  const partColTwips = VGM_PARTICULARS_COL_WEIGHTS.map((w) => Math.round(CONTENT_W_TWIPS * w));
+  const partColTwips = distributeColTwips(VGM_PARTICULARS_COL_WEIGHTS);
   const partMargin = { top: 70, bottom: 70, left: 100, right: 100 };
 
   const particularsRows: TableRow[] = [
@@ -265,7 +277,7 @@ function buildDocxFromModel(model: VgmDocumentModel, customer: CustomerRecord | 
   // Table 2 (Multi VGM only): VGM CONTAINER DETAILS (KG)
   if (model.containerDetails) {
     const details = model.containerDetails;
-    const multiColTwips = VGM_MULTI_COL_WEIGHTS.map((w) => Math.round(CONTENT_W_TWIPS * w));
+    const multiColTwips = distributeColTwips(VGM_MULTI_COL_WEIGHTS);
     const multiMargin = { top: 60, bottom: 60, left: 45, right: 45 };
 
     children.push(
@@ -491,12 +503,13 @@ function buildDocxFromModel(model: VgmDocumentModel, customer: CustomerRecord | 
   );
 
   if (sig.footerText) {
-    children.push(
-      new Paragraph({
-        spacing: { before: 90, after: 0 },
-        children: [run(sig.footerText, { sizePt: 7.5, color: VGM_THEME.mutedHex })],
-      }),
-    );
+    const footerParagraphs = multiLineParagraphs(sig.footerText, { sizePt: 7.5, color: VGM_THEME.mutedHex });
+    footerParagraphs[0] = new Paragraph({
+      alignment: AlignmentType.LEFT,
+      spacing: { before: 90, after: 0, line: 220 },
+      children: [run(sig.footerText.split('\n')[0] || '', { sizePt: 7.5, color: VGM_THEME.mutedHex })],
+    });
+    children.push(...footerParagraphs);
   }
 
   return new Document({

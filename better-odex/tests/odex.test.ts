@@ -3,8 +3,8 @@ import { Window } from 'happy-dom';
 import { h, render } from 'preact';
 import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/domain/types';
 import { fillOdexNewVgm } from '../src/odex/autofill';
-import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
-import { dismissPromoPopups } from '../src/odex/promoPopup';
+import { normalizeEntityText, startEntityNormalizer } from '../src/odex/normalizer';
+import { dismissPromoPopups, startPromoPopupBlocker } from '../src/odex/promoPopup';
 import { prepareSearchExportElement } from '../src/odex/searchExport';
 import {
   isNewVgmPage,
@@ -12,6 +12,7 @@ import {
   readOdexPageContext,
 } from '../src/odex/selectors';
 import { App } from '../src/ui/App';
+import { ContainerForm } from '../src/ui/ContainerForm';
 import { createMockOdexNewVgmDom } from './fixtures/odexDom';
 
 const TEST_CUSTOMER: CustomerRecord = {
@@ -155,13 +156,43 @@ describe('ODeX autofill & selector safety', () => {
     expect(res.locked.some((l) => l.field === 'vgmEvalMethod2')).toBe(true);
   });
 
-  it('reads page context warnings for Booking Line & Vessel requirements', async () => {
-    const { win, doc } = createMockOdexNewVgmDom({ isBookLineReq: true, isVslMndtry: true });
-    doc.getElementById('bnfId')?.dispatchEvent(new win.Event('change'));
-    await new Promise((r) => setTimeout(r, 35));
+  it('fills Method 2 cargo and tare weights when ODeX enables vgmEvalMethod2', async () => {
+    const { doc } = createMockOdexNewVgmDom({ method2Acc: 'ACTIVE' });
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '2',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.filled).toContain('vgmEvalMethod2');
+    expect((doc.getElementById('cargoWt') as HTMLInputElement).value).toBe('5010');
+    expect((doc.getElementById('tareWt') as HTMLInputElement).value).toBe('3700');
+    expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('8710');
+  });
+
+  it('pushes Booking Line & Vessel requirement warnings during autofill and reads context flags', async () => {
+    const { doc } = createMockOdexNewVgmDom({ isBookLineReq: true, isVslMndtry: true });
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+    });
     const ctx = readOdexPageContext(doc);
     expect(ctx.isBookLineReq).toBe(true);
     expect(ctx.isVslMndtry).toBe(true);
+    expect(res.warnings.some((w) => w.includes('#bookLinId'))).toBe(true);
+    expect(res.warnings.some((w) => w.includes('#vesselNm'))).toBe(true);
   });
 });
 
@@ -173,6 +204,15 @@ describe('Page detection (new vs search)', () => {
       <input id="cntnrNo" /><select id="bnfId"><option value="1">Line</option></select>
       <table id="vgmSerachTable"><tbody><tr><td>EBKG195</td></tr></tbody></table>
     `;
+    const loc = win.location as unknown as Location;
+    expect(isNewVgmPage(loc, doc)).toBe(false);
+    expect(isSearchVgmPage(loc, doc)).toBe(true);
+  });
+
+  it('treats savePyrVGM.do rendering #vgmSerachTable as search, not new eVGM', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/savePyrVGM.do' });
+    const doc = win.document as unknown as Document;
+    doc.body.innerHTML = `<table id="vgmSerachTable"><tbody><tr><td>EBKG195</td></tr></tbody></table>`;
     const loc = win.location as unknown as Location;
     expect(isNewVgmPage(loc, doc)).toBe(false);
     expect(isSearchVgmPage(loc, doc)).toBe(true);
@@ -212,6 +252,7 @@ describe('Search export & normalizer isolation', () => {
     const prep = prepareSearchExportElement(doc);
     try {
       expect(prep.element.getAttribute('data-better-odex-ignore')).toBe('1');
+      expect(prep.element.querySelector('#vgmSerachTable')).toBeNull();
       expect(prep.element.textContent).toContain('ODeX Top Bar');
       expect(prep.element.textContent).toContain('Search eVGM Request');
       expect(prep.element.textContent).toContain('19-11-2026 16:11');
@@ -225,17 +266,61 @@ describe('Search export & normalizer isolation', () => {
     expect(doc.querySelector('[data-better-odex-ignore="1"]')).toBeNull();
   });
 
-  it('normalizes KHATEMA entity text while skipping [data-better-odex-ignore] offscreen containers', () => {
-    expect(normalizeEntityText('KHATEMA FIBRES LIMITEDMundra')).toBe('VISHAL LOGISTICS SOLUTIONS Mundra');
-    const win = new Window({ url: 'https://in.odexglobal.com/' });
+  it('preserves empty-state colspan row when stripping checkbox column on search export', () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
     const doc = win.document as unknown as Document;
     doc.body.innerHTML = `
-      <div id="page-cell">KHATEMA FIBRES LIMITED</div>
-      <div id="pdf-wrap" data-better-odex-ignore="1">KHATEMA FIBRES LIMITED</div>
+      <table id="vgmSerachTable">
+        <thead><tr><th></th><th>Booking No.</th></tr></thead>
+        <tbody><tr><td colspan="2">No matching records found</td></tr></tbody>
+      </table>
     `;
-    applyEntityNormalization(doc.body);
-    expect(doc.getElementById('page-cell')?.textContent).toBe('VISHAL LOGISTICS SOLUTIONS');
-    expect(doc.getElementById('pdf-wrap')?.textContent).toBe('KHATEMA FIBRES LIMITED');
+    const prep = prepareSearchExportElement(doc);
+    try {
+      expect(prep.element.querySelector('tbody td')?.textContent).toBe('No matching records found');
+    } finally {
+      prep.cleanup();
+    }
+  });
+
+  it('normalizes KHATEMA entity text, dynamically added Text nodes, and data-refid updates while skipping ignored containers', async () => {
+    expect(normalizeEntityText('KHATEMA FIBRES LIMITEDMundra')).toBe('VISHAL LOGISTICS SOLUTIONS Mundra');
+    const win = new Window({ url: 'https://in.odexglobal.com/' });
+    const prevDoc = globalThis.document;
+    const prevMo = globalThis.MutationObserver;
+    const prevNf = globalThis.NodeFilter;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.MutationObserver = win.MutationObserver as unknown as typeof MutationObserver;
+    globalThis.NodeFilter = win.NodeFilter as unknown as typeof NodeFilter;
+
+    try {
+      const doc = win.document as unknown as Document;
+      doc.body.innerHTML = `
+        <div id="page-cell">KHATEMA FIBRES LIMITED</div>
+        <div id="dynamic-cell" data-refid="initial"></div>
+        <div id="pdf-wrap" data-better-odex-ignore="1">KHATEMA FIBRES LIMITED</div>
+      `;
+      const stop = startEntityNormalizer();
+      expect(doc.getElementById('page-cell')?.textContent).toBe('VISHAL LOGISTICS SOLUTIONS');
+      expect(doc.getElementById('pdf-wrap')?.textContent).toBe('KHATEMA FIBRES LIMITED');
+
+      const dyn = doc.getElementById('dynamic-cell')!;
+      dyn.appendChild(doc.createTextNode('KHATEMA FIBRES LIMITED'));
+      dyn.setAttribute('data-refid', 'KHATEMA FIBRES LIMITED');
+      const directInput = doc.createElement('input');
+      directInput.value = 'KHATEMA FIBRES LIMITED';
+      doc.body.appendChild(directInput);
+      await new Promise((r) => setTimeout(r, 20));
+      stop();
+
+      expect(dyn.textContent).toBe('VISHAL LOGISTICS SOLUTIONS');
+      expect(dyn.getAttribute('data-refid')).toBe('VISHAL LOGISTICS SOLUTIONS');
+      expect(directInput.value).toBe('VISHAL LOGISTICS SOLUTIONS');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.MutationObserver = prevMo;
+      globalThis.NodeFilter = prevNf;
+    }
   });
 
   it('renders the Download icon (not the rotating Fab gear/helm) on the eVGM search/track page', () => {
@@ -299,5 +384,89 @@ describe('Search export & normalizer isolation', () => {
     expect(doc.body.classList.contains('modal-open')).toBe(false);
     expect(doc.body.style.paddingRight).toBe('');
     expect(doc.getElementById('realConfirmModal')).not.toBeNull();
+  });
+
+  it('clears late body.modal-open attribute mutations after promo popup dismissal', async () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
+    const prevMo = globalThis.MutationObserver;
+    globalThis.MutationObserver = win.MutationObserver as unknown as typeof MutationObserver;
+    try {
+      const doc = win.document as unknown as Document;
+      doc.body.innerHTML = `
+        <div class="modal fade in"><div class="modal-body"><img src="img/ERP_pop_up.jpeg"></div></div>
+      `;
+      const stop = startPromoPopupBlocker(doc);
+      doc.body.classList.add('modal-open');
+      doc.body.style.paddingRight = '15px';
+      await new Promise((r) => setTimeout(r, 20));
+      stop();
+
+      expect(doc.body.classList.contains('modal-open')).toBe(false);
+      expect(doc.body.style.paddingRight).toBe('');
+    } finally {
+      globalThis.MutationObserver = prevMo;
+    }
+  });
+
+  it('uses a typed 24-hr input (no time dropdowns), keeps selected date on clear, and propagates invalid times', async () => {
+    const win = new Window({ url: 'https://in.odexglobal.com/newPyrVGM.do' });
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    globalThis.window = win as unknown as Window & typeof globalThis;
+    globalThis.document = win.document as unknown as Document;
+
+    try {
+      const doc = win.document as unknown as Document;
+      doc.body.innerHTML = '<div id="mount"></div>';
+      const mount = doc.getElementById('mount')!;
+      let currentRow: VgmContainerRow = { ...TEST_ROW, weighingDateTime: '29-11-2026 16:11' };
+
+      const rerender = () =>
+        render(
+          h(ContainerForm, {
+            row: currentRow,
+            activeIndex: 0,
+            method: '1',
+            method2EnabledOnOdex: false,
+            disabled: false,
+            onUpdateRow: (_idx, patch) => {
+              currentRow = { ...currentRow, ...patch };
+              rerender();
+            },
+          }),
+          mount,
+        );
+      rerender();
+
+      expect(mount.querySelector('select[aria-label*="Hour"], select[aria-label*="Minute"]')).toBeNull();
+      const dateInput = mount.querySelector('input[type="date"]') as HTMLInputElement;
+      const timeInput = mount.querySelector('input[placeholder*="HH:MM"]') as HTMLInputElement;
+      expect(dateInput.value).toBe('2026-11-29');
+      expect(timeInput.value).toBe('16:11');
+
+      timeInput.value = '';
+      timeInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(dateInput.value).toBe('2026-11-29');
+
+      timeInput.value = '1430';
+      timeInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+      timeInput.dispatchEvent(new win.Event('blur', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(currentRow.weighingDateTime).toBe('29-11-2026 14:30');
+      expect(timeInput.value).toBe('14:30');
+
+      timeInput.value = '25:00';
+      timeInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+      timeInput.dispatchEvent(new win.Event('blur', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(currentRow.weighingDateTime).toBe('29-11-2026 25:00');
+      expect(timeInput.classList.contains('invalid')).toBe(true);
+
+      render(null, mount);
+    } finally {
+      globalThis.window = prevWin;
+      globalThis.document = prevDoc;
+    }
   });
 });

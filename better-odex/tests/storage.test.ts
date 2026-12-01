@@ -197,4 +197,39 @@ describe('storage & backup validation', () => {
     expect(clearHistory()).toEqual([]);
     expect(loadHistory()).toEqual([]);
   });
+
+  it('rejects SVG/WebP image data URLs in backups, avoids premature init flags, and skips corrupt history entries', () => {
+    expect(() =>
+      parseMastersBackup(
+        JSON.stringify({
+          version: 1,
+          customers: [
+            {
+              id: 'c1',
+              name: 'XSS TEST',
+              logoDataUrl: 'data:image/svg+xml;base64,PHN2Zy8+',
+            },
+          ],
+          weighbridges: [],
+        }),
+      ),
+    ).toThrow('invalid image data URL');
+
+    const origSet = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    expect(saveCustomers([]).ok).toBe(false);
+    globalThis.localStorage.setItem = origSet;
+    expect(globalThis.localStorage.getItem(STORAGE_KEYS.customersInitialized)).toBeNull();
+
+    globalThis.localStorage.setItem(
+      STORAGE_KEYS.history,
+      JSON.stringify([
+        { id: 'bad', action: 'invalid-action' },
+        { id: 'good', action: 'fill', bookingNo: 'EBKG1' },
+      ]),
+    );
+    expect(loadHistory().map((e) => e.id)).toEqual(['good']);
+  });
 });

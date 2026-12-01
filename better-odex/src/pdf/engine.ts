@@ -39,8 +39,8 @@ async function waitForImages(root: HTMLElement): Promise<void> {
     imgs.map(
       (img) =>
         new Promise<void>((resolve) => {
-          if (img.complete && img.naturalWidth > 0) {
-            if (typeof img.decode === 'function') {
+          if (img.complete) {
+            if (img.naturalWidth > 0 && typeof img.decode === 'function') {
               img.decode().then(resolve, resolve);
             } else {
               resolve();

@@ -3,6 +3,9 @@ import type { CustomerRecord, WeighbridgeRecord } from './types';
 export const APP_HOST_ID = 'better-odex-host';
 export const PAGE_STYLE_ID = 'better-odex-page-style';
 export const IGNORE_NORMALIZE_ATTR = 'data-better-odex-ignore';
+export const SEARCH_FILTER_ROW_SELECTOR = 'thead tr.border0';
+export const PROMO_MODAL_CONTENT_SELECTOR =
+  'a[href*="sales@odexglobal.com"], img[src*="ERP_pop_up"], img[src*="oneLine"], img[usemap="#clientImageMap"]';
 
 export const PDF_SAFE_BUDGET_BYTES = 1_900_000;
 export const MAX_HISTORY_ENTRIES = 200;
@@ -26,7 +29,7 @@ export const EXCLUDE_FROM_PDF_SELECTOR = [
   '.dataTables_filter',
   '.dataTables_length',
   '.dataTables_paginate',
-  '#vgmSerachTable thead tr.border0',
+  `#vgmSerachTable ${SEARCH_FILTER_ROW_SELECTOR}`,
   `#${APP_HOST_ID}`,
 ].join(', ');
 

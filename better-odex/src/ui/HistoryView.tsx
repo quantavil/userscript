@@ -61,7 +61,7 @@ export function HistoryView({
   });
 
   return (
-    <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="stack-col">
       <div class="section-card white">
         <div class="section-head">
           <span class="section-title">Activity History ({entries.length})</span>
@@ -79,6 +79,7 @@ export function HistoryView({
         <label class="field">
           <input
             type="text"
+            aria-label="Search activity history"
             value={search}
             disabled={busy}
             placeholder="Search by booking, container, customer, weighbridge, or PDF..."
@@ -179,15 +180,13 @@ export function HistoryView({
                       <Icons.ArrowRight /> Load
                     </button>
                   )}
-                  <button
-                    type="button"
-                    class="mini-btn danger icon-only"
+                  <ConfirmDeleteButton
+                    iconOnly
+                    confirmLabel="Remove?"
                     disabled={busy}
                     title="Remove entry from history"
-                    onClick={() => onDeleteEntry(entry.id)}
-                  >
-                    <Icons.Trash />
-                  </button>
+                    onConfirm={() => onDeleteEntry(entry.id)}
+                  />
                 </div>
               </div>
             );

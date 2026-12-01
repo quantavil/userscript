@@ -121,11 +121,6 @@ export const Icons = {
       <path d="m3 15 2 2 4-4" />
     </Base>
   ),
-  Edit: ({ size = 13 }: IconProps = {}) => (
-    <Base size={size}>
-      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-    </Base>
-  ),
   Trash: ({ size = 13 }: IconProps = {}) => (
     <Base size={size}>
       <path d="M3 6h18" />

@@ -1,4 +1,10 @@
-import { cloneRowForNewContainer, computeBatchTotals, createEmptyRow, resetFilledStatuses } from '../domain/batch';
+import {
+  clampActiveIndex,
+  cloneRowForNewContainer,
+  computeBatchTotals,
+  createEmptyRow,
+  resetFilledStatuses,
+} from '../domain/batch';
 import { CARGO_TYPE_DOC_LABEL } from '../domain/constants';
 import type {
   CustomerRecord,
@@ -44,12 +50,14 @@ export function VgmEntryView({
   onRemoveRow,
   onNavigateTab,
 }: VgmEntryViewProps) {
-  const activeIndex = Math.max(0, Math.min(batch.activeIndex, Math.max(0, batch.rows.length - 1)));
+  const activeIndex = clampActiveIndex(batch.activeIndex, batch.rows.length);
   const activeRow = batch.rows[activeIndex] ?? createEmptyRow();
   const totals = computeBatchTotals(batch.rows);
   const selectedCustomer = customers.find((c) => c.id === batch.customerId) ?? null;
   const selectedWb = weighbridges.find((w) => w.id === batch.weighbridgeId) ?? null;
+  const selectedLine = shippingLines.find((s) => s.value === batch.shippingLineId) ?? null;
 
+  const hasLineMismatch = Boolean(batch.shippingLineId && !selectedLine);
   const hasCustomerMismatch = Boolean(batch.customerId && !selectedCustomer);
   const hasWbMismatch = Boolean(batch.weighbridgeId && !selectedWb);
 
@@ -62,7 +70,7 @@ export function VgmEntryView({
   };
 
   return (
-    <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="stack-col">
       <div class="section-card">
         <div class="section-head">
           <span class="section-title">Shipment &amp; Party Details</span>
@@ -76,11 +84,11 @@ export function VgmEntryView({
             <span>Shipping Line (ODeX)</span>
             <select
               disabled={busy}
-              value={batch.shippingLineId}
+              value={selectedLine ? selectedLine.value : ''}
               onChange={(e) => {
                 const sel = e.target as HTMLSelectElement;
                 const label = sel.options[sel.selectedIndex]?.textContent ?? '';
-                handleShipmentFieldChange({ shippingLineId: sel.value, shippingLineName: label });
+                handleShipmentFieldChange({ shippingLineId: sel.value, shippingLineName: sel.value ? label : '' });
               }}
             >
               <option value="">-- Select from ODeX --</option>
@@ -90,6 +98,11 @@ export function VgmEntryView({
                 </option>
               ))}
             </select>
+            {hasLineMismatch && (
+              <small class="warn-txt warm">
+                Saved line "{batch.shippingLineName || batch.shippingLineId}" unavailable; re-select above.
+              </small>
+            )}
           </label>
 
           <label class="field">
@@ -102,16 +115,21 @@ export function VgmEntryView({
               disabled={busy}
               value={batch.bookingNo}
               placeholder="e.g. KAS587883JKR"
-              onInput={(e) =>
-                handleShipmentFieldChange({
-                  bookingNo: (e.target as HTMLInputElement).value.toUpperCase(),
-                })
-              }
+              onInput={(e) => {
+                const input = e.target as HTMLInputElement;
+                const start = input.selectionStart;
+                const upper = input.value.toUpperCase();
+                if (input.value !== upper) {
+                  input.value = upper;
+                  if (start !== null) input.setSelectionRange(start, start);
+                }
+                handleShipmentFieldChange({ bookingNo: upper });
+              }}
             />
           </label>
 
           <label class="field">
-            <span style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="field-label-row">
               <span>
                 Customer / Shipper <span class="req">*</span>
               </span>
@@ -131,14 +149,14 @@ export function VgmEntryView({
                 </option>
               ))}
             </select>
-            {hasCustomerMismatch && <small style="color:#b91c1c;">Saved customer missing; re-select above.</small>}
+            {hasCustomerMismatch && <small class="warn-txt">Saved customer missing; re-select above.</small>}
             {selectedCustomer?.isSample && (
-              <small style="color:#9a3412;">Sample customer active — replace with real party before filing.</small>
+              <small class="warn-txt warm">Sample customer active — replace with real party before filing.</small>
             )}
           </label>
 
           <label class="field">
-            <span style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="field-label-row">
               <span>
                 Weighbridge <span class="req">*</span>
               </span>
@@ -158,28 +176,26 @@ export function VgmEntryView({
                 </option>
               ))}
             </select>
-            {hasWbMismatch && <small style="color:#b91c1c;">Saved weighbridge missing; re-select above.</small>}
+            {hasWbMismatch && <small class="warn-txt">Saved weighbridge missing; re-select above.</small>}
             {selectedWb?.isSample && (
-              <small style="color:#9a3412;">Sample weighbridge active — replace with real site before filing.</small>
+              <small class="warn-txt warm">Sample weighbridge active — replace with real site before filing.</small>
             )}
           </label>
         </div>
 
-        <div style="margin-top:8px;">
-          <label class="field">
-            <span>Weighing Method</span>
-            <select
-              disabled={busy}
-              value={batch.method}
-              onChange={(e) =>
-                handleShipmentFieldChange({ method: ((e.target as HTMLSelectElement).value === '2' ? '2' : '1') })
-              }
-            >
-              <option value="1">Method-1 (Weighed Packed Container)</option>
-              <option value="2">Method-2 (Calculated Cargo + Tare)</option>
-            </select>
-          </label>
-        </div>
+        <label class="field">
+          <span>Weighing Method</span>
+          <select
+            disabled={busy}
+            value={batch.method}
+            onChange={(e) =>
+              handleShipmentFieldChange({ method: ((e.target as HTMLSelectElement).value === '2' ? '2' : '1') })
+            }
+          >
+            <option value="1">Method-1 (Weighed Packed Container)</option>
+            <option value="2">Method-2 (Calculated Cargo + Tare)</option>
+          </select>
+        </label>
       </div>
 
       <div class="section-card">
@@ -195,7 +211,8 @@ export function VgmEntryView({
               title="Copy Size/Type/CSC/Cargo specs to a blank container row"
               onClick={() =>
                 onUpdateBatch((prev) => {
-                  const source = prev.rows[activeIndex] ?? createEmptyRow();
+                  const idx = clampActiveIndex(prev.activeIndex, prev.rows.length);
+                  const source = prev.rows[idx] ?? createEmptyRow();
                   const rows = [...prev.rows, cloneRowForNewContainer(source)];
                   return { ...prev, rows, activeIndex: rows.length - 1 };
                 })
@@ -229,7 +246,6 @@ export function VgmEntryView({
                 <button
                   type="button"
                   class="roster-main"
-                  style="background:none;border:0;padding:0;text-align:left;cursor:pointer;"
                   disabled={busy}
                   onClick={() => onUpdateBatch((prev) => ({ ...prev, activeIndex: idx }))}
                 >
