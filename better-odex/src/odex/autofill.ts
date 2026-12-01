@@ -1,5 +1,5 @@
 import { ODEX_ATTACH_MAX_BYTES, ODEX_TOTAL_ATTACH_MAX_BYTES } from '../domain/constants';
-import { formatWeight, parseWeight, splitAddressLines } from '../domain/formatters';
+import { formatWeight, normalizeTime24Hour, parseWeight, splitAddressLines } from '../domain/formatters';
 import type {
   AuthPersonDefaults,
   CustomerRecord,
@@ -540,7 +540,13 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
   trySetInput(doc, 'weighBridgeAddrLn2', 'Weighbridge Addr Line 2', line2, result);
   trySetInput(doc, 'weighBridgeAddrLn3', 'Weighbridge Addr Line 3', line3, result);
   trySetInput(doc, 'weighBridgeSlipNo', 'Weighbridge Slip No', options.row.weighBridgeSlip.trim(), result);
-  trySetInput(doc, 'weighBridgeWtTs', 'Weighing Date & Time', options.row.weighingDateTime.trim(), result);
+  trySetInput(
+    doc,
+    'weighBridgeWtTs',
+    'Weighing Date & Time',
+    normalizeTime24Hour(options.row.weighingDateTime.trim()),
+    result,
+  );
 
   // Actionable ODeX requirement warnings
   if (win?.isbookLineReq && !((doc.getElementById('bookLinId') as HTMLSelectElement | null)?.value?.trim())) {

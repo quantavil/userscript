@@ -1,9 +1,15 @@
-import { IGNORE_NORMALIZE_ATTR } from '../domain/constants';
+import { normalizeTime24Hour } from '../domain/formatters';
 
-export interface SearchExportPrep {
-  element: HTMLElement;
-  widthPx: number;
-  cleanup: () => void;
+export interface SearchExportData {
+  title: string;
+  subtitle: string;
+  entryInfo: string;
+  headers: string[];
+  rows: string[][];
+}
+
+function cleanText(raw: string | null | undefined): string {
+  return normalizeTime24Hour((raw ?? '').replace(/\s+/g, ' ').trim());
 }
 
 function isCheckboxHeaderCell(cell: Element | undefined): boolean {
@@ -12,78 +18,41 @@ function isCheckboxHeaderCell(cell: Element | undefined): boolean {
   return (cell.textContent ?? '').trim() === '';
 }
 
-function stripCheckboxColumn(table: HTMLTableElement): void {
-  const firstHeadCell = table.querySelector('thead tr:first-child th, thead tr:first-child td') ?? undefined;
-  const firstBodyCell = table.querySelector('tbody tr:first-child td') ?? undefined;
-  if (!isCheckboxHeaderCell(firstHeadCell) && !firstBodyCell?.querySelector('input[type="checkbox"]')) {
-    return;
-  }
-
-  for (const tr of Array.from(table.querySelectorAll('tr'))) {
-    const first = tr.children[0];
-    if (first) first.remove();
-  }
+function extractRowCells(row: Element, skipFirstColumn: boolean): string[] {
+  const cells = Array.from(row.children);
+  const slice = skipFirstColumn ? cells.slice(1) : cells;
+  return slice.map((cell) => cleanText(cell.textContent));
 }
 
 /**
- * Builds an offscreen copy of the search page without its controls, with the full
- * `#vgmSerachTable` at natural unclipped width.
+ * Extracts structured table headers, rows, and metadata from `#vgmSerachTable`
+ * so the search report renders as real, selectable/editable PDF text.
  */
-export function prepareSearchExportElement(doc: Document = document): SearchExportPrep {
-  const origTable = doc.getElementById('vgmSerachTable') as HTMLTableElement | null;
-  if (!origTable) {
+export function extractSearchExportData(doc: Document = document): SearchExportData {
+  const table = doc.getElementById('vgmSerachTable') as HTMLTableElement | null;
+  if (!table) {
     throw new Error('Search results table (#vgmSerachTable) was not found on this page.');
   }
 
-  const clone = origTable.cloneNode(true) as HTMLTableElement;
-  // The id stays: ODeX's table styles are keyed on it, and the original comes first in the document.
-  clone.setAttribute('data-search-export-table', '1');
-  // Drop DataTables search filter row if present
-  for (const row of Array.from(clone.querySelectorAll('thead tr.border0'))) {
-    row.remove();
-  }
-  stripCheckboxColumn(clone);
+  const headerRows = Array.from(table.querySelectorAll('thead tr')).filter((tr) => !tr.classList.contains('border0'));
+  const headRow = headerRows[headerRows.length - 1] ?? table.querySelector('tr') ?? undefined;
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr'));
 
-  const host = doc.createElement('div');
-  host.setAttribute(IGNORE_NORMALIZE_ATTR, '1');
-  host.style.cssText = [
-    'position:fixed',
-    'left:-10000px',
-    'top:0',
-    'width:max-content',
-    'min-width:1220px',
-    'background:#ffffff',
-    'padding:96px 24px 20px',
-    'box-sizing:border-box',
-    'z-index:-1',
-    'pointer-events:none',
-  ].join(';');
+  const firstHeadCell = headRow?.children[0];
+  const firstBodyCell = bodyRows[0]?.children[0];
+  const skipFirstColumn =
+    isCheckboxHeaderCell(firstHeadCell) || Boolean(firstBodyCell?.querySelector('input[type="checkbox"]'));
 
-  // Same pieces as on screen, styled by ODeX's own CSS: navbar, title + "Results For", table, entry count.
-  const copy = (selector: string): HTMLElement | null => {
-    const el = doc.querySelector(selector)?.cloneNode(true) as HTMLElement | undefined;
-    el?.removeAttribute('id');
-    return el ?? null;
-  };
-  const navbar = copy('.navbar');
-  if (navbar) navbar.style.position = 'static';
-
-  const heading = doc.createElement('div');
-  heading.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;margin:22px 0 12px;';
-  heading.append(...[copy('h1.title'), copy('#srchAdvDtlsId')].filter((el) => el !== null));
-
-  clone.style.width = '100%';
-  clone.style.whiteSpace = 'nowrap';
-
-  host.append(...[navbar, heading, clone, copy('#vgmSerachTable_info')].filter((el) => el !== null));
-  doc.body.appendChild(host);
-
-  const widthPx = Math.max(origTable.scrollWidth + 48, clone.scrollWidth + 48, host.scrollWidth, 1220);
-  host.style.width = `${widthPx}px`;
+  const headers = headRow ? extractRowCells(headRow, skipFirstColumn) : [];
+  const rows = bodyRows
+    .map((tr) => extractRowCells(tr, skipFirstColumn))
+    .filter((cells) => cells.some((cell) => cell !== ''));
 
   return {
-    element: host,
-    widthPx,
-    cleanup: () => host.remove(),
+    title: cleanText(doc.querySelector('h1.title')?.textContent) || 'eVGM Search Results',
+    subtitle: cleanText(doc.querySelector('#srchAdvDtlsId')?.textContent),
+    entryInfo: cleanText(doc.getElementById('vgmSerachTable_info')?.textContent),
+    headers,
+    rows,
   };
 }

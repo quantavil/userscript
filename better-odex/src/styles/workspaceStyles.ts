@@ -63,6 +63,7 @@ export const WORKSPACE_CSS = /* css */ `
   .tab-btn:focus-visible,
   .mini-btn:focus-visible,
   .btn-pdf:focus-visible,
+  .btn-docx:focus-visible,
   .btn-fill:focus-visible {
     outline: 2px solid #0284c7;
     outline-offset: 2px;
@@ -111,6 +112,16 @@ export const WORKSPACE_CSS = /* css */ `
     flex-shrink: 0;
   }
   .brand-title { font-size: 14.5px; font-weight: 700; letter-spacing: 0.01em; }
+  .brand-version {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #bae6fd;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+    padding: 1px 7px;
+    line-height: 1.4;
+  }
   .header-actions {
     display: flex;
     align-items: center;
@@ -140,7 +151,7 @@ export const WORKSPACE_CSS = /* css */ `
 
   .tab-bar {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     background: #f8fafc;
     border-bottom: 1px solid #e2e8f0;
     flex-shrink: 0;
@@ -151,15 +162,15 @@ export const WORKSPACE_CSS = /* css */ `
     border: none;
     border-bottom: 2px solid transparent;
     background: transparent;
-    padding: 0 8px;
-    font-size: 12.5px;
+    padding: 0 6px;
+    font-size: 12px;
     font-weight: 600;
     color: #334155;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     overflow: hidden;
     white-space: nowrap;
     transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
@@ -387,6 +398,22 @@ export const WORKSPACE_CSS = /* css */ `
   .empty-title { font-size: 13px; font-weight: 700; color: #0f2942; }
 
   .btn-row { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+  .filter-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pill-btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+  .pill-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+  .pill-btn.active { background: #0f2942; border-color: #0f2942; color: #ffffff; }
+  .pill-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .mini-btn {
     height: 30px;
     padding: 0 11px;
@@ -471,6 +498,16 @@ export const WORKSPACE_CSS = /* css */ `
   }
   .odex-banner > div { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 
+  .notice-dock {
+    padding: 8px 16px;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    flex-shrink: 0;
+  }
+  .notice-dock + .panel-footer {
+    border-top: 0;
+    padding-top: 2px;
+  }
   .panel-footer {
     padding: 12px 16px;
     border-top: 1px solid #e2e8f0;
@@ -481,10 +518,10 @@ export const WORKSPACE_CSS = /* css */ `
     flex-shrink: 0;
     min-width: 0;
   }
-  .footer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; min-width: 0; }
-  .btn-pdf, .btn-fill {
+  .footer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
+  .btn-pdf, .btn-docx, .btn-fill {
     min-width: 0;
-    min-height: 38px;
+    min-height: 36px;
     padding: 6px 12px;
     border-radius: 8px;
     font-size: 12.5px;
@@ -501,9 +538,11 @@ export const WORKSPACE_CSS = /* css */ `
   }
   .btn-pdf { background: #ffffff; color: #0f2942; border: 1.5px solid #0f2942; }
   .btn-pdf:hover:not(:disabled) { background: #f1f5f9; }
-  .btn-fill { background: #0f2942; color: #ffffff; border: 1.5px solid #0f2942; }
+  .btn-docx { background: #eff6ff; color: #1e40af; border: 1.5px solid #215f9a; }
+  .btn-docx:hover:not(:disabled) { background: #dbeafe; }
+  .btn-fill { width: 100%; min-height: 38px; background: #0f2942; color: #ffffff; border: 1.5px solid #0f2942; }
   .btn-fill:hover:not(:disabled) { background: #163a5f; }
-  .btn-pdf:disabled, .btn-fill:disabled { opacity: 0.6; cursor: wait; }
+  .btn-pdf:disabled, .btn-docx:disabled, .btn-fill:disabled { opacity: 0.6; cursor: wait; }
   .footer-sub-row {
     display: flex;
     justify-content: space-between;

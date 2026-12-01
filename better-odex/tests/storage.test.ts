@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { STORAGE_KEYS } from '../src/domain/constants';
+import { appendHistoryEntry, clearHistory, deleteHistoryEntry, loadHistory } from '../src/storage/history';
 import {
   exportMastersBackup,
   loadCustomers,
@@ -157,5 +158,44 @@ describe('storage & backup validation', () => {
 
     saveAuthDefaults({ name: 'KISHAN', designation: 'MGR', contactNo: '9876543210' });
     expect(loadAuthDefaults().name).toBe('KISHAN');
+  });
+
+  it('tracks history newest-first with 24-hr timestamps and supports deleting or clearing', () => {
+    expect(loadHistory()).toEqual([]);
+
+    appendHistoryEntry({
+      id: 'h1',
+      timestamp: '19-11-2026 04:11 PM',
+      action: 'pdf-multi',
+      bookingNo: 'EBKG100',
+      shippingLineName: 'MSC',
+      customerName: 'ACME EXPORTS',
+      weighbridgeName: 'PORT WB',
+      containers: ['TXGU8834456', 'MSKU1234567'],
+      totalVgmKg: 18500,
+      pdfFilename: 'VGM_EBKG100.pdf',
+    });
+
+    const afterSecond = appendHistoryEntry({
+      id: 'h2',
+      timestamp: '20-11-2026 09:30',
+      action: 'fill',
+      bookingNo: 'EBKG200',
+      shippingLineName: 'MAERSK',
+      customerName: 'ACME EXPORTS',
+      weighbridgeName: 'PORT WB',
+      containers: ['MSKU7654321'],
+      totalVgmKg: 9200,
+      attached: true,
+    });
+
+    expect(afterSecond.map((e) => e.id)).toEqual(['h2', 'h1']);
+    expect(afterSecond[1].timestamp).toBe('19-11-2026 16:11');
+
+    const afterDelete = deleteHistoryEntry('h2');
+    expect(afterDelete.map((e) => e.id)).toEqual(['h1']);
+
+    expect(clearHistory()).toEqual([]);
+    expect(loadHistory()).toEqual([]);
   });
 });

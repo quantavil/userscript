@@ -1,5 +1,10 @@
 import { CARGO_TYPES, CONTAINER_SIZES, CONTAINER_TYPES, IMO_CLASSES } from '../domain/constants';
-import { formatTimestampDDMMYYYYHHMM, hasMatchingMethodBreakdown, sanitizeContainerNo } from '../domain/formatters';
+import {
+  formatTimestampDDMMYYYYHHMM,
+  hasMatchingMethodBreakdown,
+  normalizeTime24Hour,
+  sanitizeContainerNo,
+} from '../domain/formatters';
 import type { VgmContainerRow, VgmMethod } from '../domain/types';
 import { isIso6346CheckDigitValid, isOverCscLimit, isValidContainerNo } from '../domain/validators';
 
@@ -170,14 +175,20 @@ export function ContainerForm({
 
       <div class="grid-2" style="margin-top:8px;">
         <label class="field">
-          <span>Weighing Date &amp; Time</span>
+          <span>Weighing Date &amp; Time (24-hr)</span>
           <input
             type="text"
             class="mono"
             disabled={disabled}
             value={row.weighingDateTime}
-            placeholder="DD-MM-YYYY HH:MM"
+            placeholder="DD-MM-YYYY HH:MM (24-hr)"
             onInput={(e) => onUpdateRow(activeIndex, { weighingDateTime: (e.target as HTMLInputElement).value })}
+            onBlur={(e) => {
+              const normalized = normalizeTime24Hour((e.target as HTMLInputElement).value.trim());
+              if (normalized !== row.weighingDateTime) {
+                onUpdateRow(activeIndex, { weighingDateTime: normalized });
+              }
+            }}
           />
         </label>
         <div class="field" style="justify-content:flex-end;">

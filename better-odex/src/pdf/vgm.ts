@@ -1,21 +1,20 @@
 import { jsPDF } from 'jspdf';
 import { autoTable, type CellInput, type Styles } from 'jspdf-autotable';
-import { CARGO_TYPE_DOC_LABEL, CONTAINER_SIZES, CONTAINER_TYPES, PDF_SAFE_BUDGET_BYTES } from '../domain/constants';
-import {
-  formatDateDDMMYYYY,
-  formatWeight,
-  hasMatchingMethodBreakdown,
-  summarizeContainerSizes,
-} from '../domain/formatters';
+import { PDF_SAFE_BUDGET_BYTES } from '../domain/constants';
 import type { CustomerRecord, VgmBatch, VgmContainerRow, WeighbridgeRecord } from '../domain/types';
+import {
+  buildVgmDocumentModel,
+  type Rgb,
+  VGM_MULTI_COL_WEIGHTS,
+  VGM_PARTICULARS_COL_WEIGHTS,
+  VGM_PARTICULARS_HEADERS,
+  VGM_THEME,
+  type VgmDocumentModel,
+} from '../domain/vgmDocument';
 import { type GeneratedPdf, toGeneratedPdf } from './engine';
 
-const INK: [number, number, number] = [15, 23, 42];
-const LINE: [number, number, number] = [30, 41, 59];
-const HEAD_FILL: [number, number, number] = [241, 245, 249];
 const MARGIN = 12;
-const LETTERHEAD_GAP = 30;
-const TITLE = 'INFORMATION ABOUT VERIFIED GROSS MASS OF CONTAINER';
+const LETTERHEAD_GAP = 22;
 
 /** The built-in PDF fonts only cover Latin text; anything else would print as garbage. */
 function printable(value: string): string {
@@ -25,140 +24,263 @@ function printable(value: string): string {
   return text;
 }
 
-/** Page, header and footer shared by both layouts. `px` converts the design's pixel sizes to millimetres. */
-function createSheet(orientation: 'portrait' | 'landscape', designWidthPx: number, customer: CustomerRecord | null) {
-  const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4', compress: true });
+function cleanCell(cell: CellInput): CellInput {
+  if (typeof cell === 'string') return printable(cell);
+  if (cell && typeof cell === 'object' && 'content' in cell) {
+    return { ...cell, content: printable(String(cell.content)) };
+  }
+  return cell;
+}
+
+function renderVgmPdfModel(model: VgmDocumentModel, customer: CustomerRecord | null): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const width = pageW - MARGIN * 2;
-  const px = (n: number) => (n * (pageW - 14)) / designWidthPx;
-  const pt = (n: number) => (px(n) * 72) / 25.4;
-  doc.setTextColor(...INK);
-  doc.setDrawColor(...LINE);
-
-  const write = (text: string, x: number, y: number, size: number, bold = false, align: 'left' | 'center' = 'left') => {
-    doc.setFont('helvetica', bold ? 'bold' : 'normal');
-    doc.setFontSize(pt(size));
-    doc.text(printable(text), x, y, { align, baseline: 'top' });
-  };
 
   const fitImage = (dataUrl: string, maxW: number, maxH: number) => {
     const img = doc.getImageProperties(dataUrl);
-    const scale = Math.min(px(1), maxW / img.width, maxH / img.height);
+    const scale = Math.min(maxW / img.width, maxH / img.height);
     return { w: img.width * scale, h: img.height * scale };
   };
 
-  const header = (compact: boolean): number => {
-    let y = MARGIN;
-    if (customer?.logoDataUrl) {
-      const { w, h } = fitImage(customer.logoDataUrl, width, px(compact ? 76 : 86));
-      doc.addImage(customer.logoDataUrl, MARGIN, y, w, h, undefined, 'FAST');
-      y += h + px(8);
-    } else {
-      y = LETTERHEAD_GAP; // left blank so a letterhead can be placed by hand afterwards
-    }
-    write(TITLE, pageW / 2, y, 13, true, 'center');
-    y += px(21);
-    doc.setLineWidth(px(2));
-    doc.line(MARGIN, y, pageW - MARGIN, y);
-    return y + px(10);
+  const write = (
+    text: string,
+    x: number,
+    y: number,
+    sizePt: number,
+    opts?: { bold?: boolean; italic?: boolean; color?: Rgb; align?: 'left' | 'center' | 'right'; maxWidth?: number },
+  ) => {
+    const style = opts?.bold && opts?.italic ? 'bolditalic' : opts?.bold ? 'bold' : opts?.italic ? 'italic' : 'normal';
+    doc.setFont('helvetica', style);
+    doc.setFontSize(sizePt);
+    doc.setTextColor(...(opts?.color ?? VGM_THEME.inkRgb));
+    doc.text(printable(text), x, y, { align: opts?.align ?? 'left', baseline: 'top', maxWidth: opts?.maxWidth });
   };
 
-  const footer = (tableEndY: number, compact: boolean) => {
-    const size = compact ? 10 : 10.5;
-    const step = px(size * 1.4);
-    const remarks = [
-      'Remarks:',
-      '* Indicates mandatory fields.',
-      '** Shippers not having IEC No. or CIN No. may provide:',
-      '    Company – PAN No.',
-      '    Individuals / Indian National – Aadhaar No. / Passport No.',
+  let y = MARGIN;
+  if (customer?.logoDataUrl) {
+    const { w, h } = fitImage(customer.logoDataUrl, width * 0.55, 18);
+    doc.addImage(customer.logoDataUrl, MARGIN, y, w, h, undefined, 'FAST');
+    y += h + 3;
+  } else {
+    y = LETTERHEAD_GAP; // Reserve top space for pre-printed company letterhead
+  }
+
+  write(model.title, pageW / 2, y, 11, { bold: true, color: VGM_THEME.blueRgb, align: 'center' });
+  y += 5.5;
+  doc.setDrawColor(...VGM_THEME.navyRgb);
+  doc.setLineWidth(0.5);
+  doc.line(MARGIN, y, pageW - MARGIN, y);
+  y += 3.5;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN },
+    theme: 'grid',
+    rowPageBreak: 'avoid',
+    head: [[...VGM_PARTICULARS_HEADERS]],
+    body: model.particulars.map(([sr, label, value]) => [printable(sr), printable(label), printable(value || '-')]),
+    styles: {
+      font: 'helvetica',
+      fontSize: 8.5,
+      textColor: VGM_THEME.inkRgb,
+      lineColor: VGM_THEME.borderRgb,
+      lineWidth: 0.18,
+      valign: 'middle',
+      cellPadding: { top: 1.4, bottom: 1.4, left: 2.2, right: 2.2 },
+    },
+    headStyles: {
+      fillColor: VGM_THEME.navyRgb,
+      textColor: VGM_THEME.whiteRgb,
+      fontStyle: 'bold',
+      halign: 'left',
+      cellPadding: { top: 1.8, bottom: 1.8, left: 2.2, right: 2.2 },
+    },
+    didParseCell: (hookData) => {
+      if (hookData.section === 'head' && hookData.column.index === 0) {
+        hookData.cell.styles.halign = 'center';
+      }
+      if (hookData.section === 'body') {
+        hookData.cell.styles.fillColor = hookData.row.index % 2 === 1 ? VGM_THEME.zebraRgb : VGM_THEME.whiteRgb;
+        if (hookData.column.index === 0) {
+          hookData.cell.styles.halign = 'center';
+          hookData.cell.styles.fontStyle = 'normal';
+        } else if (hookData.column.index === 1) {
+          hookData.cell.styles.fontStyle = 'normal';
+        } else if (hookData.column.index === 2) {
+          hookData.cell.styles.fontStyle = 'bold';
+        }
+      }
+    },
+    columnStyles: {
+      0: { cellWidth: width * VGM_PARTICULARS_COL_WEIGHTS[0] },
+      1: { cellWidth: width * VGM_PARTICULARS_COL_WEIGHTS[1] },
+      2: { cellWidth: width * VGM_PARTICULARS_COL_WEIGHTS[2] },
+    },
+  });
+
+  let cursorY = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+
+  if (model.containerDetails) {
+    const details = model.containerDetails;
+    const sectionY = cursorY + 4;
+    write(details.sectionTitle, MARGIN, sectionY, 9.5, { bold: true, color: VGM_THEME.navyRgb });
+
+    const containerBody: CellInput[][] = [
+      ...details.rows.map((row) =>
+        row.map((val, colIdx) =>
+          colIdx === details.vgmColIndex ? { content: val, styles: { fontStyle: 'bold' as const } } : val,
+        ),
+      ),
+      [
+        {
+          content: details.totalCargoLabel,
+          colSpan: 7,
+          styles: {
+            fillColor: VGM_THEME.totalFillRgb,
+            halign: 'right' as const,
+            fontStyle: 'bold' as const,
+            textColor: VGM_THEME.inkRgb,
+          },
+        },
+        {
+          content: details.totalCargoValue,
+          colSpan: 3,
+          styles: {
+            fillColor: VGM_THEME.totalFillRgb,
+            halign: 'center' as const,
+            fontStyle: 'bold' as const,
+            textColor: VGM_THEME.navyRgb,
+          },
+        },
+      ],
     ];
-    const seal = customer?.sealDataUrl
-      ? fitImage(customer.sealDataUrl, px(compact ? 190 : 175), px(compact ? 84 : 74))
-      : { w: 0, h: px(48) };
-    const sealW = px(225);
-    doc.setFontSize(pt(8.5));
-    const regLines: string[] = customer?.footerText.trim()
-      ? doc.splitTextToSize(printable(customer.footerText.trim()), width)
-      : [];
-    const blockH = Math.max(step * (remarks.length + 1) + px(6), seal.h + px(4) + step);
-    const regH = regLines.length ? px(15) + regLines.length * px(11) : 0;
 
-    let y = tableEndY + px(compact ? 12 : 14);
-    if (y + blockH + regH > pageH - MARGIN) {
-      doc.addPage();
-      y = MARGIN;
+    const columnStyles: Record<number, Partial<Styles>> = {};
+    for (let i = 0; i < VGM_MULTI_COL_WEIGHTS.length; i += 1) {
+      columnStyles[i] = { cellWidth: width * VGM_MULTI_COL_WEIGHTS[i] };
     }
-    const bottom = y + blockH;
 
-    let ty = bottom - step * (remarks.length + 1) - px(6);
-    write(`Date: ${formatDateDDMMYYYY()}`, MARGIN, ty, size, true);
-    ty += step + px(6);
-    remarks.forEach((line, i) => {
-      write(line, MARGIN, ty + i * step, size, i === 0);
-    });
-
-    const sealX = pageW - MARGIN - sealW;
-    const lineY = bottom - step;
-    if (customer?.sealDataUrl) {
-      doc.addImage(customer.sealDataUrl, sealX + (sealW - seal.w) / 2, lineY - px(4) - seal.h, seal.w, seal.h, undefined, 'FAST');
-    }
-    doc.setLineWidth(px(1));
-    doc.line(sealX, lineY, sealX + sealW, lineY);
-    write('Signature & Seal of Authorized Official', sealX + sealW / 2, lineY + px(4), size, true, 'center');
-
-    if (regLines.length) {
-      const ry = bottom + px(10);
-      doc.line(MARGIN, ry, pageW - MARGIN, ry);
-      regLines.forEach((line, i) => {
-        write(line, MARGIN, ry + px(5) + i * px(11), 8.5);
-      });
-    }
-  };
-
-  const table = (opts: {
-    startY: number;
-    size: number;
-    head?: string[];
-    body: CellInput[][];
-    columnStyles?: Record<number, Partial<Styles>>;
-    center?: boolean;
-  }): number => {
-    const clean = (cell: CellInput): CellInput =>
-      typeof cell === 'string'
-        ? printable(cell)
-        : cell && typeof cell === 'object' && 'content' in cell
-          ? { ...cell, content: printable(String(cell.content)) }
-          : cell;
     autoTable(doc, {
-      startY: opts.startY,
-      margin: MARGIN,
+      startY: sectionY + 4.5,
+      margin: { left: MARGIN, right: MARGIN, top: MARGIN, bottom: MARGIN },
       theme: 'grid',
+      showHead: 'everyPage',
       rowPageBreak: 'avoid',
-      head: opts.head ? [opts.head] : undefined,
-      body: opts.body.map((row) => row.map(clean)),
+      head: [[...details.headers]],
+      body: containerBody.map((r) => r.map(cleanCell)),
       styles: {
         font: 'helvetica',
-        fontStyle: 'bold',
-        fontSize: pt(opts.size),
-        textColor: INK,
-        lineColor: LINE,
-        lineWidth: px(1),
-        cellPadding: { top: px(4), bottom: px(4), left: px(7), right: px(7) },
-        halign: opts.center ? 'center' : 'left',
+        fontSize: 7.4,
+        textColor: VGM_THEME.inkRgb,
+        lineColor: VGM_THEME.borderRgb,
+        lineWidth: 0.18,
+        halign: 'center',
+        valign: 'middle',
+        cellPadding: { top: 1.3, bottom: 1.3, left: 0.8, right: 0.8 },
       },
-      headStyles: { fillColor: HEAD_FILL },
-      columnStyles: opts.columnStyles,
+      headStyles: {
+        fillColor: VGM_THEME.blueRgb,
+        textColor: VGM_THEME.whiteRgb,
+        fontStyle: 'bold',
+        fontSize: 7,
+        halign: 'center',
+        valign: 'middle',
+        cellPadding: { top: 1.5, bottom: 1.5, left: 0.8, right: 0.8 },
+      },
+      columnStyles,
     });
-    return (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
-  };
 
-  return { doc, px, width, header, footer, table };
-}
+    cursorY = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+  }
 
-function weighbridgeLine(weighbridge: WeighbridgeRecord | null): string {
-  return [weighbridge?.regNo, weighbridge?.name, weighbridge?.address].filter(Boolean).join(', ') || '-';
+  const sig = model.signature;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  const regLines: string[] = sig.footerText ? doc.splitTextToSize(printable(sig.footerText), width) : [];
+  const boxH = 33;
+  const neededH = 6 + 15 + boxH + (regLines.length ? 4 + regLines.length * 3.4 : 0);
+
+  let fy = cursorY + 2.5;
+  if (fy + neededH > pageH - MARGIN) {
+    doc.addPage();
+    fy = MARGIN;
+  }
+
+  write(model.mandatoryNote, MARGIN, fy, 7.8, { italic: true, color: VGM_THEME.mutedRgb });
+  fy += 5;
+
+  doc.setDrawColor(...VGM_THEME.navyRgb);
+  doc.setLineWidth(0.35);
+  doc.line(MARGIN, fy, pageW - MARGIN, fy);
+  fy += 2.5;
+
+  write(model.declarationTitle, MARGIN, fy, 9.5, { bold: true, color: VGM_THEME.navyRgb });
+  fy += 4.5;
+
+  write(model.declarationText, MARGIN, fy, 8.2, { italic: true, color: VGM_THEME.declInkRgb, maxWidth: width });
+  fy += 8.5;
+
+  const halfW = width / 2;
+  const rightX = MARGIN + halfW;
+  doc.setDrawColor(...VGM_THEME.borderRgb);
+  doc.setLineWidth(0.22);
+  doc.rect(MARGIN, fy, width, boxH);
+  doc.line(rightX, fy, rightX, fy + boxH);
+
+  const padX = 3.5;
+  write('Authorized Signatory:', MARGIN + padX, fy + 2.5, 8.5, { bold: true, color: VGM_THEME.inkRgb });
+
+  const sigLineY = fy + 19.5;
+  if (customer?.sealDataUrl) {
+    const seal = fitImage(customer.sealDataUrl, halfW - padX * 2 - 4, 12.5);
+    doc.addImage(
+      customer.sealDataUrl,
+      MARGIN + (halfW - seal.w) / 2,
+      sigLineY - seal.h - 0.8,
+      seal.w,
+      seal.h,
+      undefined,
+      'FAST',
+    );
+  }
+  doc.setDrawColor(...VGM_THEME.inkRgb);
+  doc.setLineWidth(0.2);
+  doc.line(MARGIN + padX, sigLineY, rightX - padX, sigLineY);
+
+  write(`Name: ${sig.authorizedOfficial}`, MARGIN + padX, sigLineY + 1.5, 8.2, {
+    bold: true,
+    color: VGM_THEME.inkRgb,
+    maxWidth: halfW - padX * 2,
+  });
+  write(`For: ${sig.shipperName}`, MARGIN + padX, sigLineY + 5.2, 7.8, {
+    color: VGM_THEME.declInkRgb,
+    maxWidth: halfW - padX * 2,
+  });
+  write(`Date: ${sig.dateStr}`, MARGIN + padX, sigLineY + 8.6, 7.8, { color: VGM_THEME.declInkRgb });
+
+  write('Weighing Method Used:', rightX + padX, fy + 2.5, 8.5, { bold: true, color: VGM_THEME.inkRgb });
+  write(sig.methodLabel, rightX + padX, fy + 6.8, 8.2, {
+    color: VGM_THEME.inkRgb,
+    maxWidth: halfW - padX * 2,
+  });
+
+  write(sig.remarksTitle, rightX + padX, fy + 14.5, 7.5, { bold: true, color: VGM_THEME.mutedRgb });
+  write(sig.remarksText, rightX + padX, fy + 18, 7.2, {
+    color: VGM_THEME.mutedRgb,
+    maxWidth: halfW - padX * 2,
+  });
+
+  if (regLines.length) {
+    let ry = fy + boxH + 3;
+    for (const line of regLines) {
+      write(line, MARGIN, ry, 7.5, { color: VGM_THEME.mutedRgb });
+      ry += 3.3;
+    }
+  }
+
+  return doc;
 }
 
 export function buildSingleVgmDoc(
@@ -167,44 +289,7 @@ export function buildSingleVgmDoc(
   customer: CustomerRecord | null,
   weighbridge: WeighbridgeRecord | null,
 ): jsPDF {
-  const sheet = createSheet('portrait', 780, customer);
-  const authDisplay = [customer?.authorizedOfficial.trim(), customer?.contactNo.trim()].filter(Boolean).join(' | ');
-  const method =
-    batch.method === '2' ? 'Method-2 (Calculated: Cargo + Tare)' : 'Method-1 (Weighed Packed Container)';
-  const breakdown = hasMatchingMethodBreakdown(row)
-    ? `\n${formatWeight(row.cargoWt)} + ${formatWeight(row.tareWt)} = ${formatWeight(row.vgmWt)}`
-    : '';
-
-  const rows: Array<[string, string, string]> = [
-    ['1*', 'Booking No.', batch.bookingNo.trim().toUpperCase()],
-    ['1A*', 'Name of the Shipper', customer?.name ?? ''],
-    ['2*', `Shipper Registration (${customer?.regType || 'IEC No'}) **`, customer?.regNo ?? ''],
-    ['3*', 'Name, Designation & 24x7 Contact of Authorized Official', authDisplay],
-    ['4*', 'Container No.', row.containerNo.trim().toUpperCase()],
-    [
-      '5*',
-      'Container Size & Type (TEU / FEU / Other)',
-      `1 x ${CONTAINER_SIZES[row.containerSize] || row.containerSize} — ${CONTAINER_TYPES[row.containerType] || row.containerType}`,
-    ],
-    ['6*', 'Maximum permissible weight of container as per CSC plate', formatWeight(row.cscMaxWt)],
-    ['7*', 'Verified Gross Mass Weight (VGM)', formatWeight(row.vgmWt)],
-    ['8*', 'Weighing Method (SOLAS Method-1 / Method-2)', method + breakdown],
-    ['9*', 'Date & Time of Weighing', row.weighingDateTime],
-    ['10*', 'Weighing Slip No.', row.weighBridgeSlip],
-    ['11*', 'Weighbridge Registration No., Name & Address', weighbridgeLine(weighbridge)],
-    ['12', 'Cargo Type (Normal / Reefer / Hazardous / Others)', CARGO_TYPE_DOC_LABEL[row.cargoType] || row.cargoType],
-    ['13', 'If Hazardous, UN No. & IMDG Class', row.cargoType === 'HAZ' ? `UN No: ${row.unNo || '-'} / IMDG: ${row.imdgClass || '-'}` : 'NA'],
-  ];
-
-  const endY = sheet.table({
-    startY: sheet.header(true),
-    size: 11,
-    head: ['Sr.', 'Details of Information', 'Particulars'],
-    body: rows.map(([num, label, value]) => [num, label, value || '-']),
-    columnStyles: { 0: { cellWidth: sheet.px(48), halign: 'center' }, 1: { cellWidth: sheet.width * 0.44 } },
-  });
-  sheet.footer(endY, true);
-  return sheet.doc;
+  return renderVgmPdfModel(buildVgmDocumentModel('single', batch, customer, weighbridge, row), customer);
 }
 
 export function buildMultiVgmDoc(
@@ -212,81 +297,7 @@ export function buildMultiVgmDoc(
   customer: CustomerRecord | null,
   weighbridge: WeighbridgeRecord | null,
 ): jsPDF {
-  const sheet = createSheet('landscape', 1040, customer);
-  const totalVgm = batch.rows.reduce((sum, r) => sum + (Number(r.vgmWt.replace(/,/g, '')) || 0), 0);
-  const firstRow = batch.rows[0];
-  const method =
-    batch.method === '2'
-      ? 'Method-2 (Calculated: Cargo Wt. + Tare Cont. Wt.)'
-      : batch.rows.some(hasMatchingMethodBreakdown)
-        ? 'Method-1 (Weighed Packed Container — Cargo Wt. + Tare Cont. Wt. breakdown below)'
-        : 'Method-1 (Weighed Packed Container)';
-  const hazSummary = batch.rows
-    .filter((r) => r.cargoType === 'HAZ')
-    .map((r) => `${r.containerNo || 'Row'}: UN ${r.unNo || '-'} / IMDG ${r.imdgClass || '-'}`)
-    .join('; ');
-  const wide = (content: string): CellInput => ({ content, colSpan: 3 });
-
-  const summaryEndY = sheet.table({
-    startY: sheet.header(false),
-    size: 11,
-    body: [
-      ['1* Booking No.', batch.bookingNo.trim().toUpperCase() || '-', `2* Shipper Reg. (${customer?.regType || 'IEC No'}) **`, customer?.regNo || '-'],
-      ['1A* Shipper Name', wide(customer?.name || '-')],
-      ['3* Authorized Official', customer?.authorizedOfficial || '-', '4* 24x7 Contact No.', customer?.contactNo || '-'],
-      [
-        '5* Container Summary',
-        `${summarizeContainerSizes(batch.rows)} (Total: ${batch.rows.length})`,
-        '6* Total Batch VGM',
-        `${Number.isInteger(totalVgm) ? totalVgm : totalVgm.toFixed(2)} Kgs`,
-      ],
-      ['7* Weighbridge', wide(weighbridgeLine(weighbridge))],
-      ['8* Method', wide(method)],
-      [
-        '9 Cargo Type',
-        firstRow ? CARGO_TYPE_DOC_LABEL[firstRow.cargoType] || firstRow.cargoType : 'Normal',
-        '10 If Hazardous',
-        hazSummary || 'NA',
-      ],
-    ],
-    columnStyles: {
-      0: { cellWidth: sheet.width * 0.18 },
-      1: { cellWidth: sheet.width * 0.32 },
-      2: { cellWidth: sheet.width * 0.2 },
-      3: { cellWidth: sheet.width * 0.3 },
-    },
-  });
-
-  const endY = sheet.table({
-    startY: summaryEndY + sheet.px(10),
-    size: 10.5,
-    center: true,
-    head: [
-      'Sr.',
-      'Container No.',
-      'Size & Type',
-      'CSC Max (Kg)',
-      'Cargo Wt (Kg)',
-      'Tare Wt (Kg)',
-      'VGM Weight (Kg)',
-      'Slip No.',
-      'Weighing Date & Time',
-    ],
-    body: batch.rows.map((r, idx) => [
-      String(idx + 1),
-      r.containerNo.trim().toUpperCase() || '-',
-      `${CONTAINER_SIZES[r.containerSize] || r.containerSize} ${r.containerType}`,
-      r.cscMaxWt || '-',
-      r.cargoWt || '-',
-      r.tareWt || '-',
-      r.vgmWt || '-',
-      r.weighBridgeSlip || '-',
-      r.weighingDateTime || '-',
-    ]),
-    columnStyles: { 0: { cellWidth: sheet.px(36) } },
-  });
-  sheet.footer(endY, false);
-  return sheet.doc;
+  return renderVgmPdfModel(buildVgmDocumentModel('multi', batch, customer, weighbridge), customer);
 }
 
 /** Wraps a VGM document, enforcing ODeX's 2 MB upload limit (only the images can make it large). */

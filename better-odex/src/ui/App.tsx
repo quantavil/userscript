@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatDateDDMMYYYY } from '../domain/formatters';
-import { prepareSearchExportElement } from '../odex/searchExport';
+import { extractSearchExportData } from '../odex/searchExport';
 import { isNewVgmPage, isSearchVgmPage } from '../odex/selectors';
-import { renderElementToPdf } from '../pdf/engine';
+import { renderSearchTableToPdf } from '../pdf/engine';
+import { appendHistoryEntry } from '../storage/history';
 import { WORKSPACE_CSS } from '../styles/workspaceStyles';
 import { Icons } from './icons';
 import { WorkspacePanel } from './WorkspacePanel';
@@ -34,16 +35,24 @@ export function App() {
     if (busy) return;
     setBusy(true);
     setSearchError(null);
-    let prep: ReturnType<typeof prepareSearchExportElement> | null = null;
     try {
-      prep = prepareSearchExportElement(document);
+      const data = extractSearchExportData(document);
       const filename = `Better_ODeX_eVGM_Report_${formatDateDDMMYYYY()}.pdf`;
-      const pdf = await renderElementToPdf(prep.element, filename, prep.widthPx);
+      const pdf = renderSearchTableToPdf(data, filename);
       pdf.save();
+      appendHistoryEntry({
+        action: 'search-pdf',
+        bookingNo: '',
+        shippingLineName: '',
+        customerName: data.subtitle || '',
+        weighbridgeName: '',
+        containers: [],
+        totalVgmKg: data.rows.length,
+        pdfFilename: pdf.filename,
+      });
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Failed to export Search table PDF.');
     } finally {
-      prep?.cleanup();
       setBusy(false);
     }
   };
@@ -88,7 +97,7 @@ export function App() {
           {searchError && (
             <div
               class="notice err"
-              style="position:fixed;bottom:88px;right:20px;z-index:2147483002;max-width:340px;box-shadow:0 8px 24px rgba(0,0,0,0.18);"
+              style="pointer-events:auto;position:fixed;bottom:88px;right:20px;z-index:2147483002;max-width:340px;box-shadow:0 8px 24px rgba(0,0,0,0.18);"
             >
               <span class="notice-text">{searchError}</span>
               <button
