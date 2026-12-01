@@ -21,6 +21,21 @@ export function injectPageStyles(): void {
       pointer-events: none !important;
     }
 
+    /* Bold high-contrast table typography on Search eVGM Request (screen & PDF capture) */
+    #vgmSerachTable thead th,
+    [data-search-export-table="1"] thead th {
+      font-weight: 700 !important;
+      color: #000000 !important;
+    }
+
+    #vgmSerachTable tbody td,
+    [data-search-export-table="1"] tbody td {
+      font-weight: 700 !important;
+      color: #0f172a !important;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+    }
+
     /* Suppress promotional popup modals before they flash */
     .modal:has(a[href*="sales@odexglobal.com"], img[src*="ERP_pop_up"], img[src*="oneLine"], img[usemap="#clientImageMap"]) {
       display: none !important;
