@@ -1,4 +1,21 @@
-export type WorkspaceTab = 'entry' | 'customers' | 'weighbridges';
+export type WorkspaceTab = 'entry' | 'history' | 'customers' | 'weighbridges';
+
+export type HistoryAction = 'fill' | 'pdf-single' | 'pdf-multi' | 'docx-single' | 'docx-multi' | 'search-pdf';
+
+export interface HistoryEntry {
+  id: string;
+  timestamp: string;
+  action: HistoryAction;
+  bookingNo: string;
+  shippingLineName: string;
+  customerName: string;
+  weighbridgeName: string;
+  containers: string[];
+  totalVgmKg: number;
+  pdfFilename?: string;
+  attached?: boolean;
+  batchSnapshot?: VgmBatch;
+}
 
 export type VgmMethod = '1' | '2';
 

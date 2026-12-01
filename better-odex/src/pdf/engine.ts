@@ -1,7 +1,8 @@
 import { jsPDF } from 'jspdf';
-import { domToCanvas } from 'modern-screenshot';
+import { autoTable } from 'jspdf-autotable';
+import { formatTimestampDDMMYYYYHHMM } from '../domain/formatters';
+import type { SearchExportData } from '../odex/searchExport';
 
-/** Screenshot-based PDF, used for the search results page so it looks like the screen. */
 export interface GeneratedPdf {
   blob: Blob;
   filename: string;
@@ -9,133 +10,116 @@ export interface GeneratedPdf {
   save: () => void;
 }
 
-async function waitForImages(root: HTMLElement): Promise<void> {
-  const imgs = Array.from(root.querySelectorAll('img'));
-  await Promise.all(
-    imgs.map(
-      (img) =>
-        new Promise<void>((resolve) => {
-          if (img.complete && img.naturalWidth > 0) {
-            if (typeof img.decode === 'function') {
-              img.decode().then(resolve, resolve);
-            } else {
-              resolve();
-            }
-            return;
-          }
-          const done = () => resolve();
-          img.addEventListener('load', done, { once: true });
-          img.addEventListener('error', done, { once: true });
-        }),
-    ),
-  );
-}
-
-/**
- * Scans slightly above the nominal page break Y for an all-white horizontal band
- * so table rows or signatures are not sliced mid-line.
- */
-function findSafeBreakY(canvas: HTMLCanvasElement, idealBottomY: number, startY: number): number {
-  const minSlice = startY + Math.round((idealBottomY - startY) * 0.5);
-  if (idealBottomY >= canvas.height) return canvas.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return idealBottomY;
-
-  const lookback = Math.min(48, Math.max(0, idealBottomY - minSlice));
-  if (lookback <= 2) return idealBottomY;
-
-  try {
-    const sampleY = idealBottomY - lookback;
-    const data = ctx.getImageData(0, sampleY, canvas.width, lookback).data;
-    const stride = Math.max(1, Math.floor(canvas.width / 80));
-    for (let dy = lookback - 1; dy >= 0; dy--) {
-      const rowOffset = dy * canvas.width * 4;
-      let nonWhite = 0;
-      let checked = 0;
-      for (let x = 0; x < canvas.width; x += stride) {
-        const px = rowOffset + x * 4;
-        checked++;
-        if (data[px] < 245 || data[px + 1] < 245 || data[px + 2] < 245) {
-          nonWhite++;
-          if (nonWhite > 2) break;
-        }
-      }
-      if (checked > 0 && nonWhite <= 2) {
-        return sampleY + dy;
-      }
-    }
-  } catch {
-    // Fallback cleanly when ImageData is unavailable (tainted canvas or mock).
-  }
-  return idealBottomY;
-}
-
-function buildPdfFromCanvas(canvas: HTMLCanvasElement): { blob: Blob; pageCount: number } {
-  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
-  const pageWidthMm = pdf.internal.pageSize.getWidth();
-  const pageHeightMm = pdf.internal.pageSize.getHeight();
-  const marginMm = 7;
-  const printableWidthMm = pageWidthMm - marginMm * 2;
-  const printableHeightMm = pageHeightMm - marginMm * 2;
-  const pageHeightPx = Math.floor((canvas.width * printableHeightMm) / printableWidthMm);
-
-  let yPx = 0;
-  let pageCount = 0;
-  while (yPx < canvas.height) {
-    if (pageCount > 0) pdf.addPage();
-    const idealEnd = Math.min(canvas.height, yPx + pageHeightPx);
-    const endPx = findSafeBreakY(canvas, idealEnd, yPx);
-    const sliceHeightPx = Math.max(1, endPx - yPx);
-
-    const slice = document.createElement('canvas');
-    slice.width = canvas.width;
-    slice.height = sliceHeightPx;
-    const ctx = slice.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, slice.width, slice.height);
-      ctx.drawImage(canvas, 0, yPx, canvas.width, sliceHeightPx, 0, 0, canvas.width, sliceHeightPx);
-    }
-
-    const sliceHeightMm = (sliceHeightPx * printableWidthMm) / canvas.width;
-    pdf.addImage(slice.toDataURL('image/jpeg', 0.92), 'JPEG', marginMm, marginMm, printableWidthMm, sliceHeightMm);
-
-    // Explicitly release intermediate slice bitmap memory.
-    slice.width = 0;
-    slice.height = 0;
-
-    yPx = endPx;
-    pageCount += 1;
-  }
-
-  return {
-    blob: pdf.output('blob'),
-    pageCount,
-  };
+function sanitizePdfText(value: string): string {
+  return value
+    .replace(/₹/g, 'Rs.')
+    .replace(/[\r\t]+/g, ' ')
+    .replace(/[^\n\x20-\x7E\xA0-\xFF–—‘’“”•…€™]/gu, '?');
 }
 
 export function toGeneratedPdf(blob: Blob, filename: string, pageCount: number): GeneratedPdf {
+  const safeName = filename.replace(/[/\\:*?"<>|]+/g, '_');
   return {
     blob,
-    filename,
+    filename: safeName,
     pageCount,
     save: () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      a.download = safeName;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      const parent = document.body ?? document.documentElement;
+      parent?.appendChild(a);
+      try {
+        a.click();
+      } finally {
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
     },
   };
 }
 
-export async function renderElementToPdf(element: HTMLElement, filename: string, widthPx: number): Promise<GeneratedPdf> {
-  await waitForImages(element);
-  const scale = Math.min(Math.max(window.devicePixelRatio || 2, 2), 2.5);
-  const canvas = await domToCanvas(element, { backgroundColor: '#ffffff', scale, width: widthPx });
-  const { blob, pageCount } = buildPdfFromCanvas(canvas);
-  canvas.width = 0;
-  canvas.height = 0;
-  return toGeneratedPdf(blob, filename, pageCount);
+/** Renders ODeX search results as a vertical (portrait) real-text PDF editable in Adobe Acrobat. */
+export function renderSearchTableToPdf(data: SearchExportData, filename: string): GeneratedPdf {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  const pageW = doc.internal.pageSize.getWidth();
+  const margin = 10;
+  const width = pageW - margin * 2;
+
+  let y = margin;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(15, 41, 66);
+  doc.text(sanitizePdfText(data.title || 'eVGM Search Results'), margin, y, { baseline: 'top' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Generated: ${formatTimestampDDMMYYYYHHMM()}`, pageW - margin, y + 0.5, {
+    align: 'right',
+    baseline: 'top',
+  });
+  y += 6;
+
+  if (data.subtitle) {
+    const subLines: string[] = doc.splitTextToSize(sanitizePdfText(data.subtitle), width);
+    doc.setFontSize(8);
+    doc.setTextColor(51, 65, 85);
+    doc.text(subLines, margin, y, { baseline: 'top' });
+    y += subLines.length * 3.8 + 1.5;
+  }
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.line(margin, y, pageW - margin, y);
+  y += 3;
+
+  const colCount = Math.max(data.headers.length, data.rows[0]?.length ?? 0);
+  const fontSize = colCount > 10 ? 6.5 : 7.5;
+
+  autoTable(doc, {
+    startY: y,
+    margin,
+    theme: 'grid',
+    showHead: 'everyPage',
+    head: data.headers.length > 0 ? [data.headers.map(sanitizePdfText)] : undefined,
+    body: data.rows.map((row) => row.map(sanitizePdfText)),
+    styles: {
+      font: 'helvetica',
+      fontSize,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
+      cellPadding: 1.5,
+      overflow: 'linebreak',
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: [15, 41, 66],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+  });
+
+  const finalY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
+  if (data.entryInfo) {
+    const infoY = finalY + 4;
+    if (infoY + 5 > doc.internal.pageSize.getHeight() - margin) {
+      doc.addPage();
+      doc.text(sanitizePdfText(data.entryInfo), margin, margin, { baseline: 'top' });
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(sanitizePdfText(data.entryInfo), margin, infoY, { baseline: 'top' });
+    }
+  }
+
+  return toGeneratedPdf(doc.output('blob'), filename, doc.getNumberOfPages());
 }

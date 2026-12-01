@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'preact/hooks';
+import pkg from '../../package.json';
 import {
   clampActiveIndex,
   createEmptyRow,
   findNextPendingIndex,
+  normalizeBatchState,
   patchContainerRow,
   removeContainerRow,
 } from '../domain/batch';
-import { formatDateDDMMYYYY } from '../domain/formatters';
+import { formatDateDDMMYYYY, parseWeight } from '../domain/formatters';
 import type {
   AuthPersonDefaults,
   CustomerRecord,
+  HistoryEntry,
   OdexFillResult,
   OdexPageContext,
   ShippingLineOption,
@@ -23,6 +26,8 @@ import { validateBatchForAction } from '../domain/validators';
 import { fillOdexNewVgm, openFreshNewVgm } from '../odex/autofill';
 import { getOdexShippingLines, readDomAuthPerson, readOdexPageContext } from '../odex/selectors';
 import { buildMultiVgmDoc, buildSingleVgmDoc, finishVgmPdf } from '../pdf/vgm';
+import { generateVgmDocx } from '../pdf/vgmDocx';
+import { appendHistoryEntry, clearHistory, deleteHistoryEntry, loadHistory } from '../storage/history';
 import { loadCustomers, loadWeighbridges, saveCustomers, saveWeighbridges } from '../storage/masters';
 import {
   loadAuthDefaults,
@@ -33,6 +38,7 @@ import {
   saveSessionBatch,
 } from '../storage/session';
 import { CustomersView } from './CustomersView';
+import { HistoryView } from './HistoryView';
 import { Icons } from './icons';
 import { VgmEntryView } from './VgmEntryView';
 import { WeighbridgesView } from './WeighbridgesView';
@@ -91,6 +97,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
   const [allowOverwriteSaved, setAllowOverwriteSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(() => loadPanelExpanded());
+  const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory());
   const [notice, setNotice] = useState<StatusNotice | null>(null);
 
   useEffect(() => {
@@ -100,6 +107,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
   useEffect(() => {
     if (!open) return;
     setShippingLines(getOdexShippingLines());
+    setHistory(loadHistory());
     const ctx = readOdexPageContext();
     setOdexCtx(ctx);
     // On a fresh ODeX form, advance focus cleanly to the first pending row if the current row was marked Saved.
@@ -134,17 +142,22 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
     setBatch((prev) => removeContainerRow(prev, index));
   };
 
-  const renderVgmPdf = (mode: 'single' | 'multi') => {
+  const buildVgmFilename = (mode: 'single' | 'multi', ext: 'pdf' | 'docx') => {
     const row = batch.rows[activeIndex] ?? createEmptyRow();
     const name = mode === 'multi' ? batch.bookingNo || 'BATCH' : row.containerNo || 'CONTAINER';
+    return `VGM_${name.toUpperCase()}_${formatDateDDMMYYYY()}.${ext}`;
+  };
+
+  const renderVgmPdf = (mode: 'single' | 'multi') => {
+    const row = batch.rows[activeIndex] ?? createEmptyRow();
     const doc =
       mode === 'multi'
         ? buildMultiVgmDoc(batch, activeCustomer, activeWeighbridge)
         : buildSingleVgmDoc(batch, row, activeCustomer, activeWeighbridge);
-    return finishVgmPdf(doc, `VGM_${name.toUpperCase()}_${formatDateDDMMYYYY()}.pdf`);
+    return finishVgmPdf(doc, buildVgmFilename(mode, 'pdf'));
   };
 
-  const handleExportPdf = async () => {
+  const handleExportDocument = async (format: 'pdf' | 'docx') => {
     if (busy) return;
     const mode = batch.rows.length > 1 ? 'multi' : 'single';
     const report = validateBatchForAction(batch, activeCustomer, activeWeighbridge, mode, { requireBooking: true });
@@ -155,13 +168,36 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
     setBusy(true);
     try {
-      const pdf = renderVgmPdf(mode);
-      pdf.save();
-      const kb = Math.round(pdf.blob.size / 1024);
+      const row = batch.rows[activeIndex] ?? createEmptyRow();
+      const file =
+        format === 'pdf'
+          ? renderVgmPdf(mode)
+          : await generateVgmDocx(mode, batch, row, activeCustomer, activeWeighbridge, buildVgmFilename(mode, 'docx'));
+      file.save();
+      const exportedRows = mode === 'multi' ? batch.rows : [row];
+      const totalVgmKg = exportedRows.reduce((sum, r) => {
+        const w = parseWeight(r.vgmWt);
+        return Number.isFinite(w) && w > 0 ? sum + w : sum;
+      }, 0);
+      setHistory(
+        appendHistoryEntry({
+          action: format === 'pdf' ? (mode === 'multi' ? 'pdf-multi' : 'pdf-single') : mode === 'multi' ? 'docx-multi' : 'docx-single',
+          bookingNo: batch.bookingNo.trim().toUpperCase(),
+          shippingLineName: batch.shippingLineName,
+          customerName: activeCustomer?.name ?? '',
+          weighbridgeName: activeWeighbridge?.name ?? '',
+          containers: exportedRows.map((r) => r.containerNo.trim().toUpperCase()).filter(Boolean),
+          totalVgmKg,
+          pdfFilename: file.filename,
+          batchSnapshot: batch,
+        }),
+      );
+      const kb = Math.round(file.blob.size / 1024);
       const warnSuffix = report.warnings.length > 0 ? `\nNote: ${report.warnings[0]}` : '';
-      notify('ok', `Exported ${pdf.filename} (${kb} KB, ${pdf.pageCount} page(s)).${warnSuffix}`);
+      const pageSuffix = format === 'pdf' ? `, ${file.pageCount} page(s)` : '';
+      notify('ok', `Exported ${file.filename} (${kb} KB${pageSuffix}).${warnSuffix}`);
     } catch (err) {
-      notify('err', err instanceof Error ? err.message : 'PDF generation failed.');
+      notify('err', err instanceof Error ? err.message : `${format.toUpperCase()} generation failed.`);
     } finally {
       setBusy(false);
     }
@@ -211,6 +247,23 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
       }
       notify(summary.kind, summary.text);
 
+      if (fillResult.ok) {
+        setHistory(
+          appendHistoryEntry({
+            action: 'fill',
+            bookingNo: batch.bookingNo.trim().toUpperCase(),
+            shippingLineName: batch.shippingLineName,
+            customerName: activeCustomer.name,
+            weighbridgeName: activeWeighbridge.name,
+            containers: [row.containerNo.trim().toUpperCase()].filter(Boolean),
+            totalVgmKg: Number.isFinite(parseWeight(row.vgmWt)) ? parseWeight(row.vgmWt) : 0,
+            pdfFilename: pdf?.filename,
+            attached: fillResult.attached,
+            batchSnapshot: batch,
+          }),
+        );
+      }
+
       if (fillResult.ok && (!attachPdf || fillResult.attached)) {
         updateRow(activeIndex, { status: 'filled' });
       }
@@ -246,6 +299,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             <Icons.Fab size={18} />
           </div>
           <span class="brand-title">Better ODeX</span>
+          <span class="brand-version">v{pkg.version}</span>
         </div>
         <div class="header-actions">
           <button
@@ -274,6 +328,14 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
           onClick={() => setTab('entry')}
         >
           <Icons.File /> VGM Entry
+        </button>
+        <button
+          type="button"
+          class={`tab-btn${tab === 'history' ? ' active' : ''}`}
+          disabled={busy}
+          onClick={() => setTab('history')}
+        >
+          <Icons.History /> History <span class="tab-count">{history.length}</span>
         </button>
         <button
           type="button"
@@ -329,15 +391,6 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             </div>
           )}
 
-          {notice && (
-            <div class={`notice ${notice.kind}`}>
-              <span class="notice-text">{notice.text}</span>
-              <button type="button" class="mini-btn icon-only" title="Dismiss" onClick={() => setNotice(null)}>
-                <Icons.Close />
-              </button>
-            </div>
-          )}
-
           {tab === 'entry' && (
             <VgmEntryView
               batch={batch}
@@ -350,6 +403,31 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
               onUpdateRow={updateRow}
               onRemoveRow={handleRemoveRow}
               onNavigateTab={setTab}
+            />
+          )}
+
+          {tab === 'history' && (
+            <HistoryView
+              entries={history}
+              busy={busy}
+              onLoadBatch={(entry) => {
+                if (!entry.batchSnapshot) return;
+                const restored = normalizeBatchState(entry.batchSnapshot);
+                setBatch({
+                  ...restored,
+                  rows: restored.rows.map((r) => ({ ...r, status: 'pending' })),
+                });
+                setTab('entry');
+                notify('info', `Loaded booking ${entry.bookingNo || '(no booking)'} from history into VGM Entry.`);
+              }}
+              onDeleteEntry={(id) => {
+                setHistory(deleteHistoryEntry(id));
+                notify('info', 'Removed entry from history.');
+              }}
+              onClearHistory={() => {
+                setHistory(clearHistory());
+                notify('info', 'History cleared.');
+              }}
             />
           )}
 
@@ -410,6 +488,17 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
           )}
         </div>
 
+        {notice && (
+          <div class="notice-dock">
+            <div class={`notice ${notice.kind}`}>
+              <span class="notice-text">{notice.text}</span>
+              <button type="button" class="mini-btn icon-only" title="Dismiss" onClick={() => setNotice(null)}>
+                <Icons.Close />
+              </button>
+            </div>
+          </div>
+        )}
+
         <footer class="panel-footer">
           <div class="footer-sub-row">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -437,18 +526,21 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             <span class="mono">Active: #{activeIndex + 1}</span>
           </div>
           <div class="footer-grid">
-            <button type="button" class="btn-pdf" disabled={busy} onClick={handleExportPdf}>
+            <button type="button" class="btn-pdf" disabled={busy} onClick={() => handleExportDocument('pdf')}>
               <Icons.Download /> {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-PDF' : 'Export Single PDF'}
             </button>
-            <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
-              <Icons.Fill />{' '}
-              {busy
-                ? 'Filling...'
-                : attachPdf
-                  ? `Fill ODeX & Attach (#${activeIndex + 1})`
-                  : `Fill ODeX Only (#${activeIndex + 1})`}
+            <button type="button" class="btn-docx" disabled={busy} onClick={() => handleExportDocument('docx')}>
+              <Icons.Download /> {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-DOCX' : 'Export Single DOCX'}
             </button>
           </div>
+          <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
+            <Icons.Fill />{' '}
+            {busy
+              ? 'Filling...'
+              : attachPdf
+                ? `Fill ODeX & Attach (#${activeIndex + 1})`
+                : `Fill ODeX Only (#${activeIndex + 1})`}
+          </button>
         </footer>
     </div>
   );

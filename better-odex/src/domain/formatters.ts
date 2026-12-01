@@ -29,6 +29,21 @@ export function formatTimestampDDMMYYYYHHMM(date = new Date()): string {
   return `${formatDateDDMMYYYY(date)} ${hh}:${mm}`;
 }
 
+/** Converts any 12-hour AM/PM time tokens inside a string to 24-hour HH:MM(:SS) format. */
+export function normalizeTime24Hour(raw: string): string {
+  return raw.replace(
+    /\b(1[0-2]|0?[1-9]):([0-5]\d)(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?!\w)/gi,
+    (_, hourStr: string, min: string, sec: string | undefined, meridiem: string) => {
+      let hour = Number(hourStr);
+      const isPm = meridiem.toLowerCase().startsWith('p');
+      if (isPm && hour < 12) hour += 12;
+      if (!isPm && hour === 12) hour = 0;
+      const hh = String(hour).padStart(2, '0');
+      return sec !== undefined ? `${hh}:${min}:${sec}` : `${hh}:${min}`;
+    },
+  );
+}
+
 export function formatWeight(val: string): string {
   const num = parseWeight(val);
   if (!Number.isFinite(num) || num <= 0) return '';

@@ -5,7 +5,7 @@ import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/
 import { fillOdexNewVgm } from '../src/odex/autofill';
 import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
 import { dismissPromoPopups } from '../src/odex/promoPopup';
-import { prepareSearchExportElement } from '../src/odex/searchExport';
+import { extractSearchExportData } from '../src/odex/searchExport';
 import {
   findAttachmentRowIndices,
   isNewVgmPage,
@@ -242,34 +242,32 @@ describe('Page detection (new vs search)', () => {
 });
 
 describe('Search export & normalizer isolation', () => {
-  it('prepares #vgmSerachTable export with the ODeX navbar, without copyright, or checkbox column', () => {
+  it('extracts #vgmSerachTable headers and rows without filter row, checkbox column, or AM/PM', () => {
     const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
     const doc = win.document as unknown as Document;
     doc.body.innerHTML = `
-      <header class="navbar">ODeX Top Blue Navbar</header>
+      <h1 class="title">Search VGM Request</h1>
+      <div id="srchAdvDtlsId">Results For: Last 7 Days</div>
       <select name="vgmSerachTable_length"><option value="10" selected>10</option><option value="-1">All</option></select>
       <div id="vgmSerachTable_info">Showing 1 to 1 of 1 entries</div>
       <table id="vgmSerachTable">
         <thead>
           <tr class="border0"><th><input/></th><th>filter</th></tr>
-          <tr><th></th><th>Booking No.</th><th>Container No.</th><th>Status</th></tr>
+          <tr><th></th><th>Booking No.</th><th>Container No.</th><th>Weighed At</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr><td><input type="checkbox" /></td><td>EBKG195</td><td>TXGU8834456</td><td>VERIFIED</td></tr>
+          <tr><td><input type="checkbox" /></td><td>EBKG195</td><td>TXGU8834456</td><td>19-11-2026 04:11 PM</td><td>VERIFIED</td></tr>
         </tbody>
       </table>
       <footer>Copyright EA Technologies</footer>
     `;
 
-    const prep = prepareSearchExportElement(doc);
-    const html = prep.element.innerHTML;
-    expect(html).toContain('EBKG195');
-    expect(html).toContain('TXGU8834456');
-    expect(html).toContain('ODeX Top Blue Navbar');
-    expect(html).not.toContain('Copyright EA Technologies');
-    expect(prep.element.querySelector('#vgmSerachTable')).not.toBeNull();
-    expect(prep.element.querySelector('input[type="checkbox"]')).toBeNull();
-    prep.cleanup();
+    const data = extractSearchExportData(doc);
+    expect(data.title).toBe('Search VGM Request');
+    expect(data.subtitle).toBe('Results For: Last 7 Days');
+    expect(data.entryInfo).toBe('Showing 1 to 1 of 1 entries');
+    expect(data.headers).toEqual(['Booking No.', 'Container No.', 'Weighed At', 'Status']);
+    expect(data.rows).toEqual([['EBKG195', 'TXGU8834456', '19-11-2026 16:11', 'VERIFIED']]);
   });
 
   it('normalizes KHATEMA entity text while skipping [data-better-odex-ignore] offscreen containers', () => {

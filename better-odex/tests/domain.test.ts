@@ -11,6 +11,7 @@ import {
   doesAddressOverflow3x35,
   formatWeight,
   hasMatchingMethodBreakdown,
+  normalizeTime24Hour,
   parseWeight,
   sanitizeContainerNo,
   splitAddressLines,
@@ -119,6 +120,14 @@ describe('domain validators & formatters', () => {
     expect(hasMatchingMethodBreakdown(r1)).toBe(true);
     expect(hasMatchingMethodBreakdown({ ...r1, cargoWt: '5000' })).toBe(false);
     expect(summarizeContainerSizes([r1, r1])).toBe("2 X 40' HC");
+  });
+
+  it('converts AM/PM timestamps to 24-hour clock while leaving 24-hour values unchanged', () => {
+    expect(normalizeTime24Hour('19-11-2026 04:11 PM')).toBe('19-11-2026 16:11');
+    expect(normalizeTime24Hour('19-11-2026 12:05 AM')).toBe('19-11-2026 00:05');
+    expect(normalizeTime24Hour('19-11-2026 12:30 PM')).toBe('19-11-2026 12:30');
+    expect(normalizeTime24Hour('19/11/2026 4:05:09 pm')).toBe('19/11/2026 16:05:09');
+    expect(normalizeTime24Hour('19-11-2026 16:11')).toBe('19-11-2026 16:11');
   });
 });
 

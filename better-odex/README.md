@@ -1,6 +1,6 @@
-# Better ODeX (`v1.5.0`)
+# Better ODeX (`v1.7.0`)
 
-Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF generator for **ODeX** (`odexglobal.com` / `odex.co`).
+Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF & DOCX generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
 > Built with **Preact + TypeScript + Vite+ (`vite-plugin-monkey`)** and bundled for Tampermonkey / Violentmonkey.
 
@@ -20,14 +20,17 @@ Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Repor
    - **Clean Attachment Handling:** Targets live `#table-bodyAttch` rows (`#attFile0`, etc.), reuses existing client `WT_DECLARATION` slots on re-fill, warns on `AUTH_LETTER` (unregistered third-party shippers) or missing Booking Line / Vessel fields, and verifies attachment acceptance against ODeX's **2 MB per-file / 4 MB total** caps.
    - **Manual Submission Boundary:** Never clicks ODeX's `Save` or `Send To Liner` buttons automatically.
 
-3. **SOLAS Annexure-1 PDF Generator & Compression (`src/pdf/`)**
-   - Draws real, selectable text and tables with `jsPDF` + `jspdf-autotable` (single and multi-container), staying under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling. Text must be Latin script (built-in PDF fonts). The search report PDF is still a screenshot.
-   - Supports full-width letterhead banners (`maxWidth = 960` upload compression), transparent PNG or white-backed JPEG seals (`maxWidth = 420`), conditional Method-1 `Cargo + Tare = VGM` breakdown, and entity normalizer isolation via `data-better-odex-ignore="1"`.
+3. **Identical SOLAS Annexure-1 PDF & DOCX Generators (`src/domain/vgmDocument.ts`, `src/pdf/`)**
+   - Renders both **PDF** (`jsPDF` + `jspdf-autotable`) and native editable **DOCX** (`docx`) from a single shared document model in **vertical (portrait) A4** for both single and multi-container VGM sheets.
+   - Styled with `#1F3864` navy headers, `#215F9A` container table header, `#D9E2F3` alternating rows, `#E8EFF7` cargo totals footer, `DECLARATION & SIGNATURE` box, 24-hour timestamps, and embedded logo/seal images while keeping PDFs under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling.
 
 4. **Search Results PDF Export (`loadPyrVGMRequest.do`)**
-   - Exports a clean unclipped capture of `#vgmSerachTable` with report header, active filters, checkbox column stripped, and no ODeX navbar/footer clutter.
+   - Extracts `#vgmSerachTable` headers, rows, and metadata directly from the DOM (`extractSearchExportData`) and renders a vertical, real-text PDF with `jsPDF` + `jspdf-autotable` (selectable/editable in Adobe Acrobat, checkbox column stripped, 24-hour timestamps).
 
-5. **Customer & Weighbridge Masters + Atomic Backup (`src/storage/`)**
+5. **Activity History (`src/storage/history.ts`, `src/ui/HistoryView.tsx`)**
+   - Tracks ODeX autofills, VGM PDF/DOCX exports, and Search Report exports in `localStorage` with 24-hour timestamps, search/filter controls, one-click batch reload into VGM Entry, single-entry removal, and confirmed **Clear History**.
+
+6. **Customer & Weighbridge Masters + Atomic Backup (`src/storage/`)**
    - Persistent Shipper/Customer directory (with duplicate checks and confirmation deletes) and Weighbridges (live `3×35` ODeX address wrapping + overflow warning).
    - Validated versioned (`version: 1`) JSON export/import with confirmation counts and atomic rollback on `localStorage` quota errors.
 
@@ -45,17 +48,19 @@ src/
 │   ├── validators.ts
 │   └── batch.ts
 ├── storage/               # localStorage / sessionStorage / image compression
+│   ├── history.ts         # Persistent activity history log & clear helpers
 │   ├── masters.ts         # Customer/Weighbridge CRUD + validated atomic backup
 │   ├── session.ts
 │   └── images.ts
 ├── odex/                  # ODeX DOM, DWR, Search table & normalizer adapters
 │   ├── selectors.ts
 │   ├── autofill.ts
+│   ├── promoPopup.ts
 │   ├── searchExport.ts
 │   └── normalizer.ts
-├── pdf/                   # SOLAS Annexure-1 text PDFs & search-page screenshot PDF
+├── pdf/                   # Vertical real-text SOLAS Annexure-1 & search table PDFs
 │   ├── engine.ts
-│   └── templates.ts
+│   └── vgm.ts
 ├── styles/
 │   ├── pageStyles.ts
 │   └── workspaceStyles.ts
@@ -64,6 +69,7 @@ src/
     ├── WorkspacePanel.tsx
     ├── ConfirmDeleteButton.tsx
     ├── ContainerForm.tsx
+    ├── HistoryView.tsx
     ├── VgmEntryView.tsx
     ├── CustomersView.tsx
     ├── WeighbridgesView.tsx
