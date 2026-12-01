@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatDateDDMMYYYY } from '../domain/formatters';
-import { extractSearchExportData } from '../odex/searchExport';
+import { prepareSearchExportElement } from '../odex/searchExport';
 import { isNewVgmPage, isSearchVgmPage } from '../odex/selectors';
-import { renderSearchTableToPdf } from '../pdf/engine';
+import { renderElementToPdf } from '../pdf/engine';
 import { appendHistoryEntry } from '../storage/history';
 import { WORKSPACE_CSS } from '../styles/workspaceStyles';
 import { Icons } from './icons';
@@ -35,24 +35,26 @@ export function App() {
     if (busy) return;
     setBusy(true);
     setSearchError(null);
+    let prep: ReturnType<typeof prepareSearchExportElement> | null = null;
     try {
-      const data = extractSearchExportData(document);
+      prep = prepareSearchExportElement(document);
       const filename = `Better_ODeX_eVGM_Report_${formatDateDDMMYYYY()}.pdf`;
-      const pdf = renderSearchTableToPdf(data, filename);
+      const pdf = await renderElementToPdf(prep.element, filename, prep.widthPx);
       pdf.save();
       appendHistoryEntry({
         action: 'search-pdf',
         bookingNo: '',
         shippingLineName: '',
-        customerName: data.subtitle || '',
+        customerName: prep.subtitle,
         weighbridgeName: '',
         containers: [],
-        totalVgmKg: data.rows.length,
+        totalVgmKg: prep.rowCount,
         pdfFilename: pdf.filename,
       });
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Failed to export Search table PDF.');
     } finally {
+      prep?.cleanup();
       setBusy(false);
     }
   };

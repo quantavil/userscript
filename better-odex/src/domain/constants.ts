@@ -4,8 +4,6 @@ export const APP_HOST_ID = 'better-odex-host';
 export const PAGE_STYLE_ID = 'better-odex-page-style';
 export const IGNORE_NORMALIZE_ATTR = 'data-better-odex-ignore';
 
-export const ODEX_ATTACH_MAX_BYTES = 2_000_000;
-export const ODEX_TOTAL_ATTACH_MAX_BYTES = 4_000_000;
 export const PDF_SAFE_BUDGET_BYTES = 1_900_000;
 export const MAX_HISTORY_ENTRIES = 200;
 

@@ -70,7 +70,7 @@ export function getOdexShippingLines(doc: Document = document): ShippingLineOpti
  * Enumerates active attachment row indices in `#table-bodyAttch` (ignoring `#attachmentRowId` template
  * which uses `ref_attFile0`), handling index gaps left when earlier rows are deleted.
  */
-export function findAttachmentRowIndices(doc: Document = document): number[] {
+function findAttachmentRowIndices(doc: Document = document): number[] {
   const tbody = doc.getElementById('table-bodyAttch');
   if (!tbody) return [];
   const seen = new Set<number>();

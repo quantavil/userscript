@@ -32,7 +32,6 @@ function normalizeEntry(raw: unknown): HistoryEntry | null {
       : [],
     totalVgmKg: typeof rec.totalVgmKg === 'number' && Number.isFinite(rec.totalVgmKg) ? rec.totalVgmKg : 0,
     pdfFilename: typeof rec.pdfFilename === 'string' && rec.pdfFilename.trim() ? rec.pdfFilename : undefined,
-    attached: rec.attached === true ? true : undefined,
     batchSnapshot: rec.batchSnapshot ? normalizeBatchState(rec.batchSnapshot) : undefined,
   };
 }
@@ -69,7 +68,6 @@ export function appendHistoryEntry(input: NewHistoryEntryInput): HistoryEntry[] 
     containers: input.containers.filter((c) => c.trim() !== ''),
     totalVgmKg: Number.isFinite(input.totalVgmKg) ? Number(input.totalVgmKg.toFixed(2)) : 0,
     pdfFilename: input.pdfFilename,
-    attached: input.attached,
     batchSnapshot: input.batchSnapshot ? normalizeBatchState(input.batchSnapshot) : undefined,
   };
 

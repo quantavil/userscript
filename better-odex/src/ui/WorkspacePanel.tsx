@@ -51,14 +51,13 @@ interface WorkspacePanelProps {
 function summarizeFillResult(
   containerNo: string,
   res: OdexFillResult,
-  attachRequested: boolean,
 ): { kind: StatusNotice['kind']; text: string } {
   if (res.abortedReason) {
     return { kind: 'err', text: res.abortedReason };
   }
 
   const lines: string[] = [];
-  if (res.failed.length > 0 || (attachRequested && !res.attached)) {
+  if (res.failed.length > 0) {
     lines.push(`Filled ${containerNo} with issues:`);
     for (const f of res.failed) lines.push(`• ${f}`);
     for (const w of res.warnings) lines.push(`• ${w}`);
@@ -66,11 +65,7 @@ function summarizeFillResult(
     return { kind: 'err', text: lines.join('\n') };
   }
 
-  lines.push(
-    attachRequested
-      ? `Filled ${containerNo} & attached PDF. Review and click Save / Send To Liner on ODeX.`
-      : `Filled ${containerNo} (PDF attachment skipped). Review and click Save / Send To Liner on ODeX.`,
-  );
+  lines.push(`Filled ${containerNo}. Review and click Save / Send To Liner on ODeX.`);
   if (res.locked.length > 0) {
     lines.push(
       `Locked on ODeX (skipped): ${res.locked.map((l) => `${l.label}=${l.actual || 'empty'}`).join(', ')}`,
@@ -92,8 +87,6 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
   const [batch, setBatch] = useState<VgmBatch>(() => loadSessionBatch(customers, weighbridges));
   const [shippingLines, setShippingLines] = useState<ShippingLineOption[]>(() => getOdexShippingLines());
   const [odexCtx, setOdexCtx] = useState<OdexPageContext>(() => readOdexPageContext());
-  const [attachPdf, setAttachPdf] = useState(true);
-  const [attachCombined, setAttachCombined] = useState(true);
   const [allowOverwriteSaved, setAllowOverwriteSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(() => loadPanelExpanded());
@@ -213,8 +206,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
     }
 
     const row = batch.rows[activeIndex] ?? createEmptyRow();
-    const pdfMode = attachPdf && batch.rows.length > 1 && attachCombined ? 'multi' : 'single';
-    const report = validateBatchForAction(batch, activeCustomer, activeWeighbridge, pdfMode, {
+    const report = validateBatchForAction(batch, activeCustomer, activeWeighbridge, 'single', {
       requireBooking: true,
     });
     if (report.errors.length > 0) {
@@ -225,7 +217,6 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
     setBusy(true);
     try {
-      const pdf = attachPdf ? renderVgmPdf(pdfMode) : null;
       const fillResult = await fillOdexNewVgm({
         shippingLineId: batch.shippingLineId,
         bookingNo: batch.bookingNo,
@@ -234,13 +225,11 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
         weighbridge: activeWeighbridge,
         authDefaults,
         row,
-        pdfBlob: pdf?.blob,
-        pdfFilename: pdf?.filename,
         allowOverwriteSaved,
       });
 
       setOdexCtx(readOdexPageContext());
-      const summary = summarizeFillResult(row.containerNo.toUpperCase(), fillResult, attachPdf);
+      const summary = summarizeFillResult(row.containerNo.toUpperCase(), fillResult);
       if (report.warnings.length > 0 && summary.kind === 'ok') {
         summary.kind = 'warn';
         summary.text += `\nNote: ${report.warnings[0]}`;
@@ -257,14 +246,9 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             weighbridgeName: activeWeighbridge.name,
             containers: [row.containerNo.trim().toUpperCase()].filter(Boolean),
             totalVgmKg: Number.isFinite(parseWeight(row.vgmWt)) ? parseWeight(row.vgmWt) : 0,
-            pdfFilename: pdf?.filename,
-            attached: fillResult.attached,
             batchSnapshot: batch,
           }),
         );
-      }
-
-      if (fillResult.ok && (!attachPdf || fillResult.attached)) {
         updateRow(activeIndex, { status: 'filled' });
       }
     } catch (err) {
@@ -501,28 +485,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
         <footer class="panel-footer">
           <div class="footer-sub-row">
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-              <label class="check-inline">
-                <input
-                  type="checkbox"
-                  checked={attachPdf}
-                  disabled={busy}
-                  onChange={(e) => setAttachPdf((e.target as HTMLInputElement).checked)}
-                />
-                Attach Annexure-1 PDF
-              </label>
-              {attachPdf && batch.rows.length > 1 && (
-                <label class="check-inline">
-                  <input
-                    type="checkbox"
-                    checked={attachCombined}
-                    disabled={busy}
-                    onChange={(e) => setAttachCombined((e.target as HTMLInputElement).checked)}
-                  />
-                  Combined multi-PDF
-                </label>
-              )}
-            </div>
+            <span>Manual Save / Send To Liner on ODeX</span>
             <span class="mono">Active: #{activeIndex + 1}</span>
           </div>
           <div class="footer-grid">
@@ -534,12 +497,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             </button>
           </div>
           <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
-            <Icons.Fill />{' '}
-            {busy
-              ? 'Filling...'
-              : attachPdf
-                ? `Fill ODeX & Attach (#${activeIndex + 1})`
-                : `Fill ODeX Only (#${activeIndex + 1})`}
+            <Icons.Fill /> {busy ? 'Filling...' : `Fill ODeX Form (#${activeIndex + 1})`}
           </button>
         </footer>
     </div>

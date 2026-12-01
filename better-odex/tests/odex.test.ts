@@ -5,9 +5,8 @@ import type { CustomerRecord, VgmContainerRow, WeighbridgeRecord } from '../src/
 import { fillOdexNewVgm } from '../src/odex/autofill';
 import { applyEntityNormalization, normalizeEntityText } from '../src/odex/normalizer';
 import { dismissPromoPopups } from '../src/odex/promoPopup';
-import { extractSearchExportData } from '../src/odex/searchExport';
+import { prepareSearchExportElement } from '../src/odex/searchExport';
 import {
-  findAttachmentRowIndices,
   isNewVgmPage,
   isSearchVgmPage,
   readOdexPageContext,
@@ -61,16 +60,13 @@ describe('ODeX autofill & selector safety', () => {
       weighbridge: TEST_WB,
       authDefaults: { name: '', designation: '', contactNo: '' },
       row: TEST_ROW,
-      pdfBlob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
-      pdfFilename: 'VGM_TXGU8834456.pdf',
     });
     expect(res.ok).toBe(false);
     expect(res.abortedReason).toContain('SAVED_999');
   });
 
-  it('fills unlocked form cleanly, creates attFile0, reuses row on refill, and warns on missing AUTH_LETTER', async () => {
+  it('fills unlocked form cleanly without attaching PDFs and warns on missing AUTH_LETTER', async () => {
     const { doc } = createMockOdexNewVgmDom();
-    const blob = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
 
     const res = await fillOdexNewVgm({
       doc,
@@ -81,36 +77,16 @@ describe('ODeX autofill & selector safety', () => {
       weighbridge: TEST_WB,
       authDefaults: { name: '', designation: '', contactNo: '' },
       row: TEST_ROW,
-      pdfBlob: blob,
-      pdfFilename: 'VGM_TXGU8834456.pdf',
     });
 
     expect(res.ok).toBe(true);
-    expect(res.attached).toBe(true);
-    expect(findAttachmentRowIndices(doc)).toEqual([0]);
-    expect((doc.getElementById('attTitle0') as HTMLSelectElement).value).toBe('WT_DECLARATION');
+    expect(doc.querySelectorAll('#table-bodyAttch tr').length).toBe(0);
     expect((doc.getElementById('weighBridgeRegNo') as HTMLInputElement).value).toBe('WB-UK-102');
     expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('8710');
     expect(res.warnings.some((w) => w.includes('AUTH_LETTER'))).toBe(true);
-
-    // Re-fill must reuse attFile0 rather than creating duplicate WT_DECLARATION rows.
-    const res2 = await fillOdexNewVgm({
-      doc,
-      shippingLineId: '12',
-      bookingNo: 'EBKG195',
-      method: '1',
-      customer: TEST_CUSTOMER,
-      weighbridge: TEST_WB,
-      authDefaults: { name: '', designation: '', contactNo: '' },
-      row: TEST_ROW,
-      pdfBlob: blob,
-      pdfFilename: 'VGM_TXGU8834456.pdf',
-    });
-    expect(res2.ok).toBe(true);
-    expect(findAttachmentRowIndices(doc)).toEqual([0]);
   });
 
-  it('does not attach conflicting PDF when e-Weighbridge encVgmWbId overrides weights and locks fields', async () => {
+  it('reports locked fields when e-Weighbridge encVgmWbId overrides weights and locks fields', async () => {
     const { doc } = createMockOdexNewVgmDom({
       grossWtResult: {
         encVgmWbId: 'WB_777',
@@ -137,13 +113,10 @@ describe('ODeX autofill & selector safety', () => {
       weighbridge: TEST_WB,
       authDefaults: { name: '', designation: '', contactNo: '' },
       row: TEST_ROW,
-      pdfBlob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
-      pdfFilename: 'VGM_TXGU8834456.pdf',
     });
 
     expect(res.encVgmWbIdMatched).toBe(true);
-    expect(res.attached).toBe(false);
-    expect(res.ok).toBe(false);
+    expect(res.ok).toBe(true);
     expect(res.locked.some((l) => l.field === 'totWt' && l.actual === '9999')).toBe(true);
     expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('9999');
   });
@@ -159,17 +132,14 @@ describe('ODeX autofill & selector safety', () => {
       weighbridge: TEST_WB,
       authDefaults: { name: '', designation: '', contactNo: '' },
       row: TEST_ROW,
-      pdfBlob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
-      pdfFilename: 'VGM_TXGU8834456.pdf',
     });
 
     expect(res.ok).toBe(false);
     expect(res.abortedReason).toContain('#encVgmId changed');
   });
 
-  it('reports attachment wipe when ODeX rejects >2MB PDF', async () => {
-    const { win, doc } = createMockOdexNewVgmDom({ rejectOversizeAtBytes: 100 });
-    const bigBlob = new win.Blob([new Uint8Array(200)], { type: 'application/pdf' }) as unknown as Blob;
+  it('tracks disabled Method 2 lock cleanly when ODeX disables vgmEvalMethod2', async () => {
+    const { doc } = createMockOdexNewVgmDom();
     const res = await fillOdexNewVgm({
       doc,
       shippingLineId: '12',
@@ -179,33 +149,10 @@ describe('ODeX autofill & selector safety', () => {
       weighbridge: TEST_WB,
       authDefaults: { name: '', designation: '', contactNo: '' },
       row: TEST_ROW,
-      pdfBlob: bigBlob,
-      pdfFilename: 'VGM_BIG.pdf',
-    });
-
-    expect(res.attached).toBe(false);
-    expect(res.ok).toBe(false);
-    expect(res.failed.some((f) => f.includes('ODeX rejected'))).toBe(true);
-    expect(res.locked.some((l) => l.field === 'vgmEvalMethod2')).toBe(true);
-  });
-
-  it('fills ODeX cleanly without attaching PDF when pdfBlob is omitted', async () => {
-    const { doc } = createMockOdexNewVgmDom();
-    const res = await fillOdexNewVgm({
-      doc,
-      shippingLineId: '12',
-      bookingNo: 'EBKG195',
-      method: '1',
-      customer: TEST_CUSTOMER,
-      weighbridge: TEST_WB,
-      authDefaults: { name: '', designation: '', contactNo: '' },
-      row: TEST_ROW,
     });
 
     expect(res.ok).toBe(true);
-    expect(res.attached).toBe(false);
-    expect(findAttachmentRowIndices(doc)).toEqual([]);
-    expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('8710');
+    expect(res.locked.some((l) => l.field === 'vgmEvalMethod2')).toBe(true);
   });
 
   it('reads page context warnings for Booking Line & Vessel requirements', async () => {
@@ -242,13 +189,13 @@ describe('Page detection (new vs search)', () => {
 });
 
 describe('Search export & normalizer isolation', () => {
-  it('extracts #vgmSerachTable headers and rows without filter row, checkbox column, or AM/PM', () => {
+  it('builds an offscreen screenshot wrapper cloning navbar + table, stripping filter/checkboxes, and normalizing AM/PM to 24-hr', () => {
     const win = new Window({ url: 'https://in.odexglobal.com/loadPyrVGMRequest.do' });
     const doc = win.document as unknown as Document;
     doc.body.innerHTML = `
-      <h1 class="title">Search VGM Request</h1>
+      <nav class="navbar">ODeX Top Bar</nav>
+      <h1 class="title">Search eVGM Request</h1>
       <div id="srchAdvDtlsId">Results For: Last 7 Days</div>
-      <select name="vgmSerachTable_length"><option value="10" selected>10</option><option value="-1">All</option></select>
       <div id="vgmSerachTable_info">Showing 1 to 1 of 1 entries</div>
       <table id="vgmSerachTable">
         <thead>
@@ -262,12 +209,20 @@ describe('Search export & normalizer isolation', () => {
       <footer>Copyright EA Technologies</footer>
     `;
 
-    const data = extractSearchExportData(doc);
-    expect(data.title).toBe('Search VGM Request');
-    expect(data.subtitle).toBe('Results For: Last 7 Days');
-    expect(data.entryInfo).toBe('Showing 1 to 1 of 1 entries');
-    expect(data.headers).toEqual(['Booking No.', 'Container No.', 'Weighed At', 'Status']);
-    expect(data.rows).toEqual([['EBKG195', 'TXGU8834456', '19-11-2026 16:11', 'VERIFIED']]);
+    const prep = prepareSearchExportElement(doc);
+    try {
+      expect(prep.element.getAttribute('data-better-odex-ignore')).toBe('1');
+      expect(prep.element.textContent).toContain('ODeX Top Bar');
+      expect(prep.element.textContent).toContain('Search eVGM Request');
+      expect(prep.element.textContent).toContain('19-11-2026 16:11');
+      expect(prep.element.textContent).not.toContain('PM');
+      expect(prep.element.querySelector('tr.border0')).toBeNull();
+      expect(prep.element.querySelector('input[type="checkbox"]')).toBeNull();
+      expect(prep.rowCount).toBe(1);
+    } finally {
+      prep.cleanup();
+    }
+    expect(doc.querySelector('[data-better-odex-ignore="1"]')).toBeNull();
   });
 
   it('normalizes KHATEMA entity text while skipping [data-better-odex-ignore] offscreen containers', () => {

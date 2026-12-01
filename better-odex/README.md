@@ -1,4 +1,4 @@
-# Better ODeX (`v1.7.1`)
+# Better ODeX (`v1.8.0`)
 
 Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF & DOCX generator for **ODeX** (`odexglobal.com` / `odex.co`).
 
@@ -13,19 +13,17 @@ Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Repor
    - **Multi-Container Batch Roster:** Manage single or multiple containers under one booking, duplicate container specifications cleanly without carrying over weights/slips, confirm-guard deletions on populated rows, toggle explicit `Saved` (`done`) marks, and auto-advance to the next `Pending` container on fresh `newPyrVGM.do` forms.
    - **Saved-Form Overwrite Guard:** Detects populated `#encVgmId` forms and prompts to open a fresh `/newPyrVGM.do` before risking unintended overwrites.
 
-2. **DWR-Safe ODeX Auto-Fill & PDF Attachment (`src/odex/autofill.ts`)**
+2. **DWR-Safe ODeX Form Auto-Fill (`src/odex/autofill.ts`)**
    - Awaits ODeX's asynchronous DWR callbacks (`fillVgmVesselDrpDown`, `getVgmBnfConfig`, `checkBkgExists`, `getShipperByShipperType`, `getShipperDocsById`, `getGrossWt`) and aborts on timeout or unexpected `#encVgmId` changes.
-   - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and blocks attaching conflicting PDFs when e-Weighbridge values disagree.
-   - **Optional PDF Attachment (`Attach Annexure-1 PDF`):** Toggle whether filling ODeX auto-attaches a `WT_DECLARATION` PDF or fills form fields only (`Combined multi-PDF` appears when attaching across 2+ containers).
-   - **Clean Attachment Handling:** Targets live `#table-bodyAttch` rows (`#attFile0`, etc.), reuses existing client `WT_DECLARATION` slots on re-fill, warns on `AUTH_LETTER` (unregistered third-party shippers) or missing Booking Line / Vessel fields, and verifies attachment acceptance against ODeX's **2 MB per-file / 4 MB total** caps.
-   - **Manual Submission Boundary:** Never clicks ODeX's `Save` or `Send To Liner` buttons automatically.
+   - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and warns on missing `AUTH_LETTER`, Booking Line, or Vessel fields.
+   - **Manual Attachment & Submission Boundary:** Only fills form fields; never auto-attaches files or clicks ODeX's `Save` / `Send To Liner` buttons.
 
 3. **Identical SOLAS Annexure-1 PDF & DOCX Generators (`src/domain/vgmDocument.ts`, `src/pdf/`)**
    - Renders both **PDF** (`jsPDF` + `jspdf-autotable`) and native editable **DOCX** (`docx`) from a single shared document model in **vertical (portrait) A4** for both single and multi-container VGM sheets.
    - Styled with `#1F3864` navy headers, `#215F9A` container table header, `#D9E2F3` alternating rows, `#E8EFF7` cargo totals footer, `DECLARATION & SIGNATURE` box, 24-hour timestamps, and embedded logo/seal images while keeping PDFs under ODeX's **2 MB (`1.9 MB` safe budget)** upload ceiling.
 
 4. **Search Results PDF Export (`loadPyrVGMRequest.do`)**
-   - Extracts `#vgmSerachTable` headers, rows, and metadata directly from the DOM (`extractSearchExportData`) and renders a vertical, real-text PDF with `jsPDF` + `jspdf-autotable` (selectable/editable in Adobe Acrobat, checkbox column stripped, 24-hour timestamps).
+   - Captures the unclipped ODeX Search view (`.navbar`, heading, `#srchAdvDtlsId`, `#vgmSerachTable` with 24-hour timestamps, and `#vgmSerachTable_info`) using `modern-screenshot` (`prepareSearchExportElement` + `renderElementToPdf`) so the PDF matches ODeX's live screen UI.
 
 5. **Activity History (`src/storage/history.ts`, `src/ui/HistoryView.tsx`)**
    - Tracks ODeX autofills, VGM PDF/DOCX exports, and Search Report exports in `localStorage` with 24-hour timestamps, search/filter controls, one-click batch reload into VGM Entry, single-entry removal, and confirmed **Clear History**.

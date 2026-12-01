@@ -1,19 +1,13 @@
-import { ODEX_ATTACH_MAX_BYTES, ODEX_TOTAL_ATTACH_MAX_BYTES } from '../domain/constants';
-import { formatWeight, normalizeTime24Hour, parseWeight, splitAddressLines } from '../domain/formatters';
+import { normalizeTime24Hour, parseWeight, splitAddressLines } from '../domain/formatters';
 import type {
   AuthPersonDefaults,
   CustomerRecord,
   OdexFillResult,
-  OdexLockedField,
   VgmContainerRow,
   VgmMethod,
   WeighbridgeRecord,
 } from '../domain/types';
-import {
-  findAttachmentRowIndices,
-  hasAuthLetterAttachment,
-  type OdexWindow,
-} from './selectors';
+import { hasAuthLetterAttachment, type OdexWindow } from './selectors';
 
 const DWR_TIMEOUT_MS = 8000;
 const DWR_POLL_MS = 40;
@@ -187,153 +181,6 @@ function checkFormStillSafe(doc: Document, initialEncVgmId: string, allowOverwri
   return null;
 }
 
-function hasRowWbConflict(
-  doc: Document,
-  row: VgmContainerRow,
-  weighbridge: WeighbridgeRecord,
-): OdexLockedField[] {
-  const conflicts: OdexLockedField[] = [];
-  const odexTot = (doc.getElementById('totWt') as HTMLInputElement | null)?.value?.trim() ?? '';
-  const odexWbReg = (doc.getElementById('weighBridgeRegNo') as HTMLInputElement | null)?.value?.trim() ?? '';
-  const odexSlip = (doc.getElementById('weighBridgeSlipNo') as HTMLInputElement | null)?.value?.trim() ?? '';
-
-  const expectedVgm = parseWeight(row.vgmWt);
-  const actualVgm = parseWeight(odexTot);
-  if (Number.isFinite(expectedVgm) && Number.isFinite(actualVgm) && Math.abs(expectedVgm - actualVgm) > 0.05) {
-    conflicts.push({
-      field: 'totWt',
-      label: 'Total VGM Weight (e-Weighbridge)',
-      expected: formatWeight(row.vgmWt) || row.vgmWt,
-      actual: `${actualVgm} Kgs`,
-    });
-  }
-  if (odexWbReg && weighbridge.regNo && normalizeCmp(odexWbReg) !== normalizeCmp(weighbridge.regNo)) {
-    conflicts.push({
-      field: 'weighBridgeRegNo',
-      label: 'Weighbridge Reg No (e-Weighbridge)',
-      expected: weighbridge.regNo,
-      actual: odexWbReg,
-    });
-  }
-  if (odexSlip && row.weighBridgeSlip && normalizeCmp(odexSlip) !== normalizeCmp(row.weighBridgeSlip)) {
-    conflicts.push({
-      field: 'weighBridgeSlipNo',
-      label: 'Weighbridge Slip No (e-Weighbridge)',
-      expected: row.weighBridgeSlip,
-      actual: odexSlip,
-    });
-  }
-  return conflicts;
-}
-
-function attachPdfToOdex(
-  doc: Document,
-  pdfBlob: Blob,
-  filename: string,
-  result: OdexFillResult,
-): boolean {
-  if (pdfBlob.size > ODEX_ATTACH_MAX_BYTES) {
-    result.failed.push(
-      `PDF "${filename}" is ${(pdfBlob.size / 1_000_000).toFixed(2)} MB, exceeding ODeX's 2 MB per-file limit.`,
-    );
-    return false;
-  }
-
-  const indices = findAttachmentRowIndices(doc);
-  let targetIdx: number | null = null;
-
-  // 1) Reuse existing script-added WT_DECLARATION row or empty blank row before creating another row.
-  for (const idx of indices) {
-    const encId = (doc.getElementById(`encAttDtlsId${idx}`) as HTMLInputElement | null)?.value?.trim() ?? '';
-    const tempId = (doc.getElementById(`encTempAttDtlsId${idx}`) as HTMLInputElement | null)?.value?.trim() ?? '';
-    if (encId || tempId) continue;
-
-    const titleEl = doc.getElementById(`attTitle${idx}`) as HTMLSelectElement | null;
-    const fileEl = doc.getElementById(`attFile${idx}`) as HTMLInputElement | null;
-    if (titleEl?.value === 'WT_DECLARATION') {
-      targetIdx = idx;
-      break;
-    }
-    if (titleEl && titleEl.value === '' && fileEl && !fileEl.value) {
-      targetIdx = idx;
-      break;
-    }
-  }
-
-  // 2) Add a new attachment row via ODeX's addAttachment / #attachmentDiv click handler if needed.
-  if (targetIdx === null) {
-    const win = doc.defaultView as OdexWindow | null;
-    const addBtn = doc.getElementById('attachmentDiv');
-    if (addBtn) {
-      addBtn.click();
-    } else if (typeof win?.addAttachment === 'function') {
-      win.addAttachment('true');
-    }
-    const afterIndices = findAttachmentRowIndices(doc);
-    for (const idx of afterIndices) {
-      if (!indices.includes(idx)) {
-        targetIdx = idx;
-      }
-    }
-    if (targetIdx === null && afterIndices.length > 0) {
-      targetIdx = afterIndices[afterIndices.length - 1];
-    }
-  }
-
-  if (targetIdx === null) {
-    result.failed.push('Could not locate or add an ODeX attachment row (#table-bodyAttch).');
-    return false;
-  }
-
-  const titleSelect = doc.getElementById(`attTitle${targetIdx}`) as HTMLSelectElement | null;
-  const fileInput = doc.getElementById(`attFile${targetIdx}`) as HTMLInputElement | null;
-  if (!titleSelect || !fileInput) {
-    result.failed.push(`Attachment row #${targetIdx} inputs (attTitle${targetIdx}/attFile${targetIdx}) missing.`);
-    return false;
-  }
-
-  titleSelect.value = 'WT_DECLARATION';
-  dispatchDocEvent(doc, titleSelect, 'change');
-
-  try {
-    const FileCtor = doc.defaultView?.File ?? File;
-    const DtCtor = doc.defaultView?.DataTransfer ?? DataTransfer;
-    const file = new FileCtor([pdfBlob], filename, { type: 'application/pdf' });
-    const dt = new DtCtor();
-    dt.items.add(file);
-    fileInput.files = dt.files;
-    dispatchDocEvent(doc, fileInput, 'change');
-  } catch (err) {
-    result.failed.push(`Attachment assignment failed: ${err instanceof Error ? err.message : String(err)}`);
-    return false;
-  }
-
-  if (fileInput.files?.length !== 1) {
-    result.failed.push(
-      `ODeX rejected "${filename}" (${(pdfBlob.size / 1024).toFixed(0)} KB). Verify PDF size <= 2 MB and extension.`,
-    );
-    return false;
-  }
-
-  // Warn if combined pending attachment sizes exceed ODeX's 4 MB total cap (validateFileSize).
-  let totalPendingBytes = 0;
-  for (const idx of findAttachmentRowIndices(doc)) {
-    const encId = (doc.getElementById(`encAttDtlsId${idx}`) as HTMLInputElement | null)?.value?.trim() ?? '';
-    const fEl = doc.getElementById(`attFile${idx}`) as HTMLInputElement | null;
-    if (!encId && fEl?.files?.[0]) {
-      totalPendingBytes += fEl.files[0].size;
-    }
-  }
-  if (totalPendingBytes > ODEX_TOTAL_ATTACH_MAX_BYTES) {
-    result.warnings.push(
-      `Combined pending attachments (${(totalPendingBytes / 1_000_000).toFixed(2)} MB) exceed ODeX's 4 MB total cap.`,
-    );
-  }
-
-  result.filled.push(`attFile${targetIdx}`);
-  return true;
-}
-
 export interface FillOdexOptions {
   doc?: Document;
   shippingLineId: string;
@@ -343,8 +190,6 @@ export interface FillOdexOptions {
   weighbridge: WeighbridgeRecord;
   authDefaults: AuthPersonDefaults;
   row: VgmContainerRow;
-  pdfBlob?: Blob;
-  pdfFilename?: string;
   allowOverwriteSaved?: boolean;
 }
 
@@ -355,7 +200,7 @@ export interface FillOdexOptions {
  * 3) Booking No (#bookNo -> checkBkgExists DWR + copy guard)
  * 4) Shipper Type (#others -> getShipperByShipperType -> getShipperDocsById DWR)
  * 5) Container No (#cntnrNo -> getGrossWt DWR; e-Weighbridge encVgmWbId wins)
- * 6) Remaining unlocked container, method/weights, weighbridge, and WT_DECLARATION PDF.
+ * 6) Remaining unlocked container, method/weights, and weighbridge fields.
  * Never clicks Save or Send To Liner.
  */
 export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFillResult> {
@@ -367,7 +212,6 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
     locked: [],
     failed: [],
     warnings: [],
-    attached: false,
     encVgmWbIdMatched: false,
   };
 
@@ -562,20 +406,7 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
     );
   }
 
-  // Phase 6: Optional attachment check — block attaching conflicting PDF if ODeX e-Weighbridge disagrees!
-  const wbConflicts = result.encVgmWbIdMatched ? hasRowWbConflict(doc, options.row, options.weighbridge) : [];
-  if (!options.pdfBlob || !options.pdfFilename) {
-    result.attached = false;
-  } else if (wbConflicts.length > 0) {
-    result.warnings.push(
-      `ODeX e-Weighbridge (${wbConflicts.map((c) => c.label).join(', ')}) disagrees with your roster row. Sync roster to ODeX values before attaching the Annexure-1 PDF.`,
-    );
-    result.attached = false;
-  } else {
-    result.attached = attachPdfToOdex(doc, options.pdfBlob, options.pdfFilename, result);
-  }
-
-  result.ok = result.failed.length === 0 && !result.abortedReason && wbConflicts.length === 0;
+  result.ok = result.failed.length === 0 && !result.abortedReason;
   return result;
 }
 
