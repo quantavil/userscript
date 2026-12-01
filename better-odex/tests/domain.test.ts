@@ -8,10 +8,12 @@ import {
 } from '../src/domain/batch';
 import { SAMPLE_CUSTOMER, SAMPLE_WEIGHBRIDGE } from '../src/domain/constants';
 import {
+  buildWeighingTimestamp,
   doesAddressOverflow3x35,
   formatWeight,
   hasMatchingMethodBreakdown,
   normalizeTime24Hour,
+  parseWeighingTimestamp,
   parseWeight,
   sanitizeContainerNo,
   splitAddressLines,
@@ -128,6 +130,14 @@ describe('domain validators & formatters', () => {
     expect(normalizeTime24Hour('19-11-2026 12:30 PM')).toBe('19-11-2026 12:30');
     expect(normalizeTime24Hour('19/11/2026 4:05:09 pm')).toBe('19/11/2026 16:05:09');
     expect(normalizeTime24Hour('19-11-2026 16:11')).toBe('19-11-2026 16:11');
+
+    expect(parseWeighingTimestamp('29-11-2026 04:11 PM')).toEqual({
+      isoDate: '2026-11-29',
+      hour: '16',
+      minute: '11',
+    });
+    expect(buildWeighingTimestamp('2026-11-29', '00', '03')).toBe('29-11-2026 00:03');
+    expect(buildWeighingTimestamp('', '16', '11')).toBe('');
   });
 });
 

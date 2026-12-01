@@ -311,6 +311,64 @@ export const WORKSPACE_CSS = /* css */ `
   .warn-txt { font-size: 11px; font-weight: 600; color: #b91c1c; overflow-wrap: anywhere; }
   .preview-line { font-size: 11.5px; font-weight: 500; color: #334155; overflow-wrap: anywhere; }
 
+  .weight-eq-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .eq-op {
+    margin-top: 21px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 800;
+    color: #475569;
+    user-select: none;
+  }
+  .eq-op.match { color: #166534; }
+
+  .datetime-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 8px;
+    min-width: 0;
+  }
+  .time-24-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    height: 34px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    padding: 0 4px;
+    gap: 2px;
+  }
+  .time-24-box:focus-within {
+    border-color: #0284c7;
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+  }
+  .time-24-box select {
+    border: 0 !important;
+    height: 30px !important;
+    padding: 0 18px 0 6px !important;
+    background-position: right 4px center !important;
+    box-shadow: none !important;
+    text-align: center;
+  }
+  .time-24-sep {
+    font-weight: 800;
+    font-size: 14px;
+    color: #334155;
+    padding: 0 1px;
+    user-select: none;
+  }
+
   .batch-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
   .stat-chip { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 7px; padding: 7px 9px; min-width: 0; }
   .stat-label { font-size: 10.5px; color: #334155; font-weight: 600; text-transform: uppercase; }
@@ -561,6 +619,7 @@ export const WORKSPACE_CSS = /* css */ `
     .grid-2,
     .grid-3,
     .batch-summary,
+    .datetime-row,
     .footer-grid {
       grid-template-columns: minmax(0, 1fr);
     }

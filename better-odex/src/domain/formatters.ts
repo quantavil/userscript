@@ -44,6 +44,35 @@ export function normalizeTime24Hour(raw: string): string {
   );
 }
 
+/** Extracts HTML date-input ISO value (`YYYY-MM-DD`) and 24-hour `HH`/`MM` from `DD-MM-YYYY HH:MM`. */
+export function parseWeighingTimestamp(raw: string): { isoDate: string; hour: string; minute: string } {
+  const clean = normalizeTime24Hour(raw).trim();
+  if (!clean) return { isoDate: '', hour: '', minute: '' };
+
+  let isoDate = '';
+  const dmy = clean.match(/\b(\d{2})[-/](\d{2})[-/](\d{4})\b/);
+  if (dmy) {
+    isoDate = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  } else {
+    const ymd = clean.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+    if (ymd) isoDate = `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+  }
+
+  const time = clean.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  const hour = time ? String(Number(time[1])).padStart(2, '0') : '';
+  const minute = time ? time[2] : '';
+  return { isoDate, hour, minute };
+}
+
+/** Builds an ODeX `DD-MM-YYYY HH:MM` (24-hour) timestamp from calendar ISO date and hour/minute parts. */
+export function buildWeighingTimestamp(isoDate: string, hour: string, minute: string): string {
+  const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const hh = /^\d{1,2}$/.test(hour) ? String(Math.min(23, Math.max(0, Number(hour)))).padStart(2, '0') : '00';
+  const mm = /^\d{1,2}$/.test(minute) ? String(Math.min(59, Math.max(0, Number(minute)))).padStart(2, '0') : '00';
+  return `${m[3]}-${m[2]}-${m[1]} ${hh}:${mm}`;
+}
+
 export function formatWeight(val: string): string {
   const num = parseWeight(val);
   if (!Number.isFinite(num) || num <= 0) return '';
