@@ -3,7 +3,7 @@ import { Window } from 'happy-dom';
 import type { jsPDF } from 'jspdf';
 import type { CustomerRecord, VgmBatch, WeighbridgeRecord } from '../src/domain/types';
 import { buildVgmDocumentModel } from '../src/domain/vgmDocument';
-import { renderSearchTableToPdf, toGeneratedPdf } from '../src/pdf/engine';
+import { toGeneratedPdf } from '../src/pdf/engine';
 import { buildMultiVgmDoc, buildSingleVgmDoc, finishVgmPdf } from '../src/pdf/vgm';
 import { generateVgmDocx } from '../src/pdf/vgmDocx';
 
@@ -203,23 +203,13 @@ describe('VGM PDFs & DOCXs', () => {
     }
   });
 
-  it('renders search results as real selectable/editable vertical PDF text', async () => {
-    const pdf = renderSearchTableToPdf(
-      {
-        title: 'VGM Search Results',
-        subtitle: 'Status: VERIFIED',
-        entryInfo: 'Showing 1 to 1 of 1 entries',
-        headers: ['Booking No.', 'Container No.', 'Weighed At', 'Status'],
-        rows: [['EBKG195', 'TXGU8834456', '19-11-2026 16:11', 'VERIFIED']],
-      },
-      'search.pdf',
-    );
+  it('emits VGM PDFs with portrait A4 MediaBox and built-in selectable Helvetica text', async () => {
+    const pdf = finishVgmPdf(buildMultiVgmDoc(BATCH, CUST, WB), 'VGM_MULTI.pdf');
     expect(pdf.pageCount).toBe(1);
     const bytes = new Uint8Array(await pdf.blob.arrayBuffer());
     const raw = new TextDecoder('latin1').decode(bytes);
     expect(raw).toMatch(/\/MediaBox \[0 0 595\.2\d* 841\.8\d*\]/);
     expect(raw).toContain('/BaseFont /Helvetica');
-    expect(raw).not.toContain('/Subtype /Image');
   });
 
   it('rejects characters the built-in font would garble', () => {

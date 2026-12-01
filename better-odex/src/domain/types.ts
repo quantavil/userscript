@@ -13,7 +13,6 @@ export interface HistoryEntry {
   containers: string[];
   totalVgmKg: number;
   pdfFilename?: string;
-  attached?: boolean;
   batchSnapshot?: VgmBatch;
 }
 
@@ -110,7 +109,7 @@ export interface OdexPageContext {
   hasAuthLetter: boolean;
 }
 
-export interface OdexLockedField {
+interface OdexLockedField {
   field: string;
   label: string;
   expected: string;
@@ -124,6 +123,5 @@ export interface OdexFillResult {
   locked: OdexLockedField[];
   failed: string[];
   warnings: string[];
-  attached: boolean;
   encVgmWbIdMatched: boolean;
 }

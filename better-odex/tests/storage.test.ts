@@ -186,7 +186,6 @@ describe('storage & backup validation', () => {
       weighbridgeName: 'PORT WB',
       containers: ['MSKU7654321'],
       totalVgmKg: 9200,
-      attached: true,
     });
 
     expect(afterSecond.map((e) => e.id)).toEqual(['h2', 'h1']);

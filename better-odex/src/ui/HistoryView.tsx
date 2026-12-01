@@ -134,7 +134,6 @@ export function HistoryView({
                   <div class="dir-card-title">
                     <span class={badge.cls}>{badge.label}</span>
                     <span class="mono">{entry.bookingNo || (entry.action === 'search-pdf' ? 'Search Table' : 'No Booking')}</span>
-                    {entry.attached && <span class="badge sample">PDF Attached</span>}
                     <span class="badge neutral mono">{entry.timestamp}</span>
                   </div>
 
