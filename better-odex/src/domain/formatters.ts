@@ -1,6 +1,13 @@
 import { CONTAINER_SIZE_SHORT, CONTAINER_TYPE_SHORT } from './constants';
 import type { VgmContainerRow } from './types';
 
+export function sanitizeDocText(value: string): string {
+  return value
+    .replace(/₹/g, 'Rs.')
+    .replace(/[\u00A0\u2007\u202F\r\t]/g, ' ')
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '');
+}
+
 /** Parses user weight strings safely, stripping grouping commas and rejecting NaN/Infinity. */
 export function parseWeight(raw: string): number {
   const cleaned = raw.trim().replace(/,/g, '');
@@ -44,21 +51,59 @@ export function normalizeTime24Hour(raw: string): string {
   );
 }
 
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+}
+
+/**
+ * Parses user-entered 24-hour time (`HH:MM`, `H:MM`, `HHMM`, `HMM`, or `h:mm AM/PM`) into `HH:MM`.
+ * Returns `null` when the input is non-empty but invalid.
+ */
+export function parseTime24Input(raw: string): string | null {
+  const clean = normalizeTime24Hour(raw).trim();
+  if (!clean) return '';
+
+  const colonMatch = clean.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (colonMatch) {
+    return `${String(Number(colonMatch[1])).padStart(2, '0')}:${colonMatch[2]}`;
+  }
+
+  if (/^\d{3,4}$/.test(clean)) {
+    const padded = clean.padStart(4, '0');
+    const hh = Number(padded.slice(0, 2));
+    const mm = Number(padded.slice(2, 4));
+    if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+      return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    }
+  }
+
+  return null;
+}
+
 /** Extracts HTML date-input ISO value (`YYYY-MM-DD`) and 24-hour `HH`/`MM` from `DD-MM-YYYY HH:MM`. */
 export function parseWeighingTimestamp(raw: string): { isoDate: string; hour: string; minute: string } {
   const clean = normalizeTime24Hour(raw).trim();
   if (!clean) return { isoDate: '', hour: '', minute: '' };
 
   let isoDate = '';
-  const dmy = clean.match(/\b(\d{2})[-/](\d{2})[-/](\d{4})\b/);
+  const dmy = clean.match(/(?:^|[^\d])(\d{2})[-/](\d{2})[-/](\d{4})(?=$|[^\d])/);
   if (dmy) {
-    isoDate = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    if (isValidCalendarDate(year, month, day)) {
+      isoDate = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    }
   } else {
-    const ymd = clean.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
-    if (ymd) isoDate = `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+    const ymd = clean.match(/(?:^|[^\d])(\d{4})-(\d{2})-(\d{2})(?=$|[^\d])/);
+    if (ymd && isValidCalendarDate(Number(ymd[1]), Number(ymd[2]), Number(ymd[3]))) {
+      isoDate = `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+    }
   }
 
-  const time = clean.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  const time = clean.match(/(?:^|[\sT])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/);
   const hour = time ? String(Number(time[1])).padStart(2, '0') : '';
   const minute = time ? time[2] : '';
   return { isoDate, hour, minute };
@@ -67,7 +112,7 @@ export function parseWeighingTimestamp(raw: string): { isoDate: string; hour: st
 /** Builds an ODeX `DD-MM-YYYY HH:MM` (24-hour) timestamp from calendar ISO date and hour/minute parts. */
 export function buildWeighingTimestamp(isoDate: string, hour: string, minute: string): string {
   const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return '';
+  if (!m || !isValidCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]))) return '';
   const hh = /^\d{1,2}$/.test(hour) ? String(Math.min(23, Math.max(0, Number(hour)))).padStart(2, '0') : '00';
   const mm = /^\d{1,2}$/.test(minute) ? String(Math.min(59, Math.max(0, Number(minute)))).padStart(2, '0') : '00';
   return `${m[3]}-${m[2]}-${m[1]} ${hh}:${mm}`;
@@ -84,7 +129,7 @@ export function hasMatchingMethodBreakdown(row: Pick<VgmContainerRow, 'cargoWt' 
   const tare = parseWeight(row.tareWt);
   const vgm = parseWeight(row.vgmWt);
   if (!(cargo > 0 && tare > 0 && vgm > 0)) return false;
-  return Math.abs(cargo + tare - vgm) < 0.05;
+  return Math.abs(cargo + tare - vgm) < 0.005;
 }
 
 export function summarizeContainerSizes(rows: VgmContainerRow[]): string {
@@ -100,13 +145,13 @@ export function summarizeContainerSizes(rows: VgmContainerRow[]): string {
     .join(', ');
 }
 
-function wrapTo35Chunks(address: string): string[] {
+function wrapAddress3x35(address: string): { lines: [string, string, string]; overflow: boolean } {
   const clean = address.trim().replace(/\s+/g, ' ');
-  if (!clean) return [];
+  if (!clean) return { lines: ['', '', ''], overflow: false };
 
   const chunks: string[] = [];
   let remaining = clean;
-  while (remaining.length > 0 && chunks.length < 4) {
+  while (remaining.length > 0 && chunks.length < 3) {
     if (remaining.length <= 35) {
       chunks.push(remaining);
       remaining = '';
@@ -117,19 +162,17 @@ function wrapTo35Chunks(address: string): string[] {
     chunks.push(remaining.slice(0, splitAt).trim());
     remaining = remaining.slice(splitAt).trim();
   }
-  return chunks;
+  return {
+    lines: [chunks[0] ?? '', chunks[1] ?? '', chunks[2] ?? ''],
+    overflow: remaining.length > 0,
+  };
 }
 
 /** Splits a weighbridge address into 3 ODeX-compatible lines (<= 35 chars each). */
 export function splitAddressLines(address: string): [string, string, string] {
-  const chunks = wrapTo35Chunks(address);
-  return [chunks[0] ?? '', chunks[1] ?? '', chunks[2] ?? ''];
+  return wrapAddress3x35(address).lines;
 }
 
 export function doesAddressOverflow3x35(address: string): boolean {
-  const clean = address.trim().replace(/\s+/g, ' ');
-  if (!clean) return false;
-  const [l1, l2, l3] = splitAddressLines(clean);
-  const reconstructed = [l1, l2, l3].filter(Boolean).join(' ');
-  return clean.replace(/\s+/g, '').length > reconstructed.replace(/\s+/g, '').length;
+  return wrapAddress3x35(address).overflow;
 }

@@ -2,14 +2,13 @@ import { render } from 'preact';
 import { APP_HOST_ID } from './domain/constants';
 import { startEntityNormalizer } from './odex/normalizer';
 import { startPromoPopupBlocker } from './odex/promoPopup';
-import { injectPageStyles, purgeLegacyFab } from './styles/pageStyles';
+import { injectPageStyles } from './styles/pageStyles';
 import { App } from './ui/App';
 
 function mountBetterOdex(): void {
   if (typeof document === 'undefined' || !document.body) return;
   if (document.getElementById(APP_HOST_ID)) return;
 
-  purgeLegacyFab();
   injectPageStyles();
   startPromoPopupBlocker();
   startEntityNormalizer();
@@ -22,4 +21,8 @@ function mountBetterOdex(): void {
   render(<App />, shadow);
 }
 
-mountBetterOdex();
+if (typeof document !== 'undefined' && !document.body) {
+  document.addEventListener('DOMContentLoaded', mountBetterOdex, { once: true });
+} else {
+  mountBetterOdex();
+}

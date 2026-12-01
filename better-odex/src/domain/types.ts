@@ -93,12 +93,7 @@ export interface MastersBackupPayload {
 }
 
 export interface OdexPageContext {
-  isNewVgm: boolean;
-  isSearchVgm: boolean;
   encVgmId: string;
-  encVgmWbId: string;
-  bnfId: string;
-  isWbDataOnly: boolean;
   isBookLineReq: boolean;
   bookLinId: string;
   isVslMndtry: boolean;

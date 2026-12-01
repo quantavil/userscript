@@ -1,4 +1,11 @@
-import { CARGO_TYPE_DOC_LABEL, CONTAINER_SIZES, CONTAINER_TYPES } from './constants';
+import { computeBatchTotals } from './batch';
+import {
+  CARGO_TYPE_DOC_LABEL,
+  CONTAINER_SIZE_SHORT,
+  CONTAINER_SIZES,
+  CONTAINER_TYPE_SHORT,
+  CONTAINER_TYPES,
+} from './constants';
 import {
   formatDateDDMMYYYY,
   formatWeight,
@@ -85,10 +92,6 @@ export interface VgmDocumentModel {
   };
 }
 
-function parseNum(value: string | undefined): number {
-  return Number((value ?? '').replace(/,/g, '').trim()) || 0;
-}
-
 function formatTotalKg(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
@@ -98,8 +101,8 @@ function weighbridgeLine(weighbridge: WeighbridgeRecord | null): string {
 }
 
 function sizeShortLabel(row: VgmContainerRow): string {
-  const size = row.containerSize === '1X20' ? "20'" : row.containerSize === '1X40' ? "40'" : row.containerSize || '';
-  const type = row.containerType || '';
+  const size = CONTAINER_SIZE_SHORT[row.containerSize] || row.containerSize || '';
+  const type = CONTAINER_TYPE_SHORT[row.containerType] || row.containerType || '';
   return [size, type].filter(Boolean).join(' ') || '-';
 }
 
@@ -186,8 +189,7 @@ export function buildVgmDocumentModel(
     };
   }
 
-  const totalCargo = batch.rows.reduce((sum, r) => sum + parseNum(r.cargoWt), 0);
-  const totalVgm = batch.rows.reduce((sum, r) => sum + parseNum(r.vgmWt), 0);
+  const { totalCargo, totalVgm } = computeBatchTotals(batch.rows);
   const methodShort = batch.method === '2' ? 'Method-2' : 'Method-1';
   const methodDesc = batch.method === '2' ? 'Method-2 (Calculated VGM)' : 'Method-1 (Weighed Packed Container)';
   const hazSummary = batch.rows
@@ -238,7 +240,7 @@ export function buildVgmDocumentModel(
       rows: containerRows,
       vgmColIndex: 7,
       totalCargoLabel: 'Total Cargo Weight:',
-      totalCargoValue: `${formatTotalKg(totalCargo)} KG`,
+      totalCargoValue: totalCargo > 0 ? `${formatTotalKg(totalCargo)} KG` : '-',
     },
     mandatoryNote: '* Mandatory Fields',
     declarationTitle: VGM_DECLARATION_TITLE,

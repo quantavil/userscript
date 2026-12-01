@@ -1,4 +1,5 @@
-import { doesAddressOverflow3x35, parseWeight } from './formatters';
+import { clampActiveIndex } from './batch';
+import { doesAddressOverflow3x35, parseWeighingTimestamp, parseWeight } from './formatters';
 import type { CustomerRecord, VgmBatch, VgmContainerRow, WeighbridgeRecord } from './types';
 
 export function isValidContainerNo(val: string): boolean {
@@ -35,7 +36,7 @@ export function isOverCscLimit(vgmWt: string, cscMaxWt: string): boolean {
   return Number.isFinite(v) && Number.isFinite(m) && v > 0 && m > 0 && v > m;
 }
 
-function normalizeKey(val: string): string {
+export function normalizeKey(val: string): string {
   return val.trim().toUpperCase().replace(/\s+/g, ' ');
 }
 
@@ -79,11 +80,29 @@ export function validateRowForSubmission(row: VgmContainerRow, method: '1' | '2'
     if (!Number.isFinite(tareNum) || tareNum <= 0) {
       errors.push(`${prefix}Method 2 requires a positive Tare Weight.`);
     }
+    if (
+      Number.isFinite(cargoNum) &&
+      cargoNum > 0 &&
+      Number.isFinite(tareNum) &&
+      tareNum > 0 &&
+      Number.isFinite(vgmNum) &&
+      vgmNum > 0 &&
+      Math.abs(cargoNum + tareNum - vgmNum) >= 0.005
+    ) {
+      errors.push(`${prefix}Method 2 Cargo + Tare must equal VGM Weight.`);
+    }
   }
 
   if (row.cargoType === 'HAZ') {
     if (!row.unNo.trim()) errors.push(`${prefix}UN No. is required for Hazardous (HAZ) cargo.`);
     if (!row.imdgClass.trim()) errors.push(`${prefix}IMDG Class is required for Hazardous (HAZ) cargo.`);
+  }
+
+  if (row.weighingDateTime.trim()) {
+    const ts = parseWeighingTimestamp(row.weighingDateTime);
+    if (!ts.isoDate || !ts.hour || !ts.minute) {
+      errors.push(`${prefix}Weighing Date & Time must be a valid 24-hr DD-MM-YYYY HH:MM timestamp.`);
+    }
   }
 
   return errors;
@@ -125,19 +144,28 @@ export function validateBatchForAction(
     errors.push('Booking No. is required.');
   }
 
+  const safeIdx = clampActiveIndex(batch.activeIndex, batch.rows.length);
   const rowsToCheck =
     mode === 'multi'
       ? batch.rows.map((row, idx) => ({ row, num: idx + 1 }))
-      : batch.rows[batch.activeIndex]
-        ? [{ row: batch.activeIndex >= 0 ? batch.rows[batch.activeIndex] : batch.rows[0], num: undefined }]
+      : batch.rows[safeIdx]
+        ? [{ row: batch.rows[safeIdx], num: undefined }]
         : [];
 
   if (rowsToCheck.length === 0) {
     errors.push('At least one container row is required.');
   }
 
+  const seenContainers = new Set<string>();
   for (const { row, num } of rowsToCheck) {
     errors.push(...validateRowForSubmission(row, batch.method, num));
+    const normContainer = row.containerNo.trim().toUpperCase();
+    if (mode === 'multi' && normContainer) {
+      if (seenContainers.has(normContainer)) {
+        warnings.push(`Duplicate container number ${normContainer} in batch.`);
+      }
+      seenContainers.add(normContainer);
+    }
     if (isValidContainerNo(row.containerNo) && !isIso6346CheckDigitValid(row.containerNo)) {
       const label = num ? `#${num} (${row.containerNo})` : row.containerNo;
       warnings.push(`ISO 6346 check digit mismatch on ${label}. Verify digits if unintended.`);

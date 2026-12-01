@@ -7,6 +7,7 @@ import type {
   VgmMethod,
   WeighbridgeRecord,
 } from '../domain/types';
+import { normalizeKey } from '../domain/validators';
 import { hasAuthLetterAttachment, type OdexWindow } from './selectors';
 
 const DWR_TIMEOUT_MS = 8000;
@@ -73,10 +74,6 @@ function dispatchDocEvent(doc: Document, target: EventTarget, name: string): voi
   target.dispatchEvent(new EventCtor(name, { bubbles: true }));
 }
 
-function normalizeCmp(val: string): string {
-  return val.trim().replace(/\s+/g, ' ').toUpperCase();
-}
-
 function trySetInput(
   doc: Document,
   id: string,
@@ -96,7 +93,7 @@ function trySetInput(
   if (el.disabled || ('readOnly' in el && el.readOnly)) {
     const matches = options?.normalizeNumericCompare
       ? Math.abs(parseWeight(current) - parseWeight(desired)) < 0.01
-      : normalizeCmp(current) === normalizeCmp(desired);
+      : normalizeKey(current) === normalizeKey(desired);
     if (desired && !matches) {
       result.locked.push({ field: id, label, expected: desired, actual: current });
     }
@@ -138,7 +135,7 @@ function trySetSelect(
   const currentVal = el.value ?? '';
 
   if (el.disabled || (el as unknown as { readOnly?: boolean }).readOnly) {
-    if (desiredVal && normalizeCmp(currentVal) !== normalizeCmp(desiredVal)) {
+    if (desiredVal && normalizeKey(currentVal) !== normalizeKey(desiredVal)) {
       result.locked.push({ field: id, label, expected: desiredVal, actual: currentVal });
     }
     return false;
@@ -242,7 +239,7 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
   if (options.bookingNo.trim()) {
     const upperBook = options.bookingNo.trim().toUpperCase();
     const bookEl = doc.getElementById('bookNo') as HTMLInputElement | null;
-    if (bookEl && normalizeCmp(bookEl.value) !== normalizeCmp(upperBook)) {
+    if (bookEl && normalizeKey(bookEl.value) !== normalizeKey(upperBook)) {
       trySetInput(doc, 'bookNo', 'Booking No', upperBook, result);
       const settled = await waitForDwrSettle(doc);
       if (!settled) {
@@ -259,7 +256,7 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
 
   // Phase 3: Third-Party Shipper (#others -> getShipperByShipperType -> getShipperDocsById).
   const othersRadio = doc.getElementById('others') as HTMLInputElement | null;
-  if (othersRadio && !othersRadio.checked) {
+  if (othersRadio && !othersRadio.disabled && !othersRadio.checked) {
     othersRadio.checked = true;
     othersRadio.click();
     dispatchDocEvent(doc, othersRadio, 'change');
@@ -301,7 +298,7 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
   // Phase 4: Container No -> getGrossWt() DWR.
   const cleanCntnr = options.row.containerNo.trim().toUpperCase();
   const cntnrEl = doc.getElementById('cntnrNo') as HTMLInputElement | null;
-  if (cntnrEl && normalizeCmp(cntnrEl.value) !== normalizeCmp(cleanCntnr)) {
+  if (cntnrEl && normalizeKey(cntnrEl.value) !== normalizeKey(cleanCntnr)) {
     trySetInput(doc, 'cntnrNo', 'Container No', cleanCntnr, result);
     const grossSettled = await waitForDwrSettle(doc);
     if (!grossSettled) {
@@ -356,8 +353,9 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
         expected: 'Method 2',
         actual: m2?.disabled ? 'Disabled by ODeX (Method 1 active)' : 'Unavailable',
       });
-      if (m1 && !m1.disabled) {
+      if (m1 && !m1.disabled && !m1.checked) {
         m1.checked = true;
+        m1.click();
         dispatchDocEvent(doc, m1, 'change');
       }
       const parsedVgm = parseWeight(options.row.vgmWt);

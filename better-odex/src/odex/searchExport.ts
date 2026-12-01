@@ -1,4 +1,4 @@
-import { IGNORE_NORMALIZE_ATTR } from '../domain/constants';
+import { IGNORE_NORMALIZE_ATTR, SEARCH_FILTER_ROW_SELECTOR } from '../domain/constants';
 import { normalizeTime24Hour } from '../domain/formatters';
 
 export interface SearchExportPrep {
@@ -24,7 +24,10 @@ function stripCheckboxColumn(table: HTMLTableElement): void {
 
   for (const tr of Array.from(table.querySelectorAll('tr'))) {
     const first = tr.children[0];
-    if (first) first.remove();
+    if (!first) continue;
+    // Preserve full-width empty-state cells (<td colspan="N">No matching records</td>).
+    if (tr.children.length === 1 && first.hasAttribute('colspan')) continue;
+    first.remove();
   }
 }
 
@@ -49,8 +52,9 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
   }
 
   const clone = origTable.cloneNode(true) as HTMLTableElement;
+  clone.removeAttribute('id');
   clone.setAttribute('data-search-export-table', '1');
-  for (const row of Array.from(clone.querySelectorAll('thead tr.border0'))) {
+  for (const row of Array.from(clone.querySelectorAll(SEARCH_FILTER_ROW_SELECTOR))) {
     row.remove();
   }
   stripCheckboxColumn(clone);
@@ -65,7 +69,7 @@ export function prepareSearchExportElement(doc: Document = document): SearchExpo
     'width:max-content',
     'min-width:1220px',
     'background:#ffffff',
-    'padding:96px 24px 20px',
+    'padding:20px 24px',
     'box-sizing:border-box',
     'z-index:-1',
     'pointer-events:none',

@@ -62,6 +62,10 @@ export const WORKSPACE_CSS = /* css */ `
   .launcher:focus-visible,
   .tab-btn:focus-visible,
   .mini-btn:focus-visible,
+  .pill-btn:focus-visible,
+  .link-btn:focus-visible,
+  .roster-main:focus-visible,
+  .check-inline input:focus-visible,
   .btn-pdf:focus-visible,
   .btn-docx:focus-visible,
   .btn-fill:focus-visible {
@@ -227,14 +231,10 @@ export const WORKSPACE_CSS = /* css */ `
     overflow-wrap: anywhere;
   }
 
-  .status-strip { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-  .status-label { font-size: 12.5px; font-weight: 600; color: #0f2942; min-width: 0; overflow-wrap: anywhere; }
-  .status-sub { font-weight: 500; color: #334155; min-width: 0; overflow-wrap: anywhere; }
-
+  .stack-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .grid-1 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
   .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-width: 0; }
-  .inline-pair { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px; min-width: 0; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
   .req { color: #dc2626; }
 
@@ -309,14 +309,15 @@ export const WORKSPACE_CSS = /* css */ `
   }
   .field input.invalid { border-color: #dc2626; background: #fef2f2; }
   .warn-txt { font-size: 11px; font-weight: 600; color: #b91c1c; overflow-wrap: anywhere; }
+  .warn-txt.warm { color: #9a3412; }
   .preview-line { font-size: 11.5px; font-weight: 500; color: #334155; overflow-wrap: anywhere; }
+  .preview-line.warm { color: #9a3412; }
 
   .weight-eq-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
     align-items: start;
     gap: 6px;
-    margin-top: 8px;
   }
   .eq-op {
     margin-top: 21px;
@@ -335,56 +336,9 @@ export const WORKSPACE_CSS = /* css */ `
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
     gap: 10px;
-    margin-top: 8px;
     min-width: 0;
   }
-  .time-24-box {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    height: 34px;
-    border: 1px solid #cbd5e1;
-    border-radius: 6px;
-    background: #ffffff;
-    padding: 0 4px;
-    gap: 2px;
-  }
-  .time-24-box:focus-within {
-    border-color: #0284c7;
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
-  }
-  .time-24-box select {
-    border: 0 !important;
-    height: 30px !important;
-    padding: 0 18px 0 6px !important;
-    background-position: right 4px center !important;
-    box-shadow: none !important;
-    text-align: center;
-  }
-  .time-24-sep {
-    font-weight: 800;
-    font-size: 14px;
-    color: #334155;
-    padding: 0 1px;
-    user-select: none;
-  }
 
-  .batch-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
-  .stat-chip { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 7px; padding: 7px 9px; min-width: 0; }
-  .stat-label { font-size: 10.5px; color: #334155; font-weight: 600; text-transform: uppercase; }
-  .stat-val { font-size: 12.5px; font-weight: 700; color: #0f2942; font-variant-numeric: tabular-nums; margin-top: 1px; overflow-wrap: anywhere; }
-
-  .roster-table-wrap { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #ffffff; }
-  .roster-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-  .roster-table th {
-    background: #f1f5f9;
-    color: #334155;
-    font-weight: 700;
-    text-align: left;
-    padding: 7px 8px;
-    border-bottom: 1px solid #e2e8f0;
-  }
-  .roster-table td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
   .roster-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .roster-row {
     border: 1px solid #e2e8f0;
@@ -400,10 +354,21 @@ export const WORKSPACE_CSS = /* css */ `
   }
   .roster-row:hover { background: #f8fafc; }
   .roster-row.active { border-color: #0284c7; background: #f0f9ff; }
-  .roster-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .roster-main {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    background: none;
+    border: 0;
+    padding: 0;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 4px;
+  }
   .roster-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; font-weight: 700; color: #0f2942; min-width: 0; overflow-wrap: anywhere; }
   .roster-meta { font-size: 11.5px; font-weight: 500; color: #334155; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-  .num-col { text-align: right !important; }
 
   .badge {
     display: inline-flex;
@@ -419,7 +384,6 @@ export const WORKSPACE_CSS = /* css */ `
   .badge.filled { background: #dbeafe; color: #1e40af; }
   .badge.done { background: #dcfce7; color: #166534; }
   .badge.sample { background: #e0e7ff; color: #3730a3; }
-  .badge.warn { background: #ffedd5; color: #9a3412; }
   .badge.neutral { background: #e2e8f0; color: #1e293b; }
 
   .dir-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -540,6 +504,14 @@ export const WORKSPACE_CSS = /* css */ `
   .notice.info { background: #f0f9ff; border-color: #bae6fd; color: #075985; }
   .notice.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
   .notice-text { flex: 1; min-width: 0; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; word-break: break-word; }
+  .search-error-toast {
+    pointer-events: auto;
+    position: fixed;
+    bottom: 88px;
+    right: 20px;
+    max-width: 340px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  }
   .odex-banner {
     font-size: 11.5px;
     padding: 8px 11px;
@@ -618,7 +590,6 @@ export const WORKSPACE_CSS = /* css */ `
   @media (max-width: 520px) {
     .grid-2,
     .grid-3,
-    .batch-summary,
     .datetime-row,
     .footer-grid {
       grid-template-columns: minmax(0, 1fr);

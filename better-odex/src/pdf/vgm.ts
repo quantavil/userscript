@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { autoTable, type CellInput, type Styles } from 'jspdf-autotable';
 import { PDF_SAFE_BUDGET_BYTES } from '../domain/constants';
+import { sanitizeDocText } from '../domain/formatters';
 import type { CustomerRecord, VgmBatch, VgmContainerRow, WeighbridgeRecord } from '../domain/types';
 import {
   buildVgmDocumentModel,
@@ -18,7 +19,7 @@ const LETTERHEAD_GAP = 22;
 
 /** The built-in PDF fonts only cover Latin text; anything else would print as garbage. */
 function printable(value: string): string {
-  const text = value.replace(/₹/g, 'Rs.').replace(/\r|\t/g, ' ');
+  const text = sanitizeDocText(value);
   const bad = text.match(/[^\n\x20-\x7E\xA0-\xFF–—‘’“”•…€™]/u);
   if (bad) throw new Error(`The PDF font cannot print "${bad[0]}". Please replace it and try again.`);
   return text;
@@ -196,11 +197,41 @@ function renderVgmPdfModel(model: VgmDocumentModel, customer: CustomerRecord | n
   }
 
   const sig = model.signature;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  const regLines: string[] = sig.footerText ? doc.splitTextToSize(printable(sig.footerText), width) : [];
-  const boxH = 33;
-  const neededH = 6 + 15 + boxH + (regLines.length ? 4 + regLines.length * 3.4 : 0);
+  const halfW = width / 2;
+  const padX = 3.5;
+  const colTextW = halfW - padX * 2;
+  const lineStep = (sizePt: number) => sizePt * 0.42;
+
+  const measureLines = (text: string, sizePt: number, maxWidth: number, bold = false): string[] => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(sizePt);
+    return doc.splitTextToSize(printable(text), maxWidth) as string[];
+  };
+
+  const declLines = measureLines(model.declarationText, 8.2, width);
+  const declH = Math.max(8.5, declLines.length * lineStep(8.2) + 1.5);
+
+  const nameLines = measureLines(`Name: ${sig.authorizedOfficial}`, 8.2, colTextW, true);
+  const forLines = measureLines(`For: ${sig.shipperName}`, 7.8, colTextW);
+  const methodLines = measureLines(sig.methodLabel, 8.2, colTextW);
+  const remarksLines = measureLines(sig.remarksText, 7.2, colTextW);
+
+  const sigLineOffset = 19.5;
+  const leftBottomOffset =
+    sigLineOffset +
+    1.5 +
+    nameLines.length * lineStep(8.2) +
+    0.8 +
+    forLines.length * lineStep(7.8) +
+    0.8 +
+    lineStep(7.8) +
+    1.5;
+  const rightBottomOffset =
+    6.8 + methodLines.length * lineStep(8.2) + 2.5 + 3.5 + remarksLines.length * lineStep(7.2) + 2;
+  const boxH = Math.max(33, leftBottomOffset, rightBottomOffset);
+
+  const regLines = sig.footerText ? measureLines(sig.footerText, 7.5, width) : [];
+  const neededH = 12 + declH + boxH + (regLines.length ? 4 + regLines.length * 3.4 : 0);
 
   let fy = cursorY + 2.5;
   if (fy + neededH > pageH - MARGIN) {
@@ -220,21 +251,19 @@ function renderVgmPdfModel(model: VgmDocumentModel, customer: CustomerRecord | n
   fy += 4.5;
 
   write(model.declarationText, MARGIN, fy, 8.2, { italic: true, color: VGM_THEME.declInkRgb, maxWidth: width });
-  fy += 8.5;
+  fy += declH;
 
-  const halfW = width / 2;
   const rightX = MARGIN + halfW;
   doc.setDrawColor(...VGM_THEME.borderRgb);
   doc.setLineWidth(0.22);
   doc.rect(MARGIN, fy, width, boxH);
   doc.line(rightX, fy, rightX, fy + boxH);
 
-  const padX = 3.5;
   write('Authorized Signatory:', MARGIN + padX, fy + 2.5, 8.5, { bold: true, color: VGM_THEME.inkRgb });
 
-  const sigLineY = fy + 19.5;
+  const sigLineY = fy + sigLineOffset;
   if (customer?.sealDataUrl) {
-    const seal = fitImage(customer.sealDataUrl, halfW - padX * 2 - 4, 12.5);
+    const seal = fitImage(customer.sealDataUrl, colTextW - 4, 12.5);
     doc.addImage(
       customer.sealDataUrl,
       MARGIN + (halfW - seal.w) / 2,
@@ -249,27 +278,34 @@ function renderVgmPdfModel(model: VgmDocumentModel, customer: CustomerRecord | n
   doc.setLineWidth(0.2);
   doc.line(MARGIN + padX, sigLineY, rightX - padX, sigLineY);
 
-  write(`Name: ${sig.authorizedOfficial}`, MARGIN + padX, sigLineY + 1.5, 8.2, {
+  let leftY = sigLineY + 1.5;
+  write(`Name: ${sig.authorizedOfficial}`, MARGIN + padX, leftY, 8.2, {
     bold: true,
     color: VGM_THEME.inkRgb,
-    maxWidth: halfW - padX * 2,
+    maxWidth: colTextW,
   });
-  write(`For: ${sig.shipperName}`, MARGIN + padX, sigLineY + 5.2, 7.8, {
+  leftY += nameLines.length * lineStep(8.2) + 0.8;
+  write(`For: ${sig.shipperName}`, MARGIN + padX, leftY, 7.8, {
     color: VGM_THEME.declInkRgb,
-    maxWidth: halfW - padX * 2,
+    maxWidth: colTextW,
   });
-  write(`Date: ${sig.dateStr}`, MARGIN + padX, sigLineY + 8.6, 7.8, { color: VGM_THEME.declInkRgb });
+  leftY += forLines.length * lineStep(7.8) + 0.8;
+  write(`Date: ${sig.dateStr}`, MARGIN + padX, leftY, 7.8, { color: VGM_THEME.declInkRgb });
 
-  write('Weighing Method Used:', rightX + padX, fy + 2.5, 8.5, { bold: true, color: VGM_THEME.inkRgb });
-  write(sig.methodLabel, rightX + padX, fy + 6.8, 8.2, {
+  let rightY = fy + 2.5;
+  write('Weighing Method Used:', rightX + padX, rightY, 8.5, { bold: true, color: VGM_THEME.inkRgb });
+  rightY += 4.3;
+  write(sig.methodLabel, rightX + padX, rightY, 8.2, {
     color: VGM_THEME.inkRgb,
-    maxWidth: halfW - padX * 2,
+    maxWidth: colTextW,
   });
+  rightY += methodLines.length * lineStep(8.2) + 2.5;
 
-  write(sig.remarksTitle, rightX + padX, fy + 14.5, 7.5, { bold: true, color: VGM_THEME.mutedRgb });
-  write(sig.remarksText, rightX + padX, fy + 18, 7.2, {
+  write(sig.remarksTitle, rightX + padX, rightY, 7.5, { bold: true, color: VGM_THEME.mutedRgb });
+  rightY += 3.5;
+  write(sig.remarksText, rightX + padX, rightY, 7.2, {
     color: VGM_THEME.mutedRgb,
-    maxWidth: halfW - padX * 2,
+    maxWidth: colTextW,
   });
 
   if (regLines.length) {

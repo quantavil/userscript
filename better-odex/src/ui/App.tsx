@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { APP_HOST_ID, IGNORE_NORMALIZE_ATTR } from '../domain/constants';
 import { formatDateDDMMYYYY } from '../domain/formatters';
 import { prepareSearchExportElement } from '../odex/searchExport';
 import { isNewVgmPage, isSearchVgmPage } from '../odex/selectors';
@@ -8,28 +9,62 @@ import { WORKSPACE_CSS } from '../styles/workspaceStyles';
 import { Icons } from './icons';
 import { WorkspacePanel } from './WorkspacePanel';
 
+interface PageMode {
+  isNew: boolean;
+  isSearch: boolean;
+}
+
+function readPageMode(): PageMode {
+  return {
+    isNew: isNewVgmPage(window.location, document),
+    isSearch: isSearchVgmPage(window.location, document),
+  };
+}
+
+function isExtensionNode(node: Node | null): boolean {
+  if (!node) return false;
+  const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  return Boolean(el?.closest?.(`#${APP_HOST_ID}, [${IGNORE_NORMALIZE_ATTR}]`));
+}
+
 export function App() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [routeKey, setRouteKey] = useState(() => `${window.location.pathname}${window.location.search}`);
+  const [pageMode, setPageMode] = useState<PageMode>(() => readPageMode());
 
   useEffect(() => {
-    const syncRoute = () => setRouteKey(`${window.location.pathname}${window.location.search}`);
-    const observer = new MutationObserver(() => syncRoute());
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-    window.addEventListener('popstate', syncRoute);
-    window.addEventListener('hashchange', syncRoute);
+    let rafId = 0;
+    const syncPageMode = () => {
+      const next = readPageMode();
+      setPageMode((prev) => (prev.isNew === next.isNew && prev.isSearch === next.isSearch ? prev : next));
+    };
+    const scheduleSync = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        syncPageMode();
+      });
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      const hasExternalChange = mutations.some(
+        (m) => m.type === 'childList' && !isExtensionNode(m.target),
+      );
+      if (hasExternalChange) scheduleSync();
+    });
+    observer.observe(document.body ?? document.documentElement, { childList: true, subtree: true });
+    window.addEventListener('popstate', syncPageMode);
+    window.addEventListener('hashchange', syncPageMode);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       observer.disconnect();
-      window.removeEventListener('popstate', syncRoute);
-      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncPageMode);
+      window.removeEventListener('hashchange', syncPageMode);
     };
   }, []);
 
-  const isNew = isNewVgmPage(window.location, document);
-  const isSearch = isSearchVgmPage(window.location, document);
-  void routeKey;
+  const { isNew, isSearch } = pageMode;
 
   const handleSearchPagePdf = async () => {
     if (busy) return;
@@ -97,15 +132,13 @@ export function App() {
             {busy ? <Icons.Spinner size={20} /> : <Icons.Download size={20} />}
           </button>
           {searchError && (
-            <div
-              class="notice err"
-              style="pointer-events:auto;position:fixed;bottom:88px;right:20px;z-index:2147483002;max-width:340px;box-shadow:0 8px 24px rgba(0,0,0,0.18);"
-            >
+            <div class="notice err search-error-toast">
               <span class="notice-text">{searchError}</span>
               <button
                 type="button"
                 class="mini-btn icon-only"
                 title="Dismiss"
+                aria-label="Dismiss error"
                 onClick={() => setSearchError(null)}
               >
                 <Icons.Close />

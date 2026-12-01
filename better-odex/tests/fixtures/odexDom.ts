@@ -23,7 +23,6 @@ export interface MockOdexConfig {
   isWbDataOnlyForLine?: boolean;
   isBookLineReq?: boolean;
   isVslMndtry?: boolean;
-  rejectOversizeAtBytes?: number;
 }
 
 export function createMockOdexNewVgmDom(config: MockOdexConfig = {}) {
@@ -110,9 +109,9 @@ export function createMockOdexNewVgmDom(config: MockOdexConfig = {}) {
 
   const w = doc.defaultView as unknown as Record<string, unknown> & {
     dwr: { engine: { _batches: Record<string, unknown>; _batchesLength: number; _batchQueue: unknown[] } };
-    addAttachment: (flag?: string) => void;
     setTPShipperId: () => void;
     getShipperDocsById: () => void;
+    calTotWt: () => void;
     isWbDataOnly: boolean;
     isbookLineReq: boolean;
     isVslMndtry: boolean;
@@ -129,33 +128,12 @@ export function createMockOdexNewVgmDom(config: MockOdexConfig = {}) {
   w.isWbDataOnly = true;
   w.isbookLineReq = false;
   w.isVslMndtry = false;
-
-  let attCount = 0;
-  const maxAttachBytes = config.rejectOversizeAtBytes ?? 2_000_000;
-
-  w.addAttachment = () => {
-    const idx = attCount++;
-    const tr = doc.createElement('tr');
-    tr.id = `attachmentRowId${idx}`;
-    tr.innerHTML = `
-      <td><select id="attTitle${idx}"><option value="">Select</option><option value="AUTH_LETTER">Auth</option><option value="WT_DECLARATION">Weight Decl</option></select></td>
-      <td>
-        <input type="hidden" id="encAttDtlsId${idx}" value="" />
-        <input type="hidden" id="encTempAttDtlsId${idx}" value="" />
-        <input type="file" id="attFile${idx}" />
-      </td>
-    `;
-    const fileInput = tr.querySelector(`#attFile${idx}`) as HTMLInputElement;
-    fileInput.addEventListener('change', () => {
-      const f = fileInput.files?.[0];
-      if (!f || f.size > maxAttachBytes || !f.name.toLowerCase().endsWith('.pdf')) {
-        fileInput.value = '';
-        fileInput.files = new win.DataTransfer().files;
-      }
-    });
-    doc.getElementById('table-bodyAttch')?.appendChild(tr);
+  w.calTotWt = () => {
+    const cargo = Number((doc.getElementById('cargoWt') as HTMLInputElement | null)?.value || 0);
+    const tare = Number((doc.getElementById('tareWt') as HTMLInputElement | null)?.value || 0);
+    const tot = doc.getElementById('totWt') as HTMLInputElement | null;
+    if (tot) tot.value = String(cargo + tare);
   };
-  doc.getElementById('attachmentDiv')?.addEventListener('click', () => w.addAttachment('true'));
 
   // Simulate Shipping Line selection -> fillVgmVesselDrpDown + getVgmBnfConfig
   doc.getElementById('bnfId')?.addEventListener('change', () => {
@@ -240,22 +218,28 @@ export function createMockOdexNewVgmDom(config: MockOdexConfig = {}) {
         regNo.readOnly = true;
         if (config.method2Acc === 'ACTIVE') {
           m2.disabled = false;
+          cargoEl.readOnly = false;
+          tareEl.readOnly = false;
         } else {
           m1.checked = true;
           m2.disabled = true;
+          cargoEl.readOnly = true;
+          tareEl.readOnly = true;
         }
       } else {
         regTp.disabled = false;
         regNo.readOnly = false;
         if (config.method2Acc === 'ACTIVE') {
           m2.disabled = false;
+          cargoEl.readOnly = false;
+          tareEl.readOnly = false;
         } else {
           m1.checked = true;
           m2.disabled = true;
+          cargoEl.readOnly = true;
+          tareEl.readOnly = true;
         }
       }
-      cargoEl.readOnly = true;
-      tareEl.readOnly = true;
       cargoEl.value = '';
       tareEl.value = '';
       endBatch('shipper');

@@ -1,6 +1,6 @@
-import { EXCLUDE_FROM_PDF_SELECTOR, PAGE_STYLE_ID } from '../domain/constants';
+import { EXCLUDE_FROM_PDF_SELECTOR, PAGE_STYLE_ID, PROMO_MODAL_CONTENT_SELECTOR } from '../domain/constants';
 
-export function purgeLegacyFab(): void {
+function purgeLegacyFab(): void {
   if (typeof document === 'undefined') return;
   const legacy = document.getElementById('vls-evgm-pdf-fab-host');
   if (legacy) legacy.remove();
@@ -37,7 +37,7 @@ export function injectPageStyles(): void {
     }
 
     /* Suppress promotional popup modals before they flash */
-    .modal:has(a[href*="sales@odexglobal.com"], img[src*="ERP_pop_up"], img[src*="oneLine"], img[usemap="#clientImageMap"]) {
+    .modal:has(${PROMO_MODAL_CONTENT_SELECTOR}) {
       display: none !important;
     }
 

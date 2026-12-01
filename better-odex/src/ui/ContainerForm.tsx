@@ -1,9 +1,12 @@
+import { useRef, useState } from 'preact/hooks';
 import { CARGO_TYPES, CONTAINER_SIZES, CONTAINER_TYPES, IMO_CLASSES } from '../domain/constants';
 import {
   buildWeighingTimestamp,
   formatTimestampDDMMYYYYHHMM,
   hasMatchingMethodBreakdown,
+  parseTime24Input,
   parseWeighingTimestamp,
+  parseWeight,
   sanitizeContainerNo,
 } from '../domain/formatters';
 import type { VgmContainerRow, VgmMethod } from '../domain/types';
@@ -18,8 +21,21 @@ interface ContainerFormProps {
   onUpdateRow: (index: number, patch: Partial<VgmContainerRow>) => void;
 }
 
-const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
-const MINUTES_60 = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+function todayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function currentHm(): { h: string; m: string } {
+  const now = new Date();
+  return {
+    h: String(now.getHours()).padStart(2, '0'),
+    m: String(now.getMinutes()).padStart(2, '0'),
+  };
+}
 
 export function ContainerForm({
   row,
@@ -33,30 +49,120 @@ export function ContainerForm({
   const isoCheckWarn = isValidContainerNo(row.containerNo) && !isIso6346CheckDigitValid(row.containerNo);
   const overCsc = isOverCscLimit(row.vgmWt, row.cscMaxWt);
   const breakdownMatches = hasMatchingMethodBreakdown(row);
-  const { isoDate, hour, minute } = parseWeighingTimestamp(row.weighingDateTime);
+  const vgmNum = parseWeight(row.vgmWt);
+  const cargoNum = parseWeight(row.cargoWt);
+  const tareNum = parseWeight(row.tareWt);
+  const method2Mismatch =
+    method === '2' &&
+    Number.isFinite(cargoNum) &&
+    cargoNum > 0 &&
+    Number.isFinite(tareNum) &&
+    tareNum > 0 &&
+    Number.isFinite(vgmNum) &&
+    vgmNum > 0 &&
+    Math.abs(cargoNum + tareNum - vgmNum) >= 0.005;
 
-  const todayIso = () => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+  const parsedTs = parseWeighingTimestamp(row.weighingDateTime);
+  const parsedTime = parsedTs.hour && parsedTs.minute ? `${parsedTs.hour}:${parsedTs.minute}` : '';
+
+  const [dateDraft, setDateDraft] = useState(parsedTs.isoDate);
+  const [timeDraft, setTimeDraft] = useState(parsedTime);
+  const [timeFocused, setTimeFocused] = useState(false);
+  const prevRowIdRef = useRef(row.id);
+  const prevTsRef = useRef(row.weighingDateTime);
+  const lastOwnTsRef = useRef<string | null>(null);
+
+  if (prevRowIdRef.current !== row.id || prevTsRef.current !== row.weighingDateTime) {
+    const rowChanged = prevRowIdRef.current !== row.id;
+    prevRowIdRef.current = row.id;
+    prevTsRef.current = row.weighingDateTime;
+    const isOwnCommit = !rowChanged && lastOwnTsRef.current === row.weighingDateTime;
+    lastOwnTsRef.current = null;
+    if (!isOwnCommit) {
+      setDateDraft(parsedTs.isoDate);
+      setTimeDraft(parsedTime);
+    }
+  }
+
+  const commitTs = (nextTs: string) => {
+    lastOwnTsRef.current = nextTs;
+    if (nextTs !== row.weighingDateTime) {
+      onUpdateRow(activeIndex, { weighingDateTime: nextTs });
+    }
+  };
+
+  const formatRawWithIsoDate = (iso: string, rawTime: string): string => {
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return rawTime.trim();
+    return `${m[3]}-${m[2]}-${m[1]} ${rawTime.trim()}`.trim();
+  };
+
+  const parsedDraftTime = parseTime24Input(timeDraft);
+  const timeInvalid = !timeFocused && timeDraft.trim() !== '' && parsedDraftTime === null;
+
+  const commitParts = (nextIso: string, nextTimeStr: string) => {
+    const cleanTime = parseTime24Input(nextTimeStr);
+    if (!nextIso) {
+      commitTs(cleanTime === null && nextTimeStr.trim() ? nextTimeStr.trim() : '');
+      return;
+    }
+    if (cleanTime === '') {
+      commitTs('');
+      return;
+    }
+    if (cleanTime === null) {
+      commitTs(formatRawWithIsoDate(nextIso, nextTimeStr));
+      return;
+    }
+    const [hh, mm] = cleanTime.split(':');
+    commitTs(buildWeighingTimestamp(nextIso, hh, mm));
   };
 
   const handleDateChange = (nextIso: string) => {
+    setDateDraft(nextIso);
     if (!nextIso) {
-      onUpdateRow(activeIndex, { weighingDateTime: '' });
+      commitTs(parseTime24Input(timeDraft) === null && timeDraft.trim() ? timeDraft.trim() : '');
       return;
     }
-    const now = new Date();
-    const nextH = hour || String(now.getHours()).padStart(2, '0');
-    const nextM = minute || String(now.getMinutes()).padStart(2, '0');
-    onUpdateRow(activeIndex, { weighingDateTime: buildWeighingTimestamp(nextIso, nextH, nextM) });
+    if (!timeDraft.trim()) {
+      const now = currentHm();
+      const nowStr = `${now.h}:${now.m}`;
+      setTimeDraft(nowStr);
+      commitParts(nextIso, nowStr);
+      return;
+    }
+    commitParts(nextIso, timeDraft);
   };
 
-  const handleTimeChange = (nextHour: string, nextMinute: string) => {
-    const targetIso = isoDate || todayIso();
-    onUpdateRow(activeIndex, { weighingDateTime: buildWeighingTimestamp(targetIso, nextHour, nextMinute) });
+  const handleTimeInput = (raw: string) => {
+    setTimeDraft(raw);
+    const parsed = parseTime24Input(raw);
+    if (parsed) {
+      const targetIso = dateDraft || todayIso();
+      if (!dateDraft) setDateDraft(targetIso);
+      const [hh, mm] = parsed.split(':');
+      commitTs(buildWeighingTimestamp(targetIso, hh, mm));
+    } else if (!raw.trim()) {
+      commitTs('');
+    } else {
+      commitTs(formatRawWithIsoDate(dateDraft, raw));
+    }
+  };
+
+  const handleTimeBlur = () => {
+    setTimeFocused(false);
+    const parsed = parseTime24Input(timeDraft);
+    if (parsed) {
+      setTimeDraft(parsed);
+      const targetIso = dateDraft || todayIso();
+      if (!dateDraft) setDateDraft(targetIso);
+      commitParts(targetIso, parsed);
+    } else if (!timeDraft.trim()) {
+      setTimeDraft('');
+      commitTs('');
+    } else {
+      commitTs(formatRawWithIsoDate(dateDraft, timeDraft));
+    }
   };
 
   return (
@@ -85,13 +191,21 @@ export function ContainerForm({
             value={row.containerNo}
             placeholder="MSKU1234567"
             onInput={(e) => {
-              const cleaned = sanitizeContainerNo((e.target as HTMLInputElement).value);
-              (e.target as HTMLInputElement).value = cleaned;
+              const input = e.target as HTMLInputElement;
+              const start = input.selectionStart;
+              const cleaned = sanitizeContainerNo(input.value);
+              if (input.value !== cleaned) {
+                input.value = cleaned;
+                if (start !== null) {
+                  const pos = Math.min(start, cleaned.length);
+                  input.setSelectionRange(pos, pos);
+                }
+              }
               onUpdateRow(activeIndex, { containerNo: cleaned });
             }}
           />
-          {!containerValid && <small style="color:#b91c1c;">Expected 4 letters + 7 digits</small>}
-          {isoCheckWarn && <small style="color:#9a3412;">ISO 6346 check digit mismatch</small>}
+          {!containerValid && <small class="warn-txt">Expected 4 letters + 7 digits</small>}
+          {isoCheckWarn && <small class="warn-txt warm">ISO 6346 check digit mismatch</small>}
         </label>
 
         <label class="field">
@@ -202,76 +316,55 @@ export function ContainerForm({
           </span>
           <input
             type="text"
-            class={`mono${overCsc ? ' invalid' : ''}`}
+            class={`mono${overCsc || method2Mismatch ? ' invalid' : ''}`}
             disabled={disabled}
             value={row.vgmWt}
             placeholder="Total kg"
             onInput={(e) => onUpdateRow(activeIndex, { vgmWt: (e.target as HTMLInputElement).value })}
           />
-          {overCsc && <small style="color:#b91c1c;">Exceeds CSC Max ({row.cscMaxWt} kg)</small>}
+          {overCsc && <small class="warn-txt">Exceeds CSC Max ({row.cscMaxWt} kg)</small>}
+          {method2Mismatch && <small class="warn-txt">Cargo + Tare must equal VGM</small>}
         </label>
       </div>
 
       <div class="datetime-row">
         <label class="field">
-          <span>Weighing Date (Calendar)</span>
+          <span>Weighing Date</span>
           <input
             type="date"
             class="mono"
             disabled={disabled}
-            value={isoDate}
+            value={dateDraft}
             onChange={(e) => handleDateChange((e.target as HTMLInputElement).value)}
           />
         </label>
 
-        <div class="field">
+        <label class="field">
           <span>Weighing Time (24-hr)</span>
-          <div class="time-24-box">
-            <select
-              class="mono"
-              aria-label="Weighing Hour (24-hr)"
-              disabled={disabled}
-              value={hour}
-              onChange={(e) => handleTimeChange((e.target as HTMLSelectElement).value, minute || '00')}
-            >
-              <option value="" disabled>
-                HH
-              </option>
-              {HOURS_24.map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
-            </select>
-            <span class="time-24-sep">:</span>
-            <select
-              class="mono"
-              aria-label="Weighing Minute"
-              disabled={disabled}
-              value={minute}
-              onChange={(e) => handleTimeChange(hour || '00', (e.target as HTMLSelectElement).value)}
-            >
-              <option value="" disabled>
-                MM
-              </option>
-              {MINUTES_60.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+          <input
+            type="text"
+            inputMode="numeric"
+            class={`mono${timeInvalid ? ' invalid' : ''}`}
+            disabled={disabled}
+            value={timeDraft}
+            placeholder="HH:MM (e.g. 14:30)"
+            maxLength={8}
+            onFocus={() => setTimeFocused(true)}
+            onInput={(e) => handleTimeInput((e.target as HTMLInputElement).value)}
+            onBlur={handleTimeBlur}
+          />
+          {timeInvalid && <small class="warn-txt">Use 24-hr HH:MM (00:00–23:59)</small>}
+        </label>
       </div>
 
       {method === '2' && !method2EnabledOnOdex && (
-        <div class="preview-line" style="margin-top:6px;color:#9a3412;">
+        <div class="preview-line warm">
           Note: ODeX Method 2 radio is disabled for the current shipper; autofill will use Total VGM.
         </div>
       )}
 
       {row.cargoType === 'HAZ' && (
-        <div class="grid-2" style="margin-top:8px;">
+        <div class="grid-2">
           <label class="field">
             <span>
               UN No. <span class="req">*</span>

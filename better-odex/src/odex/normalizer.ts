@@ -15,10 +15,33 @@ export function normalizeEntityText(text: string): string {
   return text.replace(TIGHT_BOUNDARY_PATTERN, `${REPLACEMENT} `).replace(TARGET_PATTERN, REPLACEMENT);
 }
 
-export function applyEntityNormalization(root?: ParentNode | null): void {
+function normalizeTextNode(node: Node): void {
+  const val = node.nodeValue;
+  if (val?.toUpperCase().includes('KHATEMA') && !shouldIgnoreNode(node)) {
+    const next = normalizeEntityText(val);
+    if (next !== val) node.nodeValue = next;
+  }
+}
+
+function normalizeRefIdAttr(el: Element): void {
+  if (shouldIgnoreNode(el)) return;
+  const refId = el.getAttribute('data-refid');
+  if (refId?.toUpperCase().includes('KHATEMA')) {
+    const next = normalizeEntityText(refId);
+    if (next !== refId) el.setAttribute('data-refid', next);
+  }
+}
+
+function applyEntityNormalization(root?: ParentNode | null): void {
   const target = root ?? (typeof document !== 'undefined' ? document.body : null);
-  if (!target || typeof (target as Element).querySelectorAll !== 'function') return;
+  if (!target) return;
   if (shouldIgnoreNode(target as Node)) return;
+
+  if ((target as Node).nodeType === 3) {
+    normalizeTextNode(target as Node);
+    return;
+  }
+  if (typeof (target as Element).querySelectorAll !== 'function') return;
 
   const ownerDoc = target.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
   if (!ownerDoc) return;
@@ -27,15 +50,18 @@ export function applyEntityNormalization(root?: ParentNode | null): void {
   const walker = ownerDoc.createTreeWalker(target, showText);
   let node = walker.nextNode();
   while (node) {
-    const val = node.nodeValue;
-    if (val?.toUpperCase().includes('KHATEMA') && !shouldIgnoreNode(node)) {
-      const next = normalizeEntityText(val);
-      if (next !== val) node.nodeValue = next;
-    }
+    normalizeTextNode(node);
     node = walker.nextNode();
   }
 
   const container = target as Element;
+  if (container.tagName === 'INPUT') {
+    const input = container as HTMLInputElement;
+    if (input.value?.toUpperCase().includes('KHATEMA')) {
+      const next = normalizeEntityText(input.value);
+      if (next !== input.value) input.value = next;
+    }
+  }
   for (const input of Array.from(container.querySelectorAll('input'))) {
     if (shouldIgnoreNode(input)) continue;
     if (input.value?.toUpperCase().includes('KHATEMA')) {
@@ -44,13 +70,11 @@ export function applyEntityNormalization(root?: ParentNode | null): void {
     }
   }
 
+  if (container.hasAttribute?.('data-refid')) {
+    normalizeRefIdAttr(container);
+  }
   for (const el of Array.from(container.querySelectorAll('[data-refid]'))) {
-    if (shouldIgnoreNode(el)) continue;
-    const refId = el.getAttribute('data-refid');
-    if (refId?.toUpperCase().includes('KHATEMA')) {
-      const next = normalizeEntityText(refId);
-      if (next !== refId) el.setAttribute('data-refid', next);
-    }
+    normalizeRefIdAttr(el);
   }
 }
 
@@ -67,11 +91,9 @@ export function startEntityNormalizer(): () => void {
           }
         }
       } else if (m.type === 'characterData') {
-        const val = m.target.nodeValue;
-        if (val?.toUpperCase().includes('KHATEMA') && !shouldIgnoreNode(m.target)) {
-          const next = normalizeEntityText(val);
-          if (next !== val) m.target.nodeValue = next;
-        }
+        normalizeTextNode(m.target);
+      } else if (m.type === 'attributes' && m.target.nodeType === 1) {
+        normalizeRefIdAttr(m.target as Element);
       }
     }
   });
@@ -80,6 +102,8 @@ export function startEntityNormalizer(): () => void {
     childList: true,
     subtree: true,
     characterData: true,
+    attributes: true,
+    attributeFilter: ['data-refid'],
   });
 
   return () => observer.disconnect();

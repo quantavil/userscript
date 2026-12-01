@@ -12,7 +12,7 @@ Domain-specific architecture and engineering constraints for `better-odex`.
    - `#others` -> `#shipperNm1` -> `setTPShipperId` -> `getShipperDocsById` (which resets method/weights)
    - `#cntnrNo` (`getGrossWt`) before evaluating container/weight/weighbridge fields.
 4. **Attachment Inspection:** `hasAuthLetterAttachment` inspects `#table-bodyAttch` rows (`#attTitle{i}` / `#attFile{i}`) to warn on unregistered third-party shippers missing `AUTH_LETTER`. Keep `dist/better-odex.user.js` Annexure-1 PDFs within ODeX's **2,000,000-byte (`1.9 MB` safe budget)** cap.
-5. **Pure Domain Isolation:** Keep `src/domain/` free of `window`, `document`, and Web Storage APIs. Isolate all ODeX selectors/DOM mutations inside `src/odex/`.
+5. **Pure Domain Isolation:** Keep `src/domain/` free of `window`, `document`, and Web Storage APIs. Isolate all ODeX form/DOM adapters inside `src/odex/` (page-level CSS suppression rules live in `src/styles/pageStyles.ts`).
 6. **Normalizer Isolation:** `src/odex/normalizer.ts` (`KHATEMA FIBRES LIMITED` -> `VISHAL LOGISTICS SOLUTIONS`) is required by the target account. Always mark any offscreen DOM wrappers with `data-better-odex-ignore="1"` so customer names are not rewritten unintentionally.
 
 ## Verification

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { REG_TYPES } from '../domain/constants';
 import type { CustomerRecord } from '../domain/types';
 import { findDuplicateCustomer } from '../domain/validators';
@@ -9,7 +9,8 @@ import { Icons } from './icons';
 interface CustomersViewProps {
   customers: CustomerRecord[];
   selectedCustomerId: string;
-  onSelectCustomer: (id: string) => void;
+  disabled?: boolean;
+  onSelectCustomer: (id: string, navigateToEntry?: boolean) => void;
   onSaveCustomers: (next: CustomerRecord[]) => boolean;
   onNotify: (kind: 'ok' | 'err' | 'info' | 'warn', text: string) => void;
 }
@@ -25,9 +26,39 @@ const EMPTY_DRAFT: Omit<CustomerRecord, 'id'> = {
   sealDataUrl: undefined,
 };
 
+function ImageUploadField({
+  label,
+  dataUrl,
+  alt,
+  onUpload,
+  onRemove,
+}: {
+  label: string;
+  dataUrl: string | undefined;
+  alt: string;
+  onUpload: (e: Event) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div class="field">
+      <span>{label}</span>
+      <input type="file" accept="image/*" onChange={onUpload} />
+      {dataUrl && (
+        <div class="thumb-row">
+          <img class="thumb" src={dataUrl} alt={alt} />
+          <button type="button" class="mini-btn danger" onClick={onRemove}>
+            Remove
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CustomersView({
   customers,
   selectedCustomerId,
+  disabled = false,
   onSelectCustomer,
   onSaveCustomers,
   onNotify,
@@ -35,13 +66,26 @@ export function CustomersView({
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Omit<CustomerRecord, 'id'> | null>(null);
+  const draftSessionRef = useRef(0);
+  const uploadSeqRef = useRef<Record<'logoDataUrl' | 'sealDataUrl', number>>({
+    logoDataUrl: 0,
+    sealDataUrl: 0,
+  });
+
+  const closeDraft = () => {
+    draftSessionRef.current += 1;
+    setDraft(null);
+    setEditingId(null);
+  };
 
   const openNew = () => {
+    draftSessionRef.current += 1;
     setEditingId(null);
     setDraft({ ...EMPTY_DRAFT });
   };
 
   const openEdit = (c: CustomerRecord) => {
+    draftSessionRef.current += 1;
     setEditingId(c.id);
     setDraft({
       name: c.name,
@@ -60,12 +104,17 @@ export function CustomersView({
     const file = input.files?.[0];
     input.value = '';
     if (!file || !draft) return;
+    const sessionAtStart = draftSessionRef.current;
+    const uploadSeq = ++uploadSeqRef.current[field];
     try {
       const kind = field === 'logoDataUrl' ? 'logo' : 'seal';
       const dataUrl = await compressImageFile(file, kind);
-      setDraft({ ...draft, [field]: dataUrl });
+      if (draftSessionRef.current !== sessionAtStart || uploadSeqRef.current[field] !== uploadSeq) return;
+      setDraft((prev) => (prev ? { ...prev, [field]: dataUrl } : prev));
     } catch (err) {
-      onNotify('err', err instanceof Error ? err.message : 'Failed to process image');
+      if (draftSessionRef.current === sessionAtStart && uploadSeqRef.current[field] === uploadSeq) {
+        onNotify('err', err instanceof Error ? err.message : 'Failed to process image');
+      }
     }
   };
 
@@ -96,9 +145,8 @@ export function CustomersView({
 
     const next = editingId ? customers.map((c) => (c.id === editingId ? record : c)) : [record, ...customers];
     if (!onSaveCustomers(next)) return;
-    onSelectCustomer(record.id);
-    setDraft(null);
-    setEditingId(null);
+    onSelectCustomer(record.id, true);
+    closeDraft();
     onNotify('ok', `Saved customer "${record.name}".`);
   };
 
@@ -106,7 +154,7 @@ export function CustomersView({
     const next = customers.filter((c) => c.id !== cust.id);
     if (!onSaveCustomers(next)) return;
     if (selectedCustomerId === cust.id) {
-      onSelectCustomer(next[0]?.id ?? '');
+      onSelectCustomer(next[0]?.id ?? '', false);
     }
     onNotify('info', `Deleted "${cust.name}".`);
   };
@@ -122,19 +170,12 @@ export function CustomersView({
       <div class="section-card">
         <div class="section-head">
           <span class="section-title">{editingId ? 'Edit Customer' : 'Add Customer'}</span>
-          <button
-            type="button"
-            class="mini-btn"
-            onClick={() => {
-              setDraft(null);
-              setEditingId(null);
-            }}
-          >
+          <button type="button" class="mini-btn" onClick={closeDraft}>
             Back to List
           </button>
         </div>
 
-        <div class="grid-1" style="gap:10px;">
+        <div class="grid-1">
           <label class="field">
             <span>
               Shipper / Exporter Name <span class="req">*</span>
@@ -208,50 +249,24 @@ export function CustomersView({
           </label>
 
           <div class="grid-2">
-            <div class="field">
-              <span>Company Logo / Letterhead Banner (PNG/JPG)</span>
-              <input type="file" accept="image/*" onChange={(e) => handleImageUpload('logoDataUrl', e)} />
-              {draft.logoDataUrl && (
-                <div class="thumb-row">
-                  <img class="thumb" src={draft.logoDataUrl} alt="Logo preview" />
-                  <button
-                    type="button"
-                    class="mini-btn danger"
-                    onClick={() => setDraft({ ...draft, logoDataUrl: undefined })}
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div class="field">
-              <span>Authorized Seal &amp; Stamp (PNG/JPG)</span>
-              <input type="file" accept="image/*" onChange={(e) => handleImageUpload('sealDataUrl', e)} />
-              {draft.sealDataUrl && (
-                <div class="thumb-row">
-                  <img class="thumb" src={draft.sealDataUrl} alt="Seal preview" />
-                  <button
-                    type="button"
-                    class="mini-btn danger"
-                    onClick={() => setDraft({ ...draft, sealDataUrl: undefined })}
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-            </div>
+            <ImageUploadField
+              label="Company Logo / Letterhead Banner (PNG/JPG)"
+              dataUrl={draft.logoDataUrl}
+              alt="Logo preview"
+              onUpload={(e) => handleImageUpload('logoDataUrl', e)}
+              onRemove={() => setDraft((prev) => (prev ? { ...prev, logoDataUrl: undefined } : prev))}
+            />
+            <ImageUploadField
+              label="Authorized Seal & Stamp (PNG/JPG)"
+              dataUrl={draft.sealDataUrl}
+              alt="Seal preview"
+              onUpload={(e) => handleImageUpload('sealDataUrl', e)}
+              onRemove={() => setDraft((prev) => (prev ? { ...prev, sealDataUrl: undefined } : prev))}
+            />
           </div>
 
           <div class="btn-row" style="justify-content:flex-end;margin-top:4px;">
-            <button
-              type="button"
-              class="mini-btn"
-              onClick={() => {
-                setDraft(null);
-                setEditingId(null);
-              }}
-            >
+            <button type="button" class="mini-btn" onClick={closeDraft}>
               Cancel
             </button>
             <button type="button" class="mini-btn primary" onClick={handleSaveDraft}>
@@ -264,7 +279,7 @@ export function CustomersView({
   }
 
   return (
-    <div style="display:flex;flex-direction:column;gap:12px;">
+    <div class="stack-col">
       <div class="section-card">
         <div class="section-head">
           <span class="section-title">Customer / Shipper Directory ({customers.length})</span>
@@ -275,6 +290,7 @@ export function CustomersView({
         <div class="field">
           <input
             type="search"
+            aria-label="Search customers"
             value={search}
             placeholder="Search customer by name or IEC/PAN number..."
             onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
@@ -312,15 +328,21 @@ export function CustomersView({
                 </div>
                 <div class="dir-card-actions">
                   {!isSelected && (
-                    <button type="button" class="mini-btn primary" onClick={() => onSelectCustomer(c.id)}>
+                    <button
+                      type="button"
+                      class="mini-btn primary"
+                      disabled={disabled}
+                      onClick={() => onSelectCustomer(c.id, true)}
+                    >
                       Use
                     </button>
                   )}
-                  <button type="button" class="mini-btn" title="Edit" onClick={() => openEdit(c)}>
+                  <button type="button" class="mini-btn" disabled={disabled} title="Edit" onClick={() => openEdit(c)}>
                     Edit
                   </button>
                   <ConfirmDeleteButton
                     iconOnly
+                    disabled={disabled}
                     confirmLabel="Delete?"
                     title="Delete Customer"
                     onConfirm={() => handleDelete(c)}

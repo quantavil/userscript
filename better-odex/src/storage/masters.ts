@@ -26,46 +26,91 @@ function writeJson(storage: Storage, key: string, value: unknown): StorageWriteR
   }
 }
 
-export function loadCustomers(): CustomerRecord[] {
-  const initialized = localStorage.getItem(STORAGE_KEYS.customersInitialized);
-  const existing = readJson<CustomerRecord[]>(localStorage, STORAGE_KEYS.customers, []);
+function safeGetItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeRestoreItem(key: string, prev: string | null): void {
+  try {
+    if (prev === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, prev);
+  } catch {
+    // Best-effort rollback under quota pressure.
+  }
+}
+
+function loadMasterList<T>(
+  dataKey: string,
+  initKey: string,
+  sample: T,
+  validate: (item: unknown, idx: number) => T,
+): T[] {
+  const initialized = safeGetItem(initKey);
+  const rawList = readJson<unknown[]>(localStorage, dataKey, []);
+  const existing = Array.isArray(rawList)
+    ? rawList.flatMap((item, idx) => {
+        try {
+          return [validate(item, idx)];
+        } catch {
+          return [];
+        }
+      })
+    : [];
+
   if (!initialized) {
-    const seeded = existing.length > 0 ? existing : [{ ...SAMPLE_CUSTOMER }];
-    writeJson(localStorage, STORAGE_KEYS.customers, seeded);
-    localStorage.setItem(STORAGE_KEYS.customersInitialized, '1');
+    const seeded = existing.length > 0 ? existing : [{ ...sample }];
+    const writeRes = writeJson(localStorage, dataKey, seeded);
+    if (writeRes.ok) {
+      try {
+        localStorage.setItem(initKey, '1');
+      } catch {
+        // Ignore init flag failure when storage is restricted.
+      }
+    }
     return seeded;
   }
-  return Array.isArray(existing) ? existing : [];
+  return existing;
+}
+
+function saveMasterList<T>(dataKey: string, initKey: string, items: T[]): StorageWriteResult {
+  const res = writeJson(localStorage, dataKey, items);
+  if (!res.ok) return res;
+  try {
+    localStorage.setItem(initKey, '1');
+  } catch {
+    // Non-fatal once data itself is persisted.
+  }
+  return res;
+}
+
+export function loadCustomers(): CustomerRecord[] {
+  return loadMasterList(
+    STORAGE_KEYS.customers,
+    STORAGE_KEYS.customersInitialized,
+    SAMPLE_CUSTOMER,
+    validateCustomerRecord,
+  );
 }
 
 export function saveCustomers(customers: CustomerRecord[]): StorageWriteResult {
-  try {
-    localStorage.setItem(STORAGE_KEYS.customersInitialized, '1');
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Browser storage quota exceeded.' };
-  }
-  return writeJson(localStorage, STORAGE_KEYS.customers, customers);
+  return saveMasterList(STORAGE_KEYS.customers, STORAGE_KEYS.customersInitialized, customers);
 }
 
 export function loadWeighbridges(): WeighbridgeRecord[] {
-  const initialized = localStorage.getItem(STORAGE_KEYS.weighbridgesInitialized);
-  const existing = readJson<WeighbridgeRecord[]>(localStorage, STORAGE_KEYS.weighbridges, []);
-  if (!initialized) {
-    const seeded = existing.length > 0 ? existing : [{ ...SAMPLE_WEIGHBRIDGE }];
-    writeJson(localStorage, STORAGE_KEYS.weighbridges, seeded);
-    localStorage.setItem(STORAGE_KEYS.weighbridgesInitialized, '1');
-    return seeded;
-  }
-  return Array.isArray(existing) ? existing : [];
+  return loadMasterList(
+    STORAGE_KEYS.weighbridges,
+    STORAGE_KEYS.weighbridgesInitialized,
+    SAMPLE_WEIGHBRIDGE,
+    validateWeighbridgeRecord,
+  );
 }
 
 export function saveWeighbridges(weighbridges: WeighbridgeRecord[]): StorageWriteResult {
-  try {
-    localStorage.setItem(STORAGE_KEYS.weighbridgesInitialized, '1');
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Browser storage quota exceeded.' };
-  }
-  return writeJson(localStorage, STORAGE_KEYS.weighbridges, weighbridges);
+  return saveMasterList(STORAGE_KEYS.weighbridges, STORAGE_KEYS.weighbridgesInitialized, weighbridges);
 }
 
 export function exportMastersBackup(): MastersBackupPayload {
@@ -79,7 +124,7 @@ export function exportMastersBackup(): MastersBackupPayload {
 
 function isSafeImageDataUrl(val: unknown): val is string | undefined {
   if (val === undefined || val === '') return true;
-  return typeof val === 'string' && /^data:image\/[a-zA-Z0-9+.-]+;base64,/i.test(val);
+  return typeof val === 'string' && /^data:image\/(png|jpe?g|gif|bmp);base64,[A-Za-z0-9+/=]+$/i.test(val);
 }
 
 function validateCustomerRecord(item: unknown, idx: number): CustomerRecord {
@@ -156,32 +201,27 @@ export function parseMastersBackup(jsonText: string): MastersBackupPayload {
   };
 }
 
-/** Writes both customers and weighbridges atomically, rolling back on quota or storage failures. */
+/** Writes customers and weighbridges with best-effort rollback on storage failures. */
 export function restoreMastersBackup(payload: MastersBackupPayload): StorageWriteResult {
-  const prevCustomers = localStorage.getItem(STORAGE_KEYS.customers);
-  const prevCustInit = localStorage.getItem(STORAGE_KEYS.customersInitialized);
-  const prevWeighbridges = localStorage.getItem(STORAGE_KEYS.weighbridges);
-  const prevWbInit = localStorage.getItem(STORAGE_KEYS.weighbridgesInitialized);
+  const prevCustomers = safeGetItem(STORAGE_KEYS.customers);
+  const prevCustInit = safeGetItem(STORAGE_KEYS.customersInitialized);
+  const prevWeighbridges = safeGetItem(STORAGE_KEYS.weighbridges);
+  const prevWbInit = safeGetItem(STORAGE_KEYS.weighbridgesInitialized);
 
   const custRes = saveCustomers(payload.customers);
   if (!custRes.ok) {
+    safeRestoreItem(STORAGE_KEYS.customers, prevCustomers);
+    safeRestoreItem(STORAGE_KEYS.customersInitialized, prevCustInit);
     return custRes;
   }
 
   const wbRes = saveWeighbridges(payload.weighbridges);
   if (!wbRes.ok) {
     // Roll back previous customers + init flags so state cannot split across masters.
-    if (prevCustomers === null) localStorage.removeItem(STORAGE_KEYS.customers);
-    else localStorage.setItem(STORAGE_KEYS.customers, prevCustomers);
-
-    if (prevCustInit === null) localStorage.removeItem(STORAGE_KEYS.customersInitialized);
-    else localStorage.setItem(STORAGE_KEYS.customersInitialized, prevCustInit);
-
-    if (prevWeighbridges === null) localStorage.removeItem(STORAGE_KEYS.weighbridges);
-    else localStorage.setItem(STORAGE_KEYS.weighbridges, prevWeighbridges);
-
-    if (prevWbInit === null) localStorage.removeItem(STORAGE_KEYS.weighbridgesInitialized);
-    else localStorage.setItem(STORAGE_KEYS.weighbridgesInitialized, prevWbInit);
+    safeRestoreItem(STORAGE_KEYS.customers, prevCustomers);
+    safeRestoreItem(STORAGE_KEYS.customersInitialized, prevCustInit);
+    safeRestoreItem(STORAGE_KEYS.weighbridges, prevWeighbridges);
+    safeRestoreItem(STORAGE_KEYS.weighbridgesInitialized, prevWbInit);
 
     return { ok: false, error: wbRes.error || 'Failed to save weighbridges; restore rolled back.' };
   }
