@@ -120,6 +120,9 @@ export class SpeedStepper extends UIComponent {
 			nextRate = MVC_CONFIG.FAB_SPEED_MIN;
 		}
 
+		if (this.ui.store.savedPlaybackRate !== undefined) {
+			this.eventBus.emit("gesture:cancel-speed-boost", undefined);
+		}
 		this.eventBus.emit("video:rate-change-requested", {
 			rate: nextRate,
 			saveToSettings: true,
@@ -195,6 +198,9 @@ export class SpeedStepper extends UIComponent {
 			MVC_CONFIG.SPEED_MAX,
 		);
 
+		if (this.ui.store.savedPlaybackRate !== undefined) {
+			this.eventBus.emit("gesture:cancel-speed-boost", undefined);
+		}
 		this.eventBus.emit("video:rate-change-requested", {
 			rate: newRate,
 			saveToSettings,
@@ -213,6 +219,11 @@ export class SpeedStepper extends UIComponent {
 		const startHold = (e: PointerEvent) => {
 			e.stopPropagation();
 			e.preventDefault();
+			try {
+				btn.setPointerCapture?.(e.pointerId);
+			} catch {
+				// Ignore synthetic events without active pointer
+			}
 			this.ui.showUI(true);
 			vibrate(10);
 

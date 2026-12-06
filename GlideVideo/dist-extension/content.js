@@ -209,8 +209,20 @@
 		return !v.paused && !v.ended && v.readyState > 2;
 	}
 	function shouldBlockGestures() {
-		const isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
-		return (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(orientation: portrait)").matches : false) && !isFullscreen;
+		let isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+		if (!isFullscreen && typeof window !== "undefined" && window.top && window.top !== window) try {
+			const topDoc = window.top.document;
+			isFullscreen = !!(topDoc.fullscreenElement || topDoc.webkitFullscreenElement);
+		} catch {}
+		if (isFullscreen) return false;
+		if (typeof window !== "undefined" && window.top && window.top !== window) try {
+			if (window.top.matchMedia?.("(orientation: portrait)").matches) return true;
+			if (window.top.matchMedia?.("(orientation: landscape)").matches) return false;
+		} catch {
+			const orientType = window.screen?.orientation?.type;
+			if (typeof orientType === "string") return orientType.startsWith("portrait");
+		}
+		return typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(orientation: portrait)").matches : false;
 	}
 	// src/gestures/DoubleTapDetector.ts
 	var DoubleTapDetector = class {
@@ -390,8 +402,10 @@
 			let startY = 0;
 			window.addEventListener("pointerdown", (e) => {
 				if (e.isPrimary === false) return;
+				if (this.inLongPressGesture || this.store.timers.longPressSpeed) this.cancelLongPressSpeedBoost();
 				const video = this.store.activeVideo;
 				if (!video || !this.store.canStartTouchGesture(e)) return;
+				if (e.target?.closest?.("button, input, select, textarea, a, [role='button'], [role='slider']")) return;
 				if ((!window.top || window.top === window) && (e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING || typeof window.innerWidth === "number" && e.clientX > window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING)) return;
 				if (!isPointInRect(e.clientX, e.clientY, video)) return;
 				this.cancelLongPressSpeedBoost();
@@ -476,6 +490,20 @@
 				capture: true,
 				signal: this.store.abortController.signal
 			});
+			const onTouchEndFallback = (e) => {
+				if (e.touches.length === 0 && (this.inLongPressGesture || this.store.timers.longPressSpeed)) this.cancelLongPressSpeedBoost();
+			};
+			window.addEventListener("touchend", onTouchEndFallback, {
+				capture: true,
+				passive: true,
+				signal: this.store.abortController.signal
+			});
+			window.addEventListener("touchcancel", onTouchEndFallback, {
+				capture: true,
+				passive: true,
+				signal: this.store.abortController.signal
+			});
+			window.addEventListener("pagehide", () => this.cancelLongPressSpeedBoost(), { signal: this.store.abortController.signal });
 			window.addEventListener("blur", () => this.cancelLongPressSpeedBoost(), { signal: this.store.abortController.signal });
 			if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => {
 				if (document.visibilityState === "hidden") this.cancelLongPressSpeedBoost();
@@ -2610,6 +2638,7 @@ ${THEMES}
 			const currentRate = video ? video.playbackRate : MVC_CONFIG.SPEED_DEFAULT;
 			let nextRate = Math.round((currentRate + MVC_CONFIG.FAB_SPEED_STEP) * 10) / 10;
 			if (nextRate > MVC_CONFIG.FAB_SPEED_MAX + .001 || currentRate < MVC_CONFIG.FAB_SPEED_MIN - .001) nextRate = MVC_CONFIG.FAB_SPEED_MIN;
+			if (this.ui.store.savedPlaybackRate !== void 0) this.eventBus.emit("gesture:cancel-speed-boost", void 0);
 			this.eventBus.emit("video:rate-change-requested", {
 				rate: nextRate,
 				saveToSettings: true
@@ -2665,6 +2694,7 @@ ${THEMES}
 			const video = this.ui.store.activeVideo;
 			if (!video) return;
 			const newRate = clamp(video.playbackRate + delta, MVC_CONFIG.SPEED_MIN, MVC_CONFIG.SPEED_MAX);
+			if (this.ui.store.savedPlaybackRate !== void 0) this.eventBus.emit("gesture:cancel-speed-boost", void 0);
 			this.eventBus.emit("video:rate-change-requested", {
 				rate: newRate,
 				saveToSettings
@@ -2678,6 +2708,9 @@ ${THEMES}
 			const startHold = (e) => {
 				e.stopPropagation();
 				e.preventDefault();
+				try {
+					btn.setPointerCapture?.(e.pointerId);
+				} catch {}
 				this.ui.showUI(true);
 				vibrate(10);
 				isHolding = false;

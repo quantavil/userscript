@@ -419,5 +419,23 @@ describe("GlideVideo Utilities", () => {
       (global as any).window = {};
       expect(shouldBlockGestures()).toBe(false);
     });
+
+    it("should block gestures in a landscape iframe when top frame is portrait and not fullscreen", () => {
+      (global as any).document = {
+        fullscreenElement: null,
+        webkitFullscreenElement: null,
+      };
+      const topWindow = {
+        document: { fullscreenElement: null, webkitFullscreenElement: null },
+        matchMedia: vi.fn((q: string) => ({
+          matches: q === "(orientation: portrait)",
+        })),
+      };
+      (global as any).window = {
+        top: topWindow,
+        matchMedia: vi.fn().mockReturnValue({ matches: false }),
+      };
+      expect(shouldBlockGestures()).toBe(true);
+    });
   });
 });
