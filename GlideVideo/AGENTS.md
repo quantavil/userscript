@@ -1,4 +1,4 @@
-# AGENT — GlideVideo
+# AGENTS — GlideVideo
 
 ## Overview
 GlideVideo adds touch gestures and a controller overlay to HTML5 video players on mobile browsers. TypeScript + Vite, shipped as **two builds off one `src/`**:
@@ -33,7 +33,7 @@ src/
 │   ├── UIComponent.ts      # Abstract base for UI widgets (dom getter, render/update contract)
 │   ├── UIManager.ts        # Overlay layout placement & visibility fader
 │   ├── icons.ts            # SVG path registry + builder
-│   ├── components/         # Reusable widgets (Switch, Stepper, ProgressBar)
+│   ├── components/         # Reusable widgets (Switch, Stepper, ProgressBar, settingsRow)
 │   ├── panels/             # Panel cards (SpeedStepper, SettingsSheet)
 │   └── styles/
 │       └── css.ts          # Token system + the five themes, injected as one stylesheet
@@ -63,7 +63,10 @@ extension/                  # Static MV3 assets copied verbatim into dist-extens
   - `bun run build` - Build both targets
   - `bun run build:userscript` - Userscript only → `dist/glidevideo.user.js`
   - `bun run build:extension` - Firefox MV3 only → `dist-extension/`
-  - `bunx web-ext lint --source-dir dist-extension` - Validate the extension before publishing
+  - `bun run lint` - Run Biome checks on `src/`
+  - `bun run lint:fix` - Auto-fix Biome issues on `src/`
+  - `bun run lint:extension` - Validate the built extension with `web-ext lint`
+  - `bun run knip` - Check for unused files, exports, and dependencies
   - `bun run tsc` - Run TypeScript compiler checks
   - `bun run test` - Run Vitest regression tests
   - `bun run test:e2e` - Build the userscript and run the Chromium touch/CSS smoke test
@@ -96,19 +99,19 @@ extension/                  # Static MV3 assets copied verbatim into dist-extens
 
 ## Blunders
 - **Invisible chrome still takes taps**: `attachUIToVideo()` sets `wrap.style.display = "block"` on every attach, but `wrap` stays at `opacity: 0` until `showUI()` runs — and `showUI()` is gated behind `INTERACTION_TIMEOUT` against `lastRealUserEvent`, which starts at 0. So from page load until the user first revealed the UI, the top bar was invisible with `pointer-events: auto` on every control: a tap top-left silently changed playback speed. Fixed once at the shared point with `.mvc-ui-wrap:not(.mvc-shown) * { pointer-events: none }`, toggled by `showUI`/`hideUI` — not per control, because everything inside `wrap` opts *into* pointer-events and so everything has to opt back out.
-- **The lock shield cannot be a child of `wrap`**: `hideUI()` sets `wrap.style.display = "none"` after the fade, which took the shield with it — the screen lock silently stopped blocking gestures ~3.9s after being switched on while the button still read "locked". It now lives beside `wrap` in the fullscreen container, which makes it a tenth overlay that must appear in `VideoTransform.onFullScreenChange()`, `Controller.destroy()` *and* `isPointOnUI()`.
+- **The lock shield cannot be a child of `wrap`**: `hideUI()` sets `wrap.style.display = "none"` after the fade, which took the shield with it — the screen lock silently stopped blocking gestures ~3.9s after being switched on while the button still read "locked". It now lives beside `wrap` in the fullscreen container, alongside the other sibling overlays that must appear in `VideoTransform.reparentOverlays()`, `Controller.destroy()` *and* `isPointOnUI()`.
 - **Attribute selectors outrank plain classes**: `:root[data-mvc-left-hand="true"] .mvc-volume-bar` is (0,3,0) and beats `.mvc-volume-bar.visible` at (0,2,0), so in left-hand mode the rails never animated in — they sat at their hidden transform forever. Any `:root[data-…]` themed rule that sets a property a state class also sets has to restate the state class.
-- **`wrap` was never positioned by its own left/top**: both of its children are `position: fixed`, so ~140 lines of page-position maths (`_applyPagePosition`, `ensureUIInViewport`, `getViewportPageBounds`, `findScrollableParents` and the per-parent scroll listeners) moved nothing on screen. What actually tracks the video is the set of overlays that copy its bounding rect, via `ui.updateBrightnessOverlayPosition()`. Nested scroll containers are now covered by one capture-phase `scroll` listener on `window` — scroll events do not bubble, but they do capture.
+- **`wrap` was never positioned by its own left/top**: `.mvc-top-bar` inside `wrap` is `position: fixed`, so ~140 lines of page-position maths (`_applyPagePosition`, `ensureUIInViewport`, `getViewportPageBounds`, `findScrollableParents` and the per-parent scroll listeners) moved nothing on screen. What actually tracks the video is the set of overlays that copy its bounding rect, via `ui.updateBrightnessOverlayPosition()`. Nested scroll containers are now covered by one capture-phase `scroll` listener on `window` — scroll events do not bubble, but they do capture.
 - **Active-video re-evaluation must be event-driven, not one-shot**: `evaluateActive()` rejects videos on size, visibility and muted-ness — all of which change after the first pass. IntersectionObserver does *not* fire again when an element merely resizes or unmutes, so a video rejected at `INITIAL_EVAL_DELAY` was never reconsidered and the overlay never appeared until a page refresh. Fixed by routing every tracked video through `watchVideo()`/`unwatchVideo()`, which register an IntersectionObserver, a shared ResizeObserver, and capture-phase `play`/`loadedmetadata`/`volumechange` listeners together so they cannot drift apart. Media events do not bubble, so a delegated listener on an ancestor will not work.
 - **Debounce starvation**: `debounce()` takes a `maxWait`; without it a page that mutates continuously (ad reloads, live chat) resets the timer forever and the trailing call never runs.
 - **Rotation needs a fit-scale, not just a rotate**: `rotate(90deg)` alone turns a letterboxed portrait strip into a letterboxed landscape strip — strictly worse. `getRotationFitScale()` derives the extra scale from the intrinsic aspect vs the box aspect. It depends on `videoWidth`/`videoHeight`, so it must be recomputed on `loadedmetadata` and on every ResizeObserver tick.
 - **`el.isConnected === false` is not `!el.isConnected`**: the mutation walk deliberately skips only *explicitly* disconnected nodes; loosening it to a falsy check drops nodes whose `isConnected` is merely undefined.
-- **Every overlay lives outside `wrap`**: eight of them are appended straight to the fullscreen container, so each one has to be listed by hand in *both* `VideoTransform.onFullScreenChange()` (reparent) and `Controller.destroy()` (remove). `frameEl` was missing from both — the Frame theme's brackets were left behind in the old container on entering fullscreen, and leaked a node on re-injection. Adding a ninth overlay means editing both lists; collapsing them into one container would remove the whole class of bug.
+- **Every overlay lives outside `wrap`**: 10 sibling overlays are appended straight to the fullscreen container (11 top-level elements total with `wrap`), so each one has to be listed in `VideoTransform.reparentOverlays()` and `Controller.destroy()`. `frameEl` was previously missing from both — the Frame theme's brackets were left behind in the old container on entering fullscreen, and leaked a node on re-injection.
 - **Chrome must fade like chrome**: anything drawn over the picture permanently reads as distraction, however subtle. The Frame brackets are toggled with the controls via a `visible` class rather than left on.
 - **Early Exit Video Check**: Exiting early in `safeInit` if no video exists breaks SPAs (e.g. YouTube). Fixed by deferring initialization until a video is detected via a lightweight observer.
 - **Event Listener Cleanup**: All global listeners must be registered under an `AbortController` signal to prevent memory/closure leaks during SPA page transitions.
 - **Settings Sheet Landscape Overflow**: Viewport bottom overflows in landscape mode. Fixed by applying a flex scrollable container, dynamic max-height, and a landscape media query.
-- **Playback Speed & Time Persistence**: Speeds are stored in `localStorage` to persist across sessions, whereas Zoom and Ratio transforms are session-only to prevent unexpected zooming on new video loads. Playback position is persisted via a throttled `timeupdate` handler.
+- **Playback Speed & Time Persistence**: Speeds are stored via `storageGet`/`storageSet` (`GM_getValue`/`GM_setValue` or `browser.storage.local` in extension builds, with `localStorage` fallback) to persist across sessions, whereas Zoom and Ratio transforms are session-only to prevent unexpected zooming on new video loads. Playback position is persisted via a throttled `timeupdate` handler.
 - **Double Tap Fullscreen Reparenting**: Fullscreen state transitions require reparenting overlay containers to the active fullscreen element.
 - **Swipe Scroll passive Touch Handler**: Standard touchmove events for gestures must use `{ passive: false }` to allow `preventDefault()` and prevent page scrolling.
 - **Overriding Stylesheet Sizing**: Direct inline assignment of `scale(1) rotate(0deg)` to video elements overrides custom website styles. Apply inline transforms only if settings deviate from defaults.
@@ -123,6 +126,6 @@ extension/                  # Static MV3 assets copied verbatim into dist-extens
 - **Stable Video ID fallback**: `window.location.href.split('#')[0]` breaks hash-routed SPAs and DOM indexes shift. Strip query parameters using `URLSearchParams` on search/hash and build CSS-like paths for stable IDs.
 - **Numeric Video ID LRU Eviction**: Pure numeric video IDs are sorted numerically rather than by insertion order. Fixed by prefixing keys in `positions` with `_` to guarantee insertion-order based LRU eviction, while maintaining backward compatibility.
 - **Standalone Video Page Layout Collapse**: Setting `container.style.position = 'relative'` on `document.body` breaks browser UA stylesheets on direct video URLs (`.mp4`), collapsing absolute-positioned videos to 0 height. Fixed by skipping `position: relative` assignment when `container` is `document.body` or `document.documentElement`.
-- **Media Event Listener Cleanup in VideoTransform**: `destroy()` and `onActiveVideoChanged()` must clean up the complete array of video events (`ended`, `play`, `pause`, `ratechange`, `click`, `timeupdate`, `durationchange`, `progress`, `seeking`, `seeked`) to prevent listener leaks across SPA video changes.
+- **Media Event Listener Cleanup in VideoTransform**: `destroy()` and `onActiveVideoChanged()` must clean up the complete array of video events (`ended`, `play`, `pause`, `ratechange`, `click`, `timeupdate`, `durationchange`, `progress`, `seeking`, `seeked`, `loadedmetadata`, `loadstart`, `emptied`) to prevent listener leaks across SPA video changes.
 - **Pointer Capture Freeze & EventBus Array Splice**: `lostpointercapture` must be handled during touch scrubbing to prevent `isDragging` state from freezing progress bar updates on system popups/gestures. In `EventBus`, use in-place `splice` for unsubscribing to guarantee clean removal without generic type mismatches.
 - **Paused Ratechange Loop**: Mutating `video.playbackRate` on `ratechange` while `video.paused` is true forces mobile browsers to unpause playback. Fixed by checking `if (!video.paused)` before executing rate overrides on `ratechange`.

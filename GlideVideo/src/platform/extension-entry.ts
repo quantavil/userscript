@@ -10,8 +10,20 @@ import { Controller } from "../core/Controller";
 const api: any =
 	(globalThis as any).browser ?? (globalThis as any).chrome ?? undefined;
 
+function getTopFrameHostname(): string {
+	try {
+		if (window.top !== window && document.referrer) {
+			return new URL(document.referrer).hostname;
+		}
+	} catch {}
+	return "";
+}
+
 async function boot() {
-	if (!api?.storage?.local) return;
+	if (!api?.storage?.local) {
+		new Controller();
+		return;
+	}
 
 	let cache: Record<string, any> = {};
 	try {
@@ -45,7 +57,13 @@ async function boot() {
 	} catch {}
 
 	const hostname = window.location?.hostname ?? "";
-	if (hostname && cache[`disabled_${hostname}`]) return;
+	const topHostname = getTopFrameHostname();
+	if (
+		(hostname && cache[`disabled_${hostname}`]) ||
+		(topHostname && cache[`disabled_${topHostname}`])
+	) {
+		return;
+	}
 
 	new Controller();
 }

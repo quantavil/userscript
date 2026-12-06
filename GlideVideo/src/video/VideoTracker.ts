@@ -23,7 +23,11 @@ export class VideoTracker {
 	public mutationObserver?: MutationObserver;
 	public resizeObserver?: ResizeObserver;
 	public shadowObservers = new Map<ShadowRoot, MutationObserver>();
+	private hostToShadows = new WeakMap<Element, Set<ShadowRoot>>();
 	private originalAttachShadow?: typeof Element.prototype.attachShadow;
+	private patchedAttachShadow?: typeof Element.prototype.attachShadow;
+	private initialEvalTimer?: ReturnType<typeof setTimeout>;
+	private walkTimer?: ReturnType<typeof setTimeout>;
 	private readonly adapter: VideoAdapter = getVideoAdapter();
 	private readonly onMediaEvent = () => this.debouncedEvaluate();
 
@@ -42,7 +46,12 @@ export class VideoTracker {
 
 	public init() {
 		this.setupObservers();
-		setTimeout(() => this.evaluateActive(), MVC_CONFIG.INITIAL_EVAL_DELAY);
+		this.initialEvalTimer = setTimeout(() => {
+			this.initialEvalTimer = undefined;
+			if (!this.store.abortController?.signal?.aborted) {
+				this.evaluateActive();
+			}
+		}, MVC_CONFIG.INITIAL_EVAL_DELAY);
 	}
 
 	/**
@@ -79,6 +88,16 @@ export class VideoTracker {
 	}
 
 	public destroy() {
+		if (this.initialEvalTimer !== undefined) {
+			clearTimeout(this.initialEvalTimer);
+			this.initialEvalTimer = undefined;
+		}
+		if (this.walkTimer !== undefined) {
+			clearTimeout(this.walkTimer);
+			this.walkTimer = undefined;
+		}
+		this.pendingAddedElements = [];
+		this.isWalkScheduled = false;
 		this.debouncedEvaluate.cancel?.();
 		if (this.intersectionObserver) this.intersectionObserver.disconnect();
 		if (this.mutationObserver) this.mutationObserver.disconnect();
@@ -92,43 +111,79 @@ export class VideoTracker {
 			REEVALUATE_ON.forEach((ev) => v.removeEventListener(ev, this.onMediaEvent));
 		});
 		this.watched.clear();
-		if (this.originalAttachShadow) {
+		if (
+			this.originalAttachShadow &&
+			Element.prototype.attachShadow === this.patchedAttachShadow
+		) {
 			Element.prototype.attachShadow = this.originalAttachShadow;
-			this.originalAttachShadow = undefined;
 		}
+		this.originalAttachShadow = undefined;
+		this.patchedAttachShadow = undefined;
+	}
+
+	private getEligibleMetrics(
+		v: HTMLVideoElement,
+	): { area: number; rect: DOMRect } | null {
+		if (getComputedStyle(v).visibility === "hidden") return null;
+		if (this.adapter.shouldIgnoreVideo(v)) return null;
+
+		const r = v.getBoundingClientRect();
+		// Active GlideVideo rotation/zoom-out transforms can shrink getBoundingClientRect()
+		// below thresholds; use layout box size as a floor for the active transformed video.
+		let width = r.width;
+		let height = r.height;
+		if (v === this.store.activeVideo) {
+			const t = this.store.settings?.transform;
+			if (t && (t.zoom < 1 || (t.rot || 0) % 180 !== 0)) {
+				width = Math.max(width, v.clientWidth || 0);
+				height = Math.max(height, v.clientHeight || 0);
+			}
+		}
+
+		const area = width * height;
+		if (
+			area < MVC_CONFIG.MIN_VIDEO_AREA ||
+			height < MVC_CONFIG.MIN_VIDEO_HEIGHT
+		) {
+			return null;
+		}
+
+		if (
+			v.closest?.("a") &&
+			(width < MVC_CONFIG.LINKED_VIDEO_MIN_WIDTH ||
+				height < MVC_CONFIG.LINKED_VIDEO_MIN_HEIGHT)
+		) {
+			return null;
+		}
+
+		if (height < MVC_CONFIG.SMALL_MUTED_VIDEO_HEIGHT && v.muted) {
+			return null;
+		}
+
+		return { area, rect: r };
 	}
 
 	// ── Active-video selection ──────────────────────────────────────────────
 	public evaluateActive() {
+		if (this.store.abortController?.signal?.aborted) return;
+
 		if (
 			this.store.activeVideo &&
 			isPlaying(this.store.activeVideo) &&
 			this.store.activeVideo.isConnected &&
 			this.store.visibleVideos.has(this.store.activeVideo)
 		) {
-			const active = this.store.activeVideo;
-			const isHidden = getComputedStyle(active).visibility === "hidden";
-			const ignored = this.adapter.shouldIgnoreVideo(active);
-			const r = active.getBoundingClientRect();
-			const area = r.width * r.height;
-			const linkedInvalid =
-				Boolean(active.closest?.("a")) &&
-				(r.width < MVC_CONFIG.LINKED_VIDEO_MIN_WIDTH ||
-					r.height < MVC_CONFIG.LINKED_VIDEO_MIN_HEIGHT);
-			const smallMuted =
-				r.height < MVC_CONFIG.SMALL_MUTED_VIDEO_HEIGHT && active.muted;
-
-			if (
-				!isHidden &&
-				!ignored &&
-				!linkedInvalid &&
-				!smallMuted &&
-				area >= MVC_CONFIG.MIN_VIDEO_AREA &&
-				r.height > MVC_CONFIG.MIN_VIDEO_HEIGHT &&
-				r.bottom > 0 &&
-				r.top < window.innerHeight
-			) {
-				return;
+			const metrics = this.getEligibleMetrics(this.store.activeVideo);
+			if (metrics) {
+				const { rect: r } = metrics;
+				if (
+					r.bottom > 0 &&
+					r.top < window.innerHeight &&
+					(r.right === undefined || r.right > 0) &&
+					(r.left === undefined || r.left < window.innerWidth)
+				) {
+					return;
+				}
 			}
 		}
 
@@ -141,30 +196,10 @@ export class VideoTracker {
 				this.store.visibleVideos.delete(v);
 				continue;
 			}
-			if (getComputedStyle(v).visibility === "hidden") continue;
+			const metrics = this.getEligibleMetrics(v);
+			if (!metrics) continue;
 
-			const r = v.getBoundingClientRect();
-			const area = r.width * r.height;
-
-			if (
-				area < MVC_CONFIG.MIN_VIDEO_AREA ||
-				r.height < MVC_CONFIG.MIN_VIDEO_HEIGHT
-			)
-				continue;
-
-			// Skip small preview thumbnails inside links, but allow large players wrapped in <a>
-			if (v.closest("a")) {
-				if (
-					r.width < MVC_CONFIG.LINKED_VIDEO_MIN_WIDTH ||
-					r.height < MVC_CONFIG.LINKED_VIDEO_MIN_HEIGHT
-				) {
-					continue;
-				}
-			}
-			if (this.adapter.shouldIgnoreVideo(v)) continue;
-			if (r.height < MVC_CONFIG.SMALL_MUTED_VIDEO_HEIGHT && v.muted) continue;
-
-			const score = area + (isPlaying(v) ? viewArea * 2 : 0);
+			const score = metrics.area + (isPlaying(v) ? viewArea * 2 : 0);
 			if (score > bestScore) {
 				best = v;
 				bestScore = score;
@@ -186,6 +221,10 @@ export class VideoTracker {
 		// A video growing into eligibility fires no IntersectionObserver entry
 		this.resizeObserver = new ResizeObserver(() => this.debouncedEvaluate());
 		findAllVideos(document).forEach((v) => this.watchVideo(v));
+		// Watch videos inside pre-init (including closed) shadow roots
+		for (const shadowRoot of this.shadowObservers.keys()) {
+			findAllVideos(shadowRoot).forEach((v) => this.watchVideo(v));
+		}
 
 		this.mutationObserver = new MutationObserver((m) => this.handleMutation(m));
 		const root = document.body || document.documentElement;
@@ -230,9 +269,31 @@ export class VideoTracker {
 	private isWalkScheduled = false;
 
 	public handleMutation(mutations: MutationRecord[]) {
+		if (this.store.abortController?.signal?.aborted) return;
+
 		let activeVideoRemoved = false;
 		let removedNodesPresent = false;
 		let attributeChanged = false;
+
+		// Collect videos and elements re-added in the same mutation batch so DOM
+		// reparenting (including closed shadow-root hosts) does not tear down activeVideo.
+		const readdedVideos = new Set<HTMLVideoElement>();
+		const readdedElements = new Set<HTMLElement>();
+		mutations.forEach((mutation) => {
+			if (mutation.type !== "attributes" && mutation.addedNodes.length) {
+				mutation.addedNodes.forEach((node) => {
+					if (node.nodeType === 1) {
+						const el = node as HTMLElement;
+						this.pendingAddedElements.push(el);
+						if (el.isConnected !== false) {
+							readdedElements.add(el);
+							findAllVideos(el).forEach((v) => readdedVideos.add(v));
+							this.collectTrackedShadowVideos(el, readdedVideos, readdedElements);
+						}
+					}
+				});
+			}
+		});
 
 		mutations.forEach((mutation) => {
 			if (mutation.type === "attributes") {
@@ -240,6 +301,7 @@ export class VideoTracker {
 				if (
 					target.tagName === "VIDEO" ||
 					target.querySelector?.("video") ||
+					this.hostToShadows.has(target) ||
 					(this.store.activeVideo && target.contains?.(this.store.activeVideo))
 				) {
 					attributeChanged = true;
@@ -247,22 +309,23 @@ export class VideoTracker {
 				return;
 			}
 
-			if (mutation.addedNodes.length) {
-				mutation.addedNodes.forEach((node) => {
-					if (node.nodeType === 1) {
-						this.pendingAddedElements.push(node as HTMLElement);
-					}
-				});
-			}
 			if (mutation.removedNodes.length) {
 				mutation.removedNodes.forEach((node) => {
 					if (node.nodeType === 1) {
 						const el = node as HTMLElement;
-						this.cleanupShadowObserversFor(el);
 						const videos = findAllVideos(el);
-						if (videos.length) {
-							removedNodesPresent = true;
-							videos.forEach((v) => {
+						const closedShadowVideos = this.cleanupShadowObserversFor(
+							el,
+							readdedElements,
+						);
+						const allRemoved =
+							closedShadowVideos.length > 0
+								? [...videos, ...closedShadowVideos]
+								: videos;
+						if (allRemoved.length) {
+							allRemoved.forEach((v) => {
+								if (readdedVideos.has(v)) return;
+								removedNodesPresent = true;
 								this.unwatchVideo(v);
 								this.store.visibleVideos.delete(v);
 								if (v === this.store.activeVideo) activeVideoRemoved = true;
@@ -290,8 +353,13 @@ export class VideoTracker {
 			// setTimeout rather than requestAnimationFrame: rAF is paused in
 			// hidden tabs, which would stall discovery of videos added while
 			// the page is backgrounded
-			setTimeout(() => {
+			this.walkTimer = setTimeout(() => {
+				this.walkTimer = undefined;
 				this.isWalkScheduled = false;
+				if (this.store.abortController?.signal?.aborted) {
+					this.pendingAddedElements = [];
+					return;
+				}
 				const elements = this.pendingAddedElements;
 				this.pendingAddedElements = [];
 				let videoAdded = false;
@@ -323,6 +391,7 @@ export class VideoTracker {
 			if (node.nodeType === 1) {
 				const el = node as HTMLElement;
 				if (el.shadowRoot) {
+					this.trackShadowHost(el, el.shadowRoot);
 					this.setupShadowRootObserver(el.shadowRoot);
 					walk(el.shadowRoot);
 				}
@@ -337,7 +406,20 @@ export class VideoTracker {
 		walk(root);
 	}
 
+	private trackShadowHost(host: Element, shadowRoot: ShadowRoot) {
+		let set = this.hostToShadows.get(host);
+		if (!set) {
+			set = new Set();
+			this.hostToShadows.set(host, set);
+		}
+		set.add(shadowRoot);
+	}
+
 	public setupShadowRootObserver(shadowRoot: ShadowRoot) {
+		const host = (shadowRoot as any).host as Element | undefined;
+		if (host) {
+			this.trackShadowHost(host, shadowRoot);
+		}
 		if (this.shadowObservers.has(shadowRoot)) {
 			if (this.store.isInitialized) {
 				findAllVideos(shadowRoot).forEach((v) => this.watchVideo(v));
@@ -345,6 +427,7 @@ export class VideoTracker {
 			return;
 		}
 		const observer = new MutationObserver((m) => {
+			if (this.store.abortController?.signal?.aborted) return;
 			if (!this.store.isInitialized) {
 				if (shadowRoot.querySelector("video")) {
 					this.eventBus.emit("controller:init-requested", undefined);
@@ -368,7 +451,12 @@ export class VideoTracker {
 				this.handleMutation(m);
 			}
 		});
-		observer.observe(shadowRoot, { childList: true, subtree: true });
+		observer.observe(shadowRoot, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["style", "class", "hidden"],
+		});
 		this.shadowObservers.set(shadowRoot, observer);
 
 		if (this.store.isInitialized) {
@@ -391,41 +479,93 @@ export class VideoTracker {
 		const originalAttachShadow = this.originalAttachShadow;
 		const newAttachShadow = function (this: Element, init: ShadowRootInit) {
 			const shadowRoot = originalAttachShadow.call(this, init);
-			try {
-				if (init) {
-					setTimeout(() => {
-						const instance = window.__MVC_INSTANCE;
-						if (instance && instance.videoTracker) {
-							instance.videoTracker.setupShadowRootObserver(shadowRoot);
-						}
-					}, 0);
-				}
-			} catch (e) {
-				console.error("[MVC] Error observing dynamic shadow root:", e);
+			if (init) {
+				setTimeout(() => {
+					const instance = window.__MVC_INSTANCE;
+					if (
+						instance?.videoTracker &&
+						!instance.store?.abortController?.signal?.aborted
+					) {
+						instance.videoTracker.trackShadowHost(this, shadowRoot);
+						instance.videoTracker.setupShadowRootObserver(shadowRoot);
+					}
+				}, 0);
 			}
 			return shadowRoot;
 		};
 		(newAttachShadow as any).__mvc_patched = true;
+		this.patchedAttachShadow = newAttachShadow;
 		(proto as { attachShadow: any }).attachShadow = newAttachShadow;
 	}
 
-	private cleanupShadowObserversFor(element: HTMLElement) {
+	private collectTrackedShadowVideos(
+		element: HTMLElement,
+		videos: Set<HTMLVideoElement>,
+		elements: Set<HTMLElement>,
+	) {
 		const walk = (node: Node) => {
-			if (node.nodeType === Node.ELEMENT_NODE) {
+			if (node.nodeType === 1) {
 				const el = node as HTMLElement;
-				if (el.shadowRoot) {
-					const observer = this.shadowObservers.get(el.shadowRoot);
-					if (observer) {
-						observer.disconnect();
-						this.shadowObservers.delete(el.shadowRoot);
+				elements.add(el);
+				const trackedRoots = this.hostToShadows.get(el);
+				if (trackedRoots) {
+					for (const root of trackedRoots) {
+						findAllVideos(root).forEach((v) => videos.add(v));
+						walk(root);
 					}
-					walk(el.shadowRoot);
 				}
 			}
-			for (let i = 0; i < node.childNodes.length; i++) {
-				walk(node.childNodes[i]);
+			const children = (node as any).childNodes;
+			if (children) {
+				for (let i = 0; i < children.length; i++) {
+					walk(children[i]);
+				}
 			}
 		};
 		walk(element);
+	}
+
+	private cleanupShadowObserversFor(
+		element: HTMLElement,
+		readdedElements?: Set<HTMLElement>,
+	): HTMLVideoElement[] {
+		const collectedVideos: HTMLVideoElement[] = [];
+		const detachShadowRoot = (shadowRoot: ShadowRoot) => {
+			const observer = this.shadowObservers.get(shadowRoot);
+			if (observer) {
+				observer.disconnect();
+				this.shadowObservers.delete(shadowRoot);
+			}
+			collectedVideos.push(...findAllVideos(shadowRoot));
+			walk(shadowRoot);
+		};
+		const walk = (node: Node) => {
+			if (node.nodeType === 1) {
+				const el = node as HTMLElement;
+				if (readdedElements?.has(el)) return;
+				const handledRoots = new Set<ShadowRoot>();
+				if (el.shadowRoot) {
+					handledRoots.add(el.shadowRoot);
+					detachShadowRoot(el.shadowRoot);
+				}
+				const trackedRoots = this.hostToShadows.get(el);
+				if (trackedRoots) {
+					for (const root of trackedRoots) {
+						if (!handledRoots.has(root)) {
+							detachShadowRoot(root);
+						}
+					}
+					this.hostToShadows.delete(el);
+				}
+			}
+			const children = (node as any).childNodes;
+			if (children) {
+				for (let i = 0; i < children.length; i++) {
+					walk(children[i]);
+				}
+			}
+		};
+		walk(element);
+		return collectedVideos;
 	}
 }

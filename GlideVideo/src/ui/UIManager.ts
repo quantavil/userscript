@@ -59,6 +59,11 @@ export class UIManager {
 		this.setupSubscriptions();
 	}
 
+	public destroy() {
+		clearTimeout(this.rotateTimer);
+		this.rotateTimer = undefined;
+	}
+
 	public init() {
 		applyTheme(this.store.settings.theme);
 		this.applyLeftHandModeUI();
@@ -122,8 +127,8 @@ export class UIManager {
 				this.updateRotationUI();
 			}
 		});
-		this.eventBus.on("video:double-tap-skipped", ({ side, x, y, seconds }) => {
-			this.showDoubleTapOverlay(side, x, y, seconds);
+		this.eventBus.on("video:double-tap-skipped", ({ side, seconds }) => {
+			this.showDoubleTapOverlay(side, seconds);
 		});
 		this.eventBus.on("ui:volume-changed", ({ volume }) => {
 			this.showVolumeBar(volume);
@@ -186,7 +191,7 @@ export class UIManager {
 
 		// Make sure wrap doesn't swallow touches for standard video control gestures
 		wrap.style.cssText =
-			"position:fixed; inset:0; z-index:2147483647; pointer-events:none; display:none; opacity:0; transition:opacity .35s ease;";
+			"position:fixed; inset:0; z-index:2147483647; pointer-events:none; display:none; opacity:0;";
 
 		// Append full-screen components directly
 		const container = getFullscreenContainer();
@@ -280,6 +285,8 @@ export class UIManager {
 		this.settingsBtn = settingsBtn;
 		settingsBtn.className = "mvc-settings-btn";
 		settingsBtn.setAttribute("aria-label", "Settings");
+		settingsBtn.setAttribute("aria-haspopup", "dialog");
+		settingsBtn.setAttribute("aria-expanded", "false");
 		settingsBtn.style.pointerEvents = "auto";
 		settingsBtn.appendChild(this.getIcon("settings"));
 		settingsBtn.onclick = (e) => {
@@ -484,9 +491,10 @@ export class UIManager {
 			}, MVC_CONFIG.LONG_PRESS_DURATION_MS);
 		};
 		const cancel = () => clearTimeout(this.rotateTimer);
-		btn.addEventListener("pointerdown", start);
+		const signal = this.store.abortController.signal;
+		btn.addEventListener("pointerdown", start, { signal });
 		["pointerup", "pointerleave", "pointercancel"].forEach((ev) =>
-			btn.addEventListener(ev, cancel),
+			btn.addEventListener(ev, cancel, { signal }),
 		);
 	}
 
@@ -515,9 +523,17 @@ export class UIManager {
 		}
 
 		menuEl.classList.add("visible");
+		menuEl.setAttribute("aria-hidden", "false");
 		anchorEl.classList.add("visible");
+		anchorEl.setAttribute("aria-expanded", "true");
+		this.clearCollapseTimer();
 		this.showBackdrop();
 		this.updateModalState();
+
+		const closeBtn = menuEl.querySelector(
+			".mvc-settings-close-btn",
+		) as HTMLElement | null;
+		closeBtn?.focus?.();
 
 		clearTimeout(this.store.timers.hide);
 	}
@@ -528,15 +544,27 @@ export class UIManager {
 	}
 
 	public hideAllMenus() {
+		let shouldRestoreFocus = false;
 		if (
 			this.settingsSheet &&
 			this.settingsSheet.dom.classList.contains("visible")
 		) {
+			shouldRestoreFocus = this.settingsSheet.dom.contains(
+				document.activeElement,
+			);
 			this.settingsSheet.dom.classList.remove("visible");
+			this.settingsSheet.dom.setAttribute("aria-hidden", "true");
 			this.settingsBtn?.classList.remove("visible");
+			this.settingsBtn?.setAttribute("aria-expanded", "false");
 		}
 		if (this.backdrop) this.backdrop.classList.remove("visible");
 		this.updateModalState();
+		if (shouldRestoreFocus) {
+			if (this.controlsRow?.classList.contains("collapsed")) {
+				this.expandControlsRow();
+			}
+			this.settingsBtn?.focus?.();
+		}
 		this.eventBus.emit("control:visibility-requested", { visible: true });
 		this.resetCollapseTimer();
 	}
@@ -545,6 +573,9 @@ export class UIManager {
 		const isModalOpen = Boolean(
 			this.settingsSheet && this.settingsSheet.dom.classList.contains("visible"),
 		);
+		document.querySelectorAll?.(".mvc-modal-open")?.forEach((el) => {
+			el.classList.remove("mvc-modal-open");
+		});
 		const container = getFullscreenContainer();
 		if (container) {
 			container.classList.toggle("mvc-modal-open", isModalOpen);
@@ -622,11 +653,15 @@ export class UIManager {
 		);
 
 		if (this.backdrop) {
-			this.backdrop.addEventListener("click", (e) => {
-				e.preventDefault();
-				e.stopPropagation();
-				this.hideAllMenus();
-			});
+			this.backdrop.addEventListener(
+				"click",
+				(e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					this.hideAllMenus();
+				},
+				{ signal: this.store.abortController.signal },
+			);
 		}
 	}
 
@@ -734,8 +769,6 @@ export class UIManager {
 
 	public showDoubleTapOverlay(
 		side: "left" | "right",
-		x: number,
-		y: number,
 		seconds: number,
 	) {
 		if (!this.doubleTapContainer || !this.store.activeVideo) return;
@@ -867,10 +900,17 @@ export class UIManager {
 			return;
 		}
 		const rect = this.store.activeVideo.getBoundingClientRect();
-		const pad = 16;
-		const top = clamp(rect.top + pad, pad, window.innerHeight - 50);
-		const left = clamp(rect.left + pad, pad, window.innerWidth - pad);
-		const width = Math.max(0, rect.width - pad * 2);
+		const pad = window.innerWidth <= 480 ? 8 : 16;
+		const top = clamp(rect.top + pad, pad, Math.max(pad, window.innerHeight - 50));
+		const left = clamp(
+			rect.left + pad,
+			pad,
+			Math.max(pad, window.innerWidth - pad),
+		);
+		const width = Math.min(
+			Math.max(0, rect.width - pad * 2),
+			Math.max(0, window.innerWidth - left - pad),
+		);
 
 		this.topBar.style.top = `${top}px`;
 		this.topBar.style.left = `${left}px`;

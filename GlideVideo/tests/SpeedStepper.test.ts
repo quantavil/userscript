@@ -96,4 +96,24 @@ describe("SpeedStepper Component", () => {
     valEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     expect(playPauseSpy).toHaveBeenCalled();
   });
+
+  it("should adjust speed via keyboard Enter and Space on dec/inc buttons and FAB", () => {
+    const rateSpy = vi.fn();
+    eventBus.on("video:rate-change-requested", rateSpy);
+
+    const incBtn = stepper.dom.querySelector(".mvc-btn-inc") as HTMLButtonElement;
+    const decBtn = stepper.dom.querySelector(".mvc-btn-dec") as HTMLButtonElement;
+    const fabBtn = stepper.dom.querySelector(".mvc-speed-fab") as HTMLButtonElement;
+
+    incBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(rateSpy).toHaveBeenLastCalledWith({ rate: 1.1, saveToSettings: true });
+
+    decBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+    expect(rateSpy).toHaveBeenLastCalledWith({ rate: 0.9, saveToSettings: true });
+
+    store.saveSetting("minimalSpeedFab", true);
+    video.playbackRate = 1.0;
+    fabBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(rateSpy).toHaveBeenLastCalledWith({ rate: 1.1, saveToSettings: true });
+  });
 });

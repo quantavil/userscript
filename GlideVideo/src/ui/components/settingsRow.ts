@@ -17,8 +17,17 @@ export function settingsRow(
 
 	const labelEl = document.createElement("label");
 	labelEl.className = "mvc-settings-label";
+	labelEl.id = `${id}-label`;
 	labelEl.textContent = label;
 	labelEl.htmlFor = id;
+	control.setAttribute("aria-labelledby", labelEl.id);
+	if (control.getAttribute("role") === "switch") {
+		labelEl.addEventListener("click", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			control.click();
+		});
+	}
 
 	row.append(labelEl, control);
 	return row;

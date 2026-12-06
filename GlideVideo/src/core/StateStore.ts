@@ -2,7 +2,7 @@ import { MVC_CONFIG } from "../config";
 import type { EventBus } from "../events/EventBus";
 import { GestureCoordinator } from "../gestures/GestureCoordinator";
 import { MVC_THEMES } from "../ui/styles/css";
-import { isPointOnUI, shouldBlockGestures } from "../utils";
+import { clamp, isPointOnUI, shouldBlockGestures } from "../utils";
 
 export interface Settings {
 	skipSeconds: number;
@@ -98,6 +98,7 @@ export class StateStore {
 	public settings!: Settings;
 	public timers: Record<string, any> = {};
 	public readonly abortController = new AbortController();
+	private readonly dirtySettings = new Set<string>();
 
 	private readonly videoMetadata = new WeakMap<
 		HTMLVideoElement,
@@ -141,7 +142,7 @@ export class StateStore {
 					if (this.activeVideo) {
 						this.saveVideoPosition(this.activeVideo);
 					}
-					this.flushSettings();
+					this.flushSettings(true);
 				},
 				{ capture: true, signal: this.abortController.signal },
 			),
@@ -152,10 +153,12 @@ export class StateStore {
 		try {
 			if (typeof GM_getValue !== "undefined") {
 				const v = GM_getValue(key);
-				return v === undefined ? fallback : v;
+				return v === undefined || v === null ? fallback : v;
 			}
 			const v = localStorage.getItem(key);
-			return v === null ? fallback : JSON.parse(v);
+			if (v === null) return fallback;
+			const parsed = JSON.parse(v);
+			return parsed === undefined || parsed === null ? fallback : parsed;
 		} catch (e) {
 			return fallback;
 		}
@@ -209,13 +212,28 @@ export class StateStore {
 
 	public clearAllVideoPositions(): void {
 		this.positions = {};
-		this.storageSet(this.getStorageKey("positions"), {});
 		try {
 			if (typeof GM_deleteValue !== "undefined") {
 				GM_deleteValue(this.getStorageKey("positions"));
 			}
 			localStorage.removeItem(this.getStorageKey("positions"));
 		} catch {}
+	}
+
+	private readNumberSetting(
+		key: string,
+		fallback: number,
+		min: number,
+		max: number,
+	): number {
+		const raw = this.storageGet(this.getStorageKey(key), fallback);
+		if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
+		return clamp(raw, min, max);
+	}
+
+	private readBoolSetting(key: string, fallback: boolean): boolean {
+		const raw = this.storageGet(this.getStorageKey(key), fallback);
+		return typeof raw === "boolean" ? raw : fallback;
 	}
 
 	// ── Settings persistence ────────────────────────────────────────────────
@@ -227,50 +245,43 @@ export class StateStore {
 				MVC_CONFIG.SPEED_DEFAULT,
 			);
 		}
+		if (typeof savedRate !== "number" || !Number.isFinite(savedRate)) {
+			savedRate = MVC_CONFIG.SPEED_DEFAULT;
+		} else {
+			savedRate = clamp(savedRate, MVC_CONFIG.SPEED_MIN, MVC_CONFIG.SPEED_MAX);
+		}
 
 		const rawTheme = this.storageGet(this.getStorageKey("theme"), "contrast");
 		// "halo" was removed (replaced by ember/abyss/volt) — migrate survivors.
 		const migratedTheme = rawTheme === "halo" ? "ember" : rawTheme;
-		const theme = (MVC_THEMES as readonly string[]).includes(migratedTheme)
-			? migratedTheme
-			: "contrast";
+		const theme =
+			typeof migratedTheme === "string" &&
+			(MVC_THEMES as readonly string[]).includes(migratedTheme)
+				? migratedTheme
+				: "contrast";
 
 		this.settings = {
-			skipSeconds: this.storageGet(
-				this.getStorageKey("skipSeconds"),
+			skipSeconds: this.readNumberSetting(
+				"skipSeconds",
 				MVC_CONFIG.SKIP_DEFAULT,
+				MVC_CONFIG.SKIP_MIN,
+				MVC_CONFIG.SKIP_MAX,
 			),
-			defaultSpeed: this.storageGet(
-				this.getStorageKey("defaultSpeed"),
+			defaultSpeed: this.readNumberSetting(
+				"defaultSpeed",
 				MVC_CONFIG.SPEED_DEFAULT,
+				MVC_CONFIG.SPEED_MIN,
+				MVC_CONFIG.SPEED_MAX,
 			),
 			lastRate: savedRate,
 			theme,
 			transform: { ratio: "fit", zoom: 1, rot: 0 },
-			gesturesEnabled: this.storageGet(
-				this.getStorageKey("gesturesEnabled"),
-				true,
-			),
-			scrollCompatibility: this.storageGet(
-				this.getStorageKey("scrollCompatibility"),
-				true,
-			),
-			rememberPlayback: this.storageGet(
-				this.getStorageKey("rememberPlayback"),
-				true,
-			),
-			progressBarEnabled: this.storageGet(
-				this.getStorageKey("progressBarEnabled"),
-				false,
-			),
-			minimalSpeedFab: this.storageGet(
-				this.getStorageKey("minimalSpeedFab"),
-				false,
-			),
-			leftHandMode: this.storageGet(
-				this.getStorageKey("leftHandMode"),
-				false,
-			),
+			gesturesEnabled: this.readBoolSetting("gesturesEnabled", true),
+			scrollCompatibility: this.readBoolSetting("scrollCompatibility", true),
+			rememberPlayback: this.readBoolSetting("rememberPlayback", true),
+			progressBarEnabled: this.readBoolSetting("progressBarEnabled", false),
+			minimalSpeedFab: this.readBoolSetting("minimalSpeedFab", false),
+			leftHandMode: this.readBoolSetting("leftHandMode", false),
 		};
 	}
 
@@ -288,33 +299,46 @@ export class StateStore {
 			return; // Do not persist transform in localStorage
 		}
 
+		this.dirtySettings.add(key);
 		clearTimeout(this.timers[`save_${key}`]);
 		this.timers[`save_${key}`] = setTimeout(() => {
+			delete this.timers[`save_${key}`];
+			this.dirtySettings.delete(key);
 			const storageKey =
 				key === "lastRate" ? this.getDomainSpeedKey() : this.getStorageKey(key);
 			this.storageSet(storageKey, val);
 		}, MVC_CONFIG.STORAGE_DEBOUNCE_MS) as any;
 	}
 
-	public flushSettings() {
+	public flushSettings(onlyDirty = false) {
 		if (!this.settings) return;
-		for (const key of Object.keys(this.settings)) {
+		const keys = onlyDirty
+			? Array.from(this.dirtySettings)
+			: Object.keys(this.settings);
+		for (const key of keys) {
 			if (key === "transform") continue; // Do not persist transform in localStorage
 			clearTimeout(this.timers[`save_${key}`]);
+			delete this.timers[`save_${key}`];
+			this.dirtySettings.delete(key);
 			const storageKey =
 				key === "lastRate" ? this.getDomainSpeedKey() : this.getStorageKey(key);
 			this.storageSet(storageKey, this.settings[key]);
 		}
 	}
 
+	private readPositionsMap(): Record<string, number> {
+		const raw = this.storageGet(this.getStorageKey("positions"), {});
+		return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+	}
+
 	public getVideoPosition(video: HTMLVideoElement): number {
 		if (!this.settings.rememberPlayback) return 0;
 		try {
-			const positions = this.storageGet(this.getStorageKey("positions"), {});
+			const positions = this.readPositionsMap();
 			const id = this.getVideoId(video);
 			// Backward compatibility: read both prefixed and legacy non-prefixed keys
 			const time = positions[`_${id}`] ?? positions[id];
-			if (typeof time === "number") {
+			if (typeof time === "number" && Number.isFinite(time) && time > 0) {
 				if (
 					video.duration &&
 					time >= video.duration - MVC_CONFIG.POSITION_SAVE_END_BUFFER
@@ -331,13 +355,13 @@ export class StateStore {
 		const time = video.currentTime;
 		if (
 			time === undefined ||
-			Number.isNaN(time) ||
+			!Number.isFinite(time) ||
 			time < MVC_CONFIG.POSITION_SAVE_MIN_TIME
 		)
 			return;
 		try {
 			const key = this.getStorageKey("positions");
-			const positions = this.storageGet(key, {});
+			const positions = this.readPositionsMap();
 			const id = this.getVideoId(video);
 			const storageId = `_${id}`;
 
@@ -381,11 +405,7 @@ export class StateStore {
 			if (!cleanPath) {
 				id = url;
 			} else {
-				const delimiter = url.includes("#")
-					? url.endsWith("#")
-						? ""
-						: "#"
-					: "#";
+				const delimiter = url.endsWith("#") ? "" : "#";
 				id = url + delimiter + cleanPath;
 			}
 		}
@@ -438,15 +458,23 @@ function cleanUrl(urlStr: string): string {
 
 		let hash = url.hash;
 		if (hash) {
-			// Normalize ampersand parameters in hash if there is no question mark (e.g. #/route&t=10)
-			if (!hash.includes("?") && hash.includes("&") && hash.includes("=")) {
-				const firstAmp = hash.indexOf("&");
-				hash = hash.substring(0, firstAmp) + "?" + hash.substring(firstAmp + 1);
-			}
+			const qIdx = hash.indexOf("?");
+			let route = qIdx !== -1 ? hash.slice(0, qIdx) : hash;
+			let query = qIdx !== -1 ? hash.slice(qIdx + 1) : "";
 
-			const parts = hash.split("?");
-			const route = parts[0];
-			const query = parts[1];
+			// Normalize ampersand parameters in hash if there is no question mark
+			// (e.g. #t=10&autoplay=1 or #/route&t=10).
+			if (!query && hash.includes("&") && hash.includes("=")) {
+				const body = hash.slice(1);
+				if (!body.includes("/")) {
+					route = "";
+					query = body;
+				} else {
+					const firstAmp = hash.indexOf("&");
+					route = hash.slice(0, firstAmp);
+					query = hash.slice(firstAmp + 1);
+				}
+			}
 
 			// Only treat the route portion as a query string if it doesn't contain path slashes
 			const isRouteQuery = route.includes("=") && !route.includes("/");
@@ -469,7 +497,11 @@ function cleanUrl(urlStr: string): string {
 			const newQuery = params.toString();
 
 			if (query) {
-				url.hash = newQuery ? `${route}?${newQuery}` : route;
+				if (route) {
+					url.hash = newQuery ? `${route}?${newQuery}` : route;
+				} else {
+					url.hash = newQuery ? `#${newQuery}` : "";
+				}
 			} else if (isRouteQuery) {
 				url.hash = newQuery ? `#${newQuery}` : "";
 			} else {

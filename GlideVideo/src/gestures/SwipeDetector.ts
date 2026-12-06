@@ -17,6 +17,7 @@ export class SwipeDetector {
 	private initialDistance = 0;
 	private initialZoom = 1;
 	private suppressClickUntil = 0;
+	private cancelActiveSingleTouch: (() => void) | null = null;
 
 	constructor(
 		private readonly eventBus: EventBus,
@@ -33,11 +34,12 @@ export class SwipeDetector {
 			(e) => {
 				if (!this.store.settings.gesturesEnabled) return;
 				if (this.store.isScreenLocked) return;
-				if (shouldBlockGestures() && !this.store.settings.scrollCompatibility)
-					return;
 
 				// Handle multi-touch (Pinch to Zoom)
 				if (e.touches.length === 2) {
+					if (shouldBlockGestures() && this.store.settings.scrollCompatibility)
+						return;
+
 					const t1 = e.touches[0];
 					const t2 = e.touches[1];
 
@@ -49,13 +51,11 @@ export class SwipeDetector {
 					)
 						return;
 
-					// Request to cancel speed boost
-					this.eventBus.emit("gesture:cancel-speed-boost", undefined); // triggers booster cancel in PressDetector
+					// Abort any active single-touch swipe cleanly before acquiring pinch
+					this.cancelActiveSingleTouch?.();
 
-					// Release any undecided single-touch gesture before acquiring pinch
-					this.store.gestureCoordinator.release("swipe_seek");
-					this.store.gestureCoordinator.release("volume_control");
-					this.store.gestureCoordinator.release("brightness_control");
+					// Request to cancel speed boost
+					this.eventBus.emit("gesture:cancel-speed-boost", undefined);
 
 					if (this.store.gestureCoordinator.acquire("pinch")) {
 						this.isPinching = true;
@@ -72,27 +72,28 @@ export class SwipeDetector {
 
 				if (e.touches.length !== 1) return;
 
+				this.cancelActiveSingleTouch?.();
+
 				const touch = e.touches[0];
+				const isTopFrame = !window.top || window.top === window;
 
 				if (
-					touch.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING ||
-					touch.clientX >
-						window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING
+					isTopFrame &&
+					(touch.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING ||
+						(typeof window.innerWidth === "number" &&
+							touch.clientX >
+								window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING))
 				) {
 					return;
 				}
 
 				if (isPointOnUI(touch.target)) return;
-				if (!this.store.activeVideo?.isConnected) return;
-				if (
-					!isPointInRect(touch.clientX, touch.clientY, this.store.activeVideo)
-				)
-					return;
+				const video = this.store.activeVideo;
+				if (!video?.isConnected) return;
+				if (!isPointInRect(touch.clientX, touch.clientY, video)) return;
 				if (this.store.gestureCoordinator.hasActiveGesture()) return;
 
-				const video = this.store.activeVideo;
-				if (!video) return;
-
+				const touchId = touch.identifier;
 				const startX = touch.clientX;
 				const startY = touch.clientY;
 				const initialTime = video.currentTime;
@@ -108,12 +109,65 @@ export class SwipeDetector {
 				let newTime = initialTime;
 
 				let onTouchMove: (ev: TouchEvent) => void;
-				let onTouchEnd: () => void;
+				let onTouchEnd: (ev?: TouchEvent) => void;
+				let onTouchCancel: (ev?: TouchEvent) => void;
+
+				const finishTouch = (commitSeek: boolean, ev?: TouchEvent) => {
+					const hadGesture = mode !== "undecided";
+					if (hadGesture) {
+						if (ev?.cancelable) {
+							ev.preventDefault();
+						}
+						ev?.stopPropagation?.();
+						ev?.stopImmediatePropagation?.();
+						this.suppressClickUntil =
+							Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
+					}
+
+					if (mode === "seek") {
+						if (commitSeek && newTime !== initialTime) {
+							video.currentTime = newTime;
+						}
+						this.store.gestureCoordinator.release("swipe_seek");
+						this.eventBus.emit("ui:gesture-overlay", null);
+					}
+					if (mode === "volume") {
+						this.store.gestureCoordinator.release("volume_control");
+					}
+					if (mode === "brightness") {
+						this.store.gestureCoordinator.release("brightness_control");
+					}
+					mode = "undecided";
+					newTime = initialTime;
+					if (this.cancelActiveSingleTouch === abortTouch) {
+						this.cancelActiveSingleTouch = null;
+					}
+					window.removeEventListener("touchmove", onTouchMove as any, true);
+					window.removeEventListener("touchend", onTouchEnd as any, true);
+					window.removeEventListener("touchcancel", onTouchCancel as any, true);
+				};
+
+				const abortTouch = () => finishTouch(false);
+				this.cancelActiveSingleTouch = abortTouch;
 
 				onTouchMove = (ev: TouchEvent) => {
 					if (this.store.savedPlaybackRate !== undefined || this.isPinching)
 						return;
-					const touchMove = ev.touches[0];
+					if (
+						!this.store.settings.gesturesEnabled ||
+						this.store.isScreenLocked ||
+						this.store.activeVideo !== video ||
+						!video.isConnected
+					) {
+						finishTouch(false);
+						return;
+					}
+					const touchMove =
+						touchId !== undefined
+							? Array.from(ev.touches).find((t) => t.identifier === touchId)
+							: ev.touches[0];
+					if (!touchMove) return;
+
 					const dx = touchMove.clientX - startX;
 					const dy = touchMove.clientY - startY;
 					const absDx = Math.abs(dx);
@@ -136,37 +190,39 @@ export class SwipeDetector {
 						if (absDx > absDy * 1.5) {
 							// Horizontal dominant → seek
 							if (!this.store.gestureCoordinator.acquire("swipe_seek")) {
-								onTouchEnd();
+								finishTouch(false);
 								return;
 							}
 							mode = "seek";
 						} else if (absDy > absDx * 1.5 && startSide === volumeSide) {
 							if (needsScrollComp) {
-								onTouchEnd();
+								this.eventBus.emit("gesture:cancel-speed-boost", undefined);
+								finishTouch(false);
 								return;
 							}
 							// Vertical dominant on volume side → volume
 							if (!this.store.gestureCoordinator.acquire("volume_control")) {
-								onTouchEnd();
+								finishTouch(false);
 								return;
 							}
 							mode = "volume";
 						} else if (absDy > absDx * 1.5 && startSide === brightnessSide) {
 							if (needsScrollComp) {
-								onTouchEnd();
+								this.eventBus.emit("gesture:cancel-speed-boost", undefined);
+								finishTouch(false);
 								return;
 							}
 							// Vertical dominant on brightness side → brightness
 							if (
 								!this.store.gestureCoordinator.acquire("brightness_control")
 							) {
-								onTouchEnd();
+								finishTouch(false);
 								return;
 							}
 							mode = "brightness";
 						} else {
 							// Ambiguous — cancel
-							onTouchEnd();
+							finishTouch(false);
 							return;
 						}
 
@@ -177,8 +233,8 @@ export class SwipeDetector {
 					if (ev.cancelable) {
 						ev.preventDefault();
 					}
-					ev?.stopPropagation?.();
-					ev?.stopImmediatePropagation?.();
+					ev.stopPropagation?.();
+					ev.stopImmediatePropagation?.();
 
 					// ── Seek ───────────────────────────────────────────────────
 					if (mode === "seek") {
@@ -195,6 +251,7 @@ export class SwipeDetector {
 								Math.sign(timeChange) * MVC_CONFIG.GESTURE_SEEK_DEADZONE;
 						}
 						if (timeChange === 0) {
+							newTime = initialTime;
 							this.eventBus.emit("ui:gesture-overlay", null);
 						} else {
 							newTime = clampTime(initialTime + timeChange, video.duration);
@@ -235,36 +292,21 @@ export class SwipeDetector {
 					}
 				};
 
-				onTouchEnd = (ev?: TouchEvent) => {
-					const hadGesture = mode !== "undecided";
-					if (hadGesture) {
-						if (ev?.cancelable) {
-							ev.preventDefault();
-						}
-						ev?.stopPropagation?.();
-						ev?.stopImmediatePropagation?.();
-						this.suppressClickUntil =
-							Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
-					}
+				const matchesActiveTouch = (ev?: TouchEvent) => {
+					if (touchId === undefined || !ev?.changedTouches?.length) return true;
+					return Array.from(ev.changedTouches).some(
+						(t) => t.identifier === touchId,
+					);
+				};
 
-					if (mode === "seek") {
-						if (newTime !== initialTime) {
-							video.currentTime = newTime;
-						}
-						this.store.gestureCoordinator.release("swipe_seek");
-						this.eventBus.emit("ui:gesture-overlay", null);
-					}
-					if (mode === "volume") {
-						this.store.gestureCoordinator.release("volume_control");
-						// keep bar visible a moment then auto-hide (UIManager handles this)
-					}
-					if (mode === "brightness") {
-						this.store.gestureCoordinator.release("brightness_control");
-					}
-					mode = "undecided";
-					window.removeEventListener("touchmove", onTouchMove as any, true);
-					window.removeEventListener("touchend", onTouchEnd, true);
-					window.removeEventListener("touchcancel", onTouchEnd, true);
+				onTouchEnd = (ev?: TouchEvent) => {
+					if (!matchesActiveTouch(ev)) return;
+					finishTouch(true, ev);
+				};
+
+				onTouchCancel = (ev?: TouchEvent) => {
+					if (!matchesActiveTouch(ev)) return;
+					finishTouch(false, ev);
 				};
 
 				window.addEventListener("touchmove", onTouchMove as any, {
@@ -272,12 +314,12 @@ export class SwipeDetector {
 					capture: true,
 					signal: this.store.abortController.signal,
 				});
-				window.addEventListener("touchend", onTouchEnd, {
+				window.addEventListener("touchend", onTouchEnd as any, {
 					passive: false,
 					capture: true,
 					signal: this.store.abortController.signal,
 				});
-				window.addEventListener("touchcancel", onTouchEnd, {
+				window.addEventListener("touchcancel", onTouchCancel as any, {
 					passive: false,
 					capture: true,
 					signal: this.store.abortController.signal,
@@ -320,7 +362,11 @@ export class SwipeDetector {
 					if (e.cancelable) e.preventDefault();
 				}
 			},
-			{ passive: false, signal: this.store.abortController.signal },
+			{
+				passive: false,
+				capture: true,
+				signal: this.store.abortController.signal,
+			},
 		);
 
 		const onTouchEndOrCancel = (ev?: TouchEvent) => {
@@ -339,19 +385,20 @@ export class SwipeDetector {
 				// Snap zoom to closest snap point if within threshold
 				const snapPoints = MVC_CONFIG.PINCH_SNAP_POINTS;
 				const threshold = MVC_CONFIG.PINCH_SNAP_THRESHOLD;
-				let currentZoom = this.store.settings.transform.zoom;
-				let snapped = false;
+				const currentZoom = this.store.settings.transform.zoom;
+				let bestPoint = currentZoom;
+				let bestDist = Infinity;
 
 				for (const p of snapPoints) {
-					if (Math.abs(currentZoom - p) <= threshold) {
-						currentZoom = p;
-						snapped = true;
-						break;
+					const dist = Math.abs(currentZoom - p);
+					if (dist <= threshold && dist < bestDist) {
+						bestDist = dist;
+						bestPoint = p;
 					}
 				}
 
-				if (snapped) {
-					this.store.settings.transform.zoom = currentZoom;
+				if (bestDist <= threshold) {
+					this.store.settings.transform.zoom = bestPoint;
 					this.eventBus.emit("video:transform-need-update", undefined);
 					vibrate(15); // Haptic feedback on snap
 				}
@@ -390,6 +437,7 @@ export class SwipeDetector {
 			(e) => {
 				if (
 					e.pointerType === "touch" &&
+					!isPointOnUI(e.target) &&
 					(this.isPinching ||
 						this.store.gestureCoordinator.isPointerGestureActive() ||
 						Date.now() < this.suppressClickUntil)
@@ -404,9 +452,10 @@ export class SwipeDetector {
 
 		const suppressSyntheticMouse = (e: MouseEvent) => {
 			if (
-				this.isPinching ||
-				this.store.gestureCoordinator.isPointerGestureActive() ||
-				Date.now() < this.suppressClickUntil
+				!isPointOnUI(e.target) &&
+				(this.isPinching ||
+					this.store.gestureCoordinator.isPointerGestureActive() ||
+					Date.now() < this.suppressClickUntil)
 			) {
 				if (e.cancelable) e.preventDefault();
 				e.stopPropagation();

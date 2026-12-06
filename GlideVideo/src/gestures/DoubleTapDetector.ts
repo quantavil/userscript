@@ -2,7 +2,7 @@ import { MVC_CONFIG } from "../config";
 import type { StateStore } from "../core/StateStore";
 // src/gestures/DoubleTapDetector.ts
 import type { EventBus } from "../events/EventBus";
-import { vibrate } from "../utils";
+import { isPointOnUI, vibrate } from "../utils";
 
 export class DoubleTapDetector {
 	private lastTapTime = 0;
@@ -10,6 +10,7 @@ export class DoubleTapDetector {
 	private lastTapY = 0;
 	private lastTapSide: "left" | "right" | null = null;
 	private tapCount = 0;
+	private suppressTapUntil = 0;
 
 	constructor(
 		private readonly eventBus: EventBus,
@@ -24,8 +25,20 @@ export class DoubleTapDetector {
 		window.addEventListener(
 			"pointerdown",
 			(e) => {
+				if (e.isPrimary === false) return;
 				const video = this.store.activeVideo;
 				if (!video || !this.store.canStartTouchGesture(e)) return;
+
+				const isTopFrame = !window.top || window.top === window;
+				if (
+					isTopFrame &&
+					(e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING ||
+						(typeof window.innerWidth === "number" &&
+							e.clientX >
+								window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING))
+				) {
+					return;
+				}
 
 				// Check if touch is on active video with top/bottom safety margin (12% of height, max 48px)
 				const r = video.getBoundingClientRect();
@@ -53,16 +66,18 @@ export class DoubleTapDetector {
 					side === this.lastTapSide;
 
 				if (isDoubleTap) {
+					if (!this.store.gestureCoordinator.acquire("double_tap")) {
+						return;
+					}
+
 					// Intercept event to block site double-tap handlers (e.g. fullscreen)
 					e.preventDefault();
 					e.stopPropagation();
 
-					if (this.store.gestureCoordinator.acquire("double_tap")) {
-						clearTimeout(this.store.timers.doubleTapClear);
-						this.store.timers.doubleTapClear = setTimeout(() => {
-							this.store.gestureCoordinator.release("double_tap");
-						}, MVC_CONFIG.DOUBLE_TAP_LOCK_RELEASE_MS);
-					}
+					clearTimeout(this.store.timers.doubleTapClear);
+					this.store.timers.doubleTapClear = setTimeout(() => {
+						this.store.gestureCoordinator.release("double_tap");
+					}, MVC_CONFIG.DOUBLE_TAP_LOCK_RELEASE_MS);
 
 					// Cancel pending single-click
 					if (this.store.timers.videoClick) {
@@ -110,14 +125,35 @@ export class DoubleTapDetector {
 			{ capture: true, signal: this.store.abortController.signal },
 		);
 
+		const isSuppressingTap = (e: Event) =>
+			!isPointOnUI(e.target) &&
+			(this.store.isDoubleTapping || Date.now() < this.suppressTapUntil);
+
 		// Intercept pointerup, touchend, and click events for the second tap
 		window.addEventListener(
 			"pointerup",
 			(e) => {
-				if (this.store.isDoubleTapping && e.pointerType === "touch") {
+				if (e.pointerType === "touch" && isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
+					if (this.store.isDoubleTapping) {
+						this.suppressTapUntil =
+							Date.now() + MVC_CONFIG.DOUBLE_TAP_LOCK_RELEASE_MS;
+						clearTimeout(this.store.timers.doubleTapClear);
+						this.store.gestureCoordinator.release("double_tap");
+					}
+				}
+			},
+			{ capture: true, signal: this.store.abortController.signal },
+		);
+
+		window.addEventListener(
+			"pointercancel",
+			(e) => {
+				if (e.pointerType === "touch" && this.store.isDoubleTapping) {
+					clearTimeout(this.store.timers.doubleTapClear);
+					this.store.gestureCoordinator.release("double_tap");
 				}
 			},
 			{ capture: true, signal: this.store.abortController.signal },
@@ -126,7 +162,7 @@ export class DoubleTapDetector {
 		window.addEventListener(
 			"touchend",
 			(e) => {
-				if (this.store.isDoubleTapping) {
+				if (isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -138,7 +174,7 @@ export class DoubleTapDetector {
 		window.addEventListener(
 			"click",
 			(e) => {
-				if (this.store.isDoubleTapping && e.isTrusted) {
+				if (e.isTrusted && isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -150,7 +186,7 @@ export class DoubleTapDetector {
 		window.addEventListener(
 			"dblclick",
 			(e) => {
-				if (this.store.isDoubleTapping) {
+				if (isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();

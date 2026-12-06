@@ -199,6 +199,16 @@ ${THEMES}
            still receives pointerdown. Gate it here, once, rather than on each
            control: everything inside wrap opts into pointer-events, so
            everything inside wrap has to opt back out. */
+        .mvc-ui-wrap {
+            transition: opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear 0s;
+        }
+        .mvc-ui-wrap:not(.mvc-shown) {
+            visibility: hidden;
+            transition: opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear var(--mvc-dur);
+        }
+        .mvc-ui-wrap.mvc-shown {
+            visibility: visible;
+        }
         .mvc-ui-wrap:not(.mvc-shown) * {
             pointer-events: none !important;
         }
@@ -241,9 +251,13 @@ ${THEMES}
         :root[data-mvc-left-hand="true"] .mvc-controls-group {
             margin-left: 0;
             margin-right: auto;
+            flex-direction: row-reverse;
+        }
+        :root[data-mvc-left-hand="true"] .mvc-collapse-btn svg {
+            transform: rotate(180deg);
         }
         :root[data-mvc-left-hand="true"] .mvc-controls-group.expanded .mvc-collapse-btn svg {
-            transform: rotate(-180deg);
+            transform: rotate(0deg);
         }
         /* These beat .mvc-volume-bar.visible on specificity (0,3,0 vs 0,2,0),
            so the matching .visible rules have to be restated here or the
@@ -544,13 +558,16 @@ ${THEMES}
             gap: 8px;
             opacity: 1;
             max-width: 240px;
-            transition: max-width 0.35s var(--mvc-ease), opacity var(--mvc-dur) var(--mvc-ease);
+            visibility: visible;
+            transition: max-width 0.35s var(--mvc-ease), opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear 0s;
             overflow: hidden;
         }
         .mvc-controls-row.collapsed {
             max-width: 0;
             opacity: 0;
+            visibility: hidden;
             pointer-events: none;
+            transition: max-width 0.35s var(--mvc-ease), opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear var(--mvc-dur);
         }
         .mvc-collapse-btn svg {
             width: 16px;
@@ -618,9 +635,10 @@ ${THEMES}
             box-shadow: var(--mvc-shadow);
             padding: 14px 16px max(20px, calc(env(safe-area-inset-bottom, 0px) + 16px));
             opacity: 0;
+            visibility: hidden;
             transform: translate(-50%, 100%);
             pointer-events: none;
-            transition: opacity var(--mvc-dur) var(--mvc-ease), transform 0.28s var(--mvc-ease);
+            transition: opacity var(--mvc-dur) var(--mvc-ease), transform 0.28s var(--mvc-ease), visibility 0s linear 0.28s;
             font-family: var(--mvc-font);
             display: flex;
             flex-direction: column;
@@ -629,8 +647,10 @@ ${THEMES}
         }
         .mvc-settings-sheet.visible {
             opacity: 1;
+            visibility: visible;
             transform: translate(-50%, 0);
             pointer-events: auto;
+            transition: opacity var(--mvc-dur) var(--mvc-ease), transform 0.28s var(--mvc-ease), visibility 0s linear 0s;
         }
 
         /* The sheet is modal: transient overlays never share the frame */
@@ -722,9 +742,9 @@ ${THEMES}
             border-bottom: 1px solid rgba(255, 255, 255, 0.07);
         }
         .mvc-settings-row.half { grid-column: auto; }
-        /* Odd toggle count leaves the last row alone — a half-width rule above
-           the reset button just looks broken. */
-        .mvc-settings-row:last-of-type { border-bottom: 0; }
+        /* Last full row in 2-column grid has 2 half rows on the final line; drop border on both. */
+        .mvc-settings-row:last-of-type,
+        .mvc-settings-row.half:nth-last-of-type(2) { border-bottom: 0; }
 
         .mvc-settings-label {
             color: var(--mvc-dim);
@@ -738,6 +758,9 @@ ${THEMES}
         /* One column is unreadable below ~320px of sheet */
         @media (max-width: 360px) {
             .mvc-settings-row.half { grid-column: 1 / -1; }
+            .mvc-settings-row.half:nth-last-of-type(2) {
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            }
         }
 
         /* Steppers inside settings */
@@ -871,6 +894,8 @@ ${THEMES}
             font-weight: 550;
             font-family: var(--mvc-font);
             box-shadow: var(--mvc-shadow);
+            max-width: calc(100vw - 32px);
+            white-space: normal;
             text-align: center;
         }
         .mvc-toast.visible {
@@ -1080,9 +1105,10 @@ ${THEMES}
             display: none !important;
             pointer-events: none !important;
         }
-        .mvc-ui-wrap.locked .mvc-controls-row {
+        .mvc-ui-wrap.mvc-shown.locked .mvc-controls-row {
             max-width: none !important;
             opacity: 1 !important;
+            visibility: visible !important;
             pointer-events: auto !important;
             overflow: visible !important;
         }
@@ -1092,6 +1118,7 @@ ${THEMES}
                 gap: 4px;
                 left: max(8px, env(safe-area-inset-left, 8px));
                 right: max(8px, env(safe-area-inset-right, 8px));
+                max-width: calc(100vw - 16px);
             }
             .mvc-stepper-pill {
                 padding: 2px 6px;
@@ -1106,7 +1133,7 @@ ${THEMES}
                 height: 22px;
             }
             .mvc-progress-bar {
-                min-width: 36px;
+                min-width: 0;
                 padding: 0 2px;
             }
             .mvc-controls-group {
@@ -1134,21 +1161,26 @@ ${THEMES}
         }
 
         /* ── Focus-visible styles for keyboard accessibility ─────────── */
-        button:focus-visible,
-        [role="button"]:focus-visible,
-        [role="switch"]:focus-visible,
-        [role="slider"]:focus-visible {
+        .mvc-ui-wrap button:focus-visible,
+        .mvc-ui-wrap [role="button"]:focus-visible,
+        .mvc-ui-wrap [role="slider"]:focus-visible,
+        .mvc-settings-sheet button:focus-visible,
+        .mvc-settings-sheet [role="switch"]:focus-visible {
             outline: 2px solid var(--mvc-accent);
             outline-offset: 2px;
         }
 
         @media (prefers-reduced-motion: reduce) {
             .mvc-ui-wrap,
-            .mvc-top-bar *,
+            .mvc-ui-wrap *,
             .mvc-settings-sheet,
+            .mvc-settings-sheet *,
+            .mvc-backdrop,
+            .mvc-frame,
             .mvc-toast,
             .mvc-volume-bar,
             .mvc-brightness-bar,
+            .mvc-brightness-overlay,
             .mvc-doubletap-chevron,
             .mvc-doubletap-panel {
                 transition-duration: 0.01ms !important;

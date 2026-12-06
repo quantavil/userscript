@@ -148,4 +148,25 @@ describe("SettingsSheet", () => {
       );
     });
   });
+
+  it("exposes dialog ARIA attributes, closes on Escape, and toggles Switch on label click", () => {
+    expect(sheet().getAttribute("role")).toBe("dialog");
+    expect(sheet().getAttribute("aria-modal")).toBe("true");
+    expect(ui.settingsBtn?.getAttribute("aria-haspopup")).toBe("dialog");
+
+    ui.toggleMenu(sheet(), ui.settingsBtn!);
+    expect(sheet().classList.contains("visible")).toBe(true);
+    expect(ui.settingsBtn?.getAttribute("aria-expanded")).toBe("true");
+
+    sheet().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(sheet().classList.contains("visible")).toBe(false);
+    expect(ui.settingsBtn?.getAttribute("aria-expanded")).toBe("false");
+
+    const switchRow = rows().find((r) => r.querySelector(".mvc-switch"))!;
+    const sw = switchRow.querySelector(".mvc-switch") as HTMLElement;
+    const label = switchRow.querySelector(".mvc-settings-label") as HTMLLabelElement;
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    label.click();
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+  });
 });

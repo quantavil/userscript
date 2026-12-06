@@ -47,6 +47,7 @@ export class Controller {
 		if (document.readyState === "loading") {
 			document.addEventListener("DOMContentLoaded", () => this.safeInit(), {
 				once: true,
+				signal: this.store.abortController.signal,
 			});
 		} else {
 			this.safeInit();
@@ -54,8 +55,13 @@ export class Controller {
 	}
 
 	public safeInit() {
+		if (this.store.abortController.signal.aborted) return;
 		if (!document.body) {
-			setTimeout(() => this.safeInit(), 50);
+			clearTimeout(this.store.timers.safeInit);
+			this.store.timers.safeInit = setTimeout(() => {
+				delete this.store.timers.safeInit;
+				this.safeInit();
+			}, 50);
 			return;
 		}
 
@@ -69,6 +75,7 @@ export class Controller {
 		this.videoTracker.observeShadowRoots(document);
 
 		this.lightObserver = new MutationObserver((mutations) => {
+			if (this.store.abortController.signal.aborted) return;
 			const hasVideo =
 				document.querySelector("video") ||
 				Array.from(this.videoTracker.shadowObservers.keys()).some((root) =>
@@ -83,12 +90,7 @@ export class Controller {
 				for (let j = 0; j < mutation.addedNodes.length; j++) {
 					const node = mutation.addedNodes[j];
 					if (node.nodeType === Node.ELEMENT_NODE) {
-						const el = node as HTMLElement;
-						if (el.tagName === "VIDEO" || el.querySelector?.("video")) {
-							this.init();
-							return;
-						}
-						this.videoTracker.observeShadowRoots(el);
+						this.videoTracker.observeShadowRoots(node as HTMLElement);
 					}
 				}
 			}
@@ -101,6 +103,7 @@ export class Controller {
 	}
 
 	public init() {
+		if (this.store.abortController.signal.aborted) return;
 		if (this.store.isInitialized) return;
 		this.store.isInitialized = true;
 
@@ -120,6 +123,9 @@ export class Controller {
 
 	public destroy() {
 		this.store.abortController.abort();
+		this.pressDetector.cancelLongPressSpeedBoost();
+		this.store.flushSettings(true);
+
 		if (this.lightObserver) {
 			this.lightObserver.disconnect();
 			this.lightObserver = undefined;
@@ -139,6 +145,7 @@ export class Controller {
 			this.ui.lockShield,
 			this.ui.settingsSheet?.dom,
 		]) {
+			el?.parentElement?.classList?.remove?.("mvc-modal-open");
 			el?.remove();
 		}
 		this.ui.progressBar?.destroy();
@@ -146,6 +153,16 @@ export class Controller {
 
 		this.videoTracker.destroy();
 		this.videoTransform.destroy();
+		this.ui.destroy?.();
+
+		document.getElementById?.("mvc-styles")?.remove?.();
+		document.documentElement?.removeAttribute?.("data-mvc-theme");
+		document.documentElement?.removeAttribute?.("data-mvc-left-hand");
+		document.body?.classList?.remove?.("mvc-modal-open");
+
+		if (window.__MVC_INSTANCE === this) {
+			window.__MVC_INSTANCE = undefined;
+		}
 
 		for (const k of Object.keys(this.store.timers)) {
 			clearTimeout(this.store.timers[k]);

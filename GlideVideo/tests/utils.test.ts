@@ -45,6 +45,13 @@ describe("GlideVideo Utilities", () => {
       expect(clampTime(-10, 100)).toBe(0);
       expect(clampTime(120, 100)).toBe(100);
     });
+
+    it("should handle live stream Infinity duration and NaN/non-positive durations", () => {
+      expect(clampTime(45, Infinity)).toBe(45);
+      expect(clampTime(-5, Infinity)).toBe(0);
+      expect(clampTime(10, NaN)).toBe(0);
+      expect(clampTime(10, -5)).toBe(0);
+    });
   });
 
   describe("isPlaying", () => {
@@ -190,6 +197,14 @@ describe("GlideVideo Utilities", () => {
       const mockTarget = {} as any;
       expect(isPointOnUI(mockTarget)).toBe(false);
     });
+
+    it("should walk parentElement when target is a Text node", () => {
+      const textNode = {
+        nodeType: 3,
+        parentElement: { closest: vi.fn().mockReturnValue(true) },
+      } as any;
+      expect(isPointOnUI(textNode)).toBe(true);
+    });
   });
 
   describe("formatDuration", () => {
@@ -232,6 +247,12 @@ describe("GlideVideo Utilities", () => {
     it("should format minutes and seconds", () => {
       expect(formatDelta(125)).toBe("+2m 5s");
       expect(formatDelta(-65)).toBe("-1m 5s");
+    });
+
+    it("should handle Infinity and sub-second negative deltas without -0s", () => {
+      expect(formatDelta(Infinity)).toBe("+0s");
+      expect(formatDelta(-Infinity)).toBe("+0s");
+      expect(formatDelta(-0.4)).toBe("+0s");
     });
   });
 

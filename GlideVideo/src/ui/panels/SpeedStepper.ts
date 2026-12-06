@@ -16,6 +16,7 @@ export class SpeedStepper extends UIComponent {
 	private longPressTimeout?: any;
 	private wasLongPress = false;
 	private unsubscribers: Array<() => void> = [];
+	private readonly listenerController = new AbortController();
 
 	constructor(
 		private readonly eventBus: EventBus,
@@ -131,6 +132,7 @@ export class SpeedStepper extends UIComponent {
 	private setupFabHandlers(btn: HTMLButtonElement) {
 		let isLongPress = false;
 
+		const signal = this.listenerController.signal;
 		btn.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
 			e.preventDefault();
@@ -147,7 +149,7 @@ export class SpeedStepper extends UIComponent {
 				this.ui.showToast("Speed reset to 1.00x");
 				this.update();
 			}, MVC_CONFIG.LONG_PRESS_DURATION_MS);
-		});
+		}, { signal });
 
 		const cancelLongPress = () => {
 			clearTimeout(this.longPressTimeout);
@@ -163,10 +165,23 @@ export class SpeedStepper extends UIComponent {
 				return;
 			}
 			this.cycleFabSpeed();
-		});
+		}, { signal });
 
-		btn.addEventListener("pointerleave", cancelLongPress);
-		btn.addEventListener("pointercancel", cancelLongPress);
+		btn.addEventListener(
+			"keydown",
+			(e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					e.stopPropagation();
+					this.ui.showUI(true);
+					this.cycleFabSpeed();
+				}
+			},
+			{ signal },
+		);
+
+		btn.addEventListener("pointerleave", cancelLongPress, { signal });
+		btn.addEventListener("pointercancel", cancelLongPress, { signal });
 	}
 
 	private adjustSpeed(delta: number, saveToSettings: boolean) {
@@ -238,13 +253,27 @@ export class SpeedStepper extends UIComponent {
 			) as any;
 		};
 
-		btn.addEventListener("pointerdown", startHold);
-		btn.addEventListener("pointerup", endHold);
-		btn.addEventListener("pointerleave", endHold);
-		btn.addEventListener("pointercancel", endHold);
+		const signal = this.listenerController.signal;
+		btn.addEventListener("pointerdown", startHold, { signal });
+		btn.addEventListener("pointerup", endHold, { signal });
+		btn.addEventListener("pointerleave", endHold, { signal });
+		btn.addEventListener("pointercancel", endHold, { signal });
+		btn.addEventListener(
+			"keydown",
+			(e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					e.stopPropagation();
+					this.ui.showUI(true);
+					this.adjustSpeed(dir * MVC_CONFIG.SPEED_TAP_STEP, true);
+				}
+			},
+			{ signal },
+		);
 	}
 
 	private setupValHandlers(el: HTMLSpanElement) {
+		const signal = this.listenerController.signal;
 		el.addEventListener("pointerdown", (e) => {
 			e.stopPropagation();
 			this.ui.showUI(true);
@@ -263,7 +292,7 @@ export class SpeedStepper extends UIComponent {
 					this.ui.showToast("Speed reset to 1.00x");
 				}
 			}, MVC_CONFIG.LONG_PRESS_DURATION_MS);
-		});
+		}, { signal });
 
 		const cancelLongPress = () => {
 			clearTimeout(this.longPressTimeout);
@@ -287,7 +316,7 @@ export class SpeedStepper extends UIComponent {
 				return;
 			}
 			triggerPlayPause();
-		});
+		}, { signal });
 
 		el.addEventListener("keydown", (e) => {
 			if (e.key === "Enter" || e.key === " ") {
@@ -295,13 +324,17 @@ export class SpeedStepper extends UIComponent {
 				e.stopPropagation();
 				triggerPlayPause();
 			}
-		});
+		}, { signal });
 
-		el.addEventListener("pointerleave", cancelLongPress);
-		el.addEventListener("pointercancel", cancelLongPress);
+		el.addEventListener("pointerleave", cancelLongPress, { signal });
+		el.addEventListener("pointercancel", cancelLongPress, { signal });
 	}
 
 	public destroy() {
+		clearTimeout(this.holdTimeout);
+		clearInterval(this.holdInterval);
+		clearTimeout(this.longPressTimeout);
+		this.listenerController.abort();
 		this.unsubscribers.forEach((unsub) => unsub());
 		this.unsubscribers = [];
 		this.element.remove();

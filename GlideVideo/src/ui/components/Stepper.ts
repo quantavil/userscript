@@ -26,6 +26,7 @@ export class Stepper extends UIComponent {
 
 		this.valEl = document.createElement("span");
 		this.valEl.className = "mvc-stepper-val";
+		this.valEl.setAttribute("aria-live", "polite");
 		this.valEl.textContent = this.valFmt(this.getVal());
 
 		const incBtn = document.createElement("button");

@@ -413,4 +413,69 @@ describe("VideoTracker", () => {
 
     expect(debouncedSpy).toHaveBeenCalled();
   });
+
+  it("should preserve activeVideo when video is reparented in the same mutation batch", () => {
+    tracker.init();
+    const video = createMockVideo();
+    store.visibleVideos.set(video, true);
+    store.setActiveVideo(video);
+
+    vi.spyOn(utils, "findAllVideos").mockReturnValue([video]);
+
+    tracker.handleMutation([
+      {
+        type: "childList",
+        addedNodes: [{ nodeType: 1, tagName: "DIV", isConnected: true, childNodes: [video] }],
+        removedNodes: [{ nodeType: 1, tagName: "DIV", childNodes: [video] }],
+      } as any,
+    ]);
+
+    expect(store.activeVideo).toBe(video);
+    expect(tracker.intersectionObserver?.unobserve).not.toHaveBeenCalledWith(video);
+  });
+
+  it("should not clobber outer attachShadow wrappers on destroy", () => {
+    const baseAttachShadow = vi.fn().mockReturnValue({ nodeType: 1, childNodes: [] });
+    Element.prototype.attachShadow = baseAttachShadow;
+    tracker.patchAttachShadow();
+
+    const outerWrapper = vi.fn();
+    Element.prototype.attachShadow = outerWrapper;
+
+    tracker.destroy();
+    expect(Element.prototype.attachShadow).toBe(outerWrapper);
+  });
+
+  it("should preserve closed shadow-root observer and activeVideo across same-batch reparenting", () => {
+    tracker.init();
+    const video = createMockVideo();
+    const closedShadow = {
+      nodeType: 11,
+      childNodes: [video],
+    } as any;
+    const host = {
+      nodeType: 1,
+      tagName: "CUSTOM-HOST",
+      isConnected: true,
+      shadowRoot: null,
+      childNodes: [],
+    } as any;
+
+    (tracker as any).trackShadowHost(host, closedShadow);
+    tracker.setupShadowRootObserver(closedShadow);
+    store.visibleVideos.set(video, true);
+    store.setActiveVideo(video);
+
+    tracker.handleMutation([
+      {
+        type: "childList",
+        addedNodes: [host],
+        removedNodes: [host],
+      } as any,
+    ]);
+
+    expect(store.activeVideo).toBe(video);
+    expect(tracker.shadowObservers.has(closedShadow)).toBe(true);
+    expect(tracker.intersectionObserver?.unobserve).not.toHaveBeenCalledWith(video);
+  });
 });

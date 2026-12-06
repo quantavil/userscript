@@ -193,4 +193,84 @@ describe("PressDetector", () => {
     // Clean up mock window.innerWidth
     delete (global as any).window.innerWidth;
   });
+
+  it("should ignore secondary fingers and restore rate & clear overlay when activeVideo becomes null or window blurs", () => {
+    const rateSpy = vi.fn();
+    const uiSpy = vi.fn();
+    eventBus.on("video:rate-change-requested", rateSpy);
+    eventBus.on("ui:gesture-overlay", uiSpy);
+
+    // Primary finger starts boost
+    fireEvent("pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+    });
+    vi.advanceTimersByTime(650);
+    expect(detector.inLongPressGesture).toBe(true);
+
+    // Secondary finger pointerdown/pointerup must not cancel primary finger's boost
+    fireEvent("pointerdown", {
+      clientX: 250,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 2,
+      isPrimary: false,
+    });
+    fireEvent("pointerup", {
+      pointerType: "touch",
+      pointerId: 2,
+      isPrimary: false,
+    });
+    expect(detector.inLongPressGesture).toBe(true);
+
+    // Window blur (e.g. popup/tab switch) must cancel boost and clear state
+    fireEvent("blur", {});
+    expect(detector.inLongPressGesture).toBe(false);
+    expect(store.savedPlaybackRate).toBeUndefined();
+    expect(uiSpy).toHaveBeenLastCalledWith(null);
+
+    // Active video becoming null mid-boost must restore prior video's rate directly & clear overlay
+    mockVideo.playbackRate = 1.0;
+    fireEvent("pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 3,
+      isPrimary: true,
+    });
+    vi.advanceTimersByTime(650);
+    mockVideo.playbackRate = 2.0;
+    expect(detector.inLongPressGesture).toBe(true);
+
+    store.setActiveVideo(null);
+    expect(detector.inLongPressGesture).toBe(false);
+    expect(mockVideo.playbackRate).toBe(1.0);
+    expect(uiSpy).toHaveBeenLastCalledWith(null);
+
+    // Switching directly videoA -> videoB mid-boost restores videoA without overwriting videoB
+    const videoB = {
+      isConnected: true,
+      playbackRate: 1.5,
+      getBoundingClientRect: mockVideo.getBoundingClientRect,
+    } as any;
+    store.setActiveVideo(mockVideo);
+    mockVideo.playbackRate = 1.0;
+    fireEvent("pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 4,
+      isPrimary: true,
+    });
+    vi.advanceTimersByTime(650);
+    mockVideo.playbackRate = 2.0;
+
+    store.setActiveVideo(videoB);
+    expect(detector.inLongPressGesture).toBe(false);
+    expect(mockVideo.playbackRate).toBe(1.0);
+    expect(videoB.playbackRate).toBe(1.5);
+  });
 });

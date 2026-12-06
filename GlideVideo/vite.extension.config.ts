@@ -8,9 +8,6 @@ const outDir = 'dist-extension';
 // single self-contained IIFE. background.js has no imports and is copied as-is
 // rather than run through a bundler that would have nothing to do.
 export default defineConfig({
-  define: {
-    'process.env.VITEST': 'false'
-  },
   build: {
     outDir,
     emptyOutDir: true,
