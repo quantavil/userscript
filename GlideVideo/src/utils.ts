@@ -147,12 +147,47 @@ export function isPlaying(v: HTMLVideoElement | null): boolean {
 }
 
 export function shouldBlockGestures(): boolean {
-	const isFullscreen = !!(
+	let isFullscreen = !!(
 		document.fullscreenElement || document.webkitFullscreenElement
 	);
+	if (
+		!isFullscreen &&
+		typeof window !== "undefined" &&
+		window.top &&
+		window.top !== window
+	) {
+		try {
+			const topDoc = window.top.document as Document & {
+				webkitFullscreenElement?: Element | null;
+			};
+			isFullscreen = !!(
+				topDoc.fullscreenElement || topDoc.webkitFullscreenElement
+			);
+		} catch {
+			// Cross-origin top frame
+		}
+	}
+	if (isFullscreen) return false;
+
+	if (typeof window !== "undefined" && window.top && window.top !== window) {
+		try {
+			if (window.top.matchMedia?.("(orientation: portrait)").matches) {
+				return true;
+			}
+			if (window.top.matchMedia?.("(orientation: landscape)").matches) {
+				return false;
+			}
+		} catch {
+			const orientType = window.screen?.orientation?.type;
+			if (typeof orientType === "string") {
+				return orientType.startsWith("portrait");
+			}
+		}
+	}
+
 	const isPortrait =
 		typeof window !== "undefined" && window.matchMedia
 			? window.matchMedia("(orientation: portrait)").matches
 			: false;
-	return isPortrait && !isFullscreen;
+	return isPortrait;
 }

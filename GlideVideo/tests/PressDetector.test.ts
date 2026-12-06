@@ -273,4 +273,78 @@ describe("PressDetector", () => {
     expect(mockVideo.playbackRate).toBe(1.0);
     expect(videoB.playbackRate).toBe(1.5);
   });
+
+  it("recovers from missed pointerup via touchend fallback or next pointerdown and ignores interactive buttons", () => {
+    const mockVideo = {
+      isConnected: true,
+      playbackRate: 1.0,
+      getBoundingClientRect: () => ({
+        left: 100,
+        top: 100,
+        right: 500,
+        bottom: 400,
+        width: 400,
+        height: 300,
+      }),
+    } as any;
+    store.setActiveVideo(mockVideo);
+    store.settings.gesturesEnabled = true;
+    store.isScreenLocked = false;
+    detector.init();
+
+    // 1. Trigger boost then miss pointerup; touchend with 0 touches must cancel
+    fireEvent("pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 10,
+      isPrimary: true,
+    });
+    vi.advanceTimersByTime(650);
+    mockVideo.playbackRate = 2.0;
+    expect(detector.inLongPressGesture).toBe(true);
+
+    fireEvent("touchend", { touches: [] });
+    expect(detector.inLongPressGesture).toBe(false);
+    expect(store.savedPlaybackRate).toBeUndefined();
+    expect(store.gestureCoordinator.hasActiveGesture()).toBe(false);
+
+    // 2. Trigger boost then miss pointerup; any subsequent pointerdown (even on UI) must clear stuck boost
+    mockVideo.playbackRate = 1.0;
+    fireEvent("pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 11,
+      isPrimary: true,
+    });
+    vi.advanceTimersByTime(650);
+    mockVideo.playbackRate = 2.0;
+    expect(detector.inLongPressGesture).toBe(true);
+
+    fireEvent("pointerdown", {
+      clientX: 10,
+      clientY: 10,
+      pointerType: "touch",
+      pointerId: 12,
+      isPrimary: true,
+      target: { closest: (sel: string) => sel.includes(".mvc-ui-wrap") },
+    });
+    expect(detector.inLongPressGesture).toBe(false);
+    expect(store.savedPlaybackRate).toBeUndefined();
+
+    // 3. Long press on a player button/control must not trigger 2x boost
+    fireEvent("pointerdown", {
+      clientX: 200,
+      clientY: 200,
+      pointerType: "touch",
+      pointerId: 13,
+      isPrimary: true,
+      target: {
+        closest: (sel: string) => sel.includes("[role='button']"),
+      },
+    });
+    vi.advanceTimersByTime(650);
+    expect(detector.inLongPressGesture).toBe(false);
+  });
 });

@@ -64,8 +64,19 @@ export class PressDetector {
 			"pointerdown",
 			(e) => {
 				if (e.isPrimary === false) return;
+				if (this.inLongPressGesture || this.store.timers.longPressSpeed) {
+					this.cancelLongPressSpeedBoost();
+				}
 				const video = this.store.activeVideo;
 				if (!video || !this.store.canStartTouchGesture(e)) return;
+				const targetEl = e.target as Element | null;
+				if (
+					targetEl?.closest?.(
+						"button, input, select, textarea, a, [role='button'], [role='slider']",
+					)
+				) {
+					return;
+				}
 
 				const isTopFrame = !window.top || window.top === window;
 				if (
@@ -206,6 +217,31 @@ export class PressDetector {
 				this.cancelLongPressSpeedBoost();
 			},
 			{ capture: true, signal: this.store.abortController.signal },
+		);
+
+		const onTouchEndFallback = (e: TouchEvent) => {
+			if (
+				e.touches.length === 0 &&
+				(this.inLongPressGesture || this.store.timers.longPressSpeed)
+			) {
+				this.cancelLongPressSpeedBoost();
+			}
+		};
+		window.addEventListener("touchend", onTouchEndFallback, {
+			capture: true,
+			passive: true,
+			signal: this.store.abortController.signal,
+		});
+		window.addEventListener("touchcancel", onTouchEndFallback, {
+			capture: true,
+			passive: true,
+			signal: this.store.abortController.signal,
+		});
+
+		window.addEventListener(
+			"pagehide",
+			() => this.cancelLongPressSpeedBoost(),
+			{ signal: this.store.abortController.signal },
 		);
 
 		window.addEventListener(
