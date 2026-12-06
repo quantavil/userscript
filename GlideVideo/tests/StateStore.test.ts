@@ -357,5 +357,38 @@ describe("StateStore", () => {
       expect(mockStorage["mvc_positions"]).toBeUndefined();
       expect((store as any).positions).toEqual({});
     });
+
+    it("should flush only dirty keys when flushSettings(true) is called", () => {
+      const store = new StateStore(eventBus);
+      mockStorage["mvc_theme"] = JSON.stringify("volt");
+      store.saveSetting("skipSeconds", 25);
+
+      store.flushSettings(true);
+
+      expect(mockStorage["mvc_skipSeconds"]).toBe("25");
+      expect(mockStorage["mvc_theme"]).toBe(JSON.stringify("volt"));
+    });
+
+    it("should strip query parameters inside #key=val&... hash URLs and reject corrupted storage values", () => {
+      mockStorage["mvc_lastRate"] = "null";
+      mockStorage["mvc_skipSeconds"] = JSON.stringify("invalid");
+      mockStorage["mvc_positions"] = JSON.stringify([1, 2, 3]);
+
+      const store = new StateStore(eventBus);
+      expect(store.settings.lastRate).toBe(1.0);
+      expect(store.settings.skipSeconds).toBe(10);
+
+      const v = {
+        currentSrc: "https://example.com/watch#t=10&autoplay=1",
+        src: "",
+        id: "",
+        currentTime: 25,
+        duration: 100,
+      } as any;
+      expect((store as any).getVideoId(v)).toBe("https://example.com/watch#autoplay=1");
+
+      store.saveVideoPosition(v);
+      expect(store.getVideoPosition(v)).toBe(25);
+    });
   });
 });

@@ -11,9 +11,6 @@ export default defineConfig({
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
     options: { typeAware: true, typeCheck: true },
   },
-  define: {
-    "process.env.VITEST": "false",
-  },
   plugins: lazyPlugins(() => [
     monkey({
       entry: "src/index.ts",

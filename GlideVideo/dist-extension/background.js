@@ -7,13 +7,21 @@
 const api = globalThis.browser ?? globalThis.chrome;
 
 api.action.onClicked.addListener(async (tab) => {
-  let key;
+  if (tab?.id == null || !tab?.url) return;
+  let parsed;
   try {
     // activeTab grants tab.url for the tab whose button was clicked.
-    key = `disabled_${new URL(tab.url).hostname}`;
+    parsed = new URL(tab.url);
   } catch {
     return;
   }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    !parsed.hostname
+  ) {
+    return;
+  }
+  const key = `disabled_${parsed.hostname}`;
 
   const stored = await api.storage.local.get(key);
   await api.storage.local.set({ [key]: !stored[key] });

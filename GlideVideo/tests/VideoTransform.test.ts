@@ -510,6 +510,35 @@ describe("VideoTransform", () => {
       expect(mockBrightnessOverlay.style.opacity).toBe("0");
       expect(store.isLocked).toBe(false);
     });
+
+    it("should not overwrite per-video lastRate during temporary boost and should not re-attach UI after destroy", () => {
+      store.updateVideoMetadata(mockVideo, { lastRate: 1.25 });
+      store.savedPlaybackRate = 1.25;
+      transform._setRate(2.0, false);
+
+      expect(mockVideo.playbackRate).toBe(2.0);
+      expect(store.getVideoMetadata(mockVideo).lastRate).toBe(1.25);
+
+      store.savedPlaybackRate = undefined;
+      store.abortController.abort();
+      transform.destroy();
+      (ui.wrap as any).isConnected = false;
+      transform.guardianCheck();
+      expect(document.body.appendChild).not.toHaveBeenCalledWith(ui.wrap);
+    });
+
+    it("should ignore CSS 'none' originalTransform and reset isTicking even on reposition error", () => {
+      mockVideo.style.transform = "none";
+      store.settings.transform = { ratio: "fill", zoom: 1.5, rot: 0 };
+      transform.applyVideoTransform();
+      expect(mockVideo.style.transform).toBe("scale(1.5)");
+
+      (ui.updateBrightnessOverlayPosition as any).mockImplementationOnce(() => {
+        throw new Error("layout failure");
+      });
+      expect(() => transform.throttledReposition()).toThrow("layout failure");
+      expect(store.isTicking).toBe(false);
+    });
   });
 });
 

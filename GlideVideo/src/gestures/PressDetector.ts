@@ -2,11 +2,18 @@ import { MVC_CONFIG } from "../config";
 import type { StateStore } from "../core/StateStore";
 // src/gestures/PressDetector.ts
 import type { EventBus } from "../events/EventBus";
-import { isPointInRect, vibrate } from "../utils";
+import {
+	isPointInRect,
+	isPointOnUI,
+	shouldBlockGestures,
+	vibrate,
+} from "../utils";
 
 export class PressDetector {
 	public inLongPressGesture = false;
 	private suppressClickUntil = 0;
+	private activePointerId: number | undefined;
+	private boostedVideo: HTMLVideoElement | null = null;
 
 	constructor(
 		private readonly eventBus: EventBus,
@@ -14,6 +21,9 @@ export class PressDetector {
 	) {
 		// Listen to requests to cancel the booster
 		this.eventBus.on("gesture:cancel-speed-boost", () => {
+			this.cancelLongPressSpeedBoost();
+		});
+		this.eventBus.on("video:active-changed", () => {
 			this.cancelLongPressSpeedBoost();
 		});
 	}
@@ -28,17 +38,22 @@ export class PressDetector {
 			this.store.timers.longPressSpeed = undefined;
 		}
 		if (this.inLongPressGesture) {
-			if (this.store.activeVideo) {
+			const restoreRate = this.store.savedPlaybackRate ?? 1.0;
+			if (this.boostedVideo && this.boostedVideo === this.store.activeVideo) {
 				this.eventBus.emit("video:rate-change-requested", {
-					rate: this.store.savedPlaybackRate ?? 1.0,
+					rate: restoreRate,
 					saveToSettings: false,
 				});
-				this.eventBus.emit("ui:gesture-overlay", null);
+			} else if (this.boostedVideo) {
+				this.boostedVideo.playbackRate = restoreRate;
 			}
+			this.eventBus.emit("ui:gesture-overlay", null);
 			this.inLongPressGesture = false;
 		}
 		this.store.gestureCoordinator.release("speed_boost");
 		this.store.savedPlaybackRate = undefined;
+		this.activePointerId = undefined;
+		this.boostedVideo = null;
 	}
 
 	private attachLongPressListeners() {
@@ -48,13 +63,17 @@ export class PressDetector {
 		window.addEventListener(
 			"pointerdown",
 			(e) => {
+				if (e.isPrimary === false) return;
 				const video = this.store.activeVideo;
 				if (!video || !this.store.canStartTouchGesture(e)) return;
 
+				const isTopFrame = !window.top || window.top === window;
 				if (
-					e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING ||
-					e.clientX >
-						window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING
+					isTopFrame &&
+					(e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING ||
+						(typeof window.innerWidth === "number" &&
+							e.clientX >
+								window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING))
 				) {
 					return;
 				}
@@ -62,14 +81,28 @@ export class PressDetector {
 				if (!isPointInRect(e.clientX, e.clientY, video)) return;
 
 				this.cancelLongPressSpeedBoost();
+				this.activePointerId = e.pointerId;
 				startX = e.clientX;
 				startY = e.clientY;
 
 				this.store.timers.longPressSpeed = setTimeout(() => {
-					if (!this.store.activeVideo) return;
+					this.store.timers.longPressSpeed = undefined;
+					if (this.store.abortController.signal.aborted) return;
+					if (
+						!this.store.settings.gesturesEnabled ||
+						this.store.isScreenLocked ||
+						shouldBlockGestures() ||
+						this.store.activeVideo !== video ||
+						!video.isConnected ||
+						(typeof document !== "undefined" &&
+							document.visibilityState === "hidden")
+					) {
+						return;
+					}
 					if (this.store.gestureCoordinator.acquire("speed_boost")) {
 						this.inLongPressGesture = true;
-						this.store.savedPlaybackRate = this.store.activeVideo.playbackRate;
+						this.boostedVideo = video;
+						this.store.savedPlaybackRate = video.playbackRate;
 						this.eventBus.emit("video:rate-change-requested", {
 							rate: MVC_CONFIG.GESTURE_SPEED_BOOST,
 							saveToSettings: false,
@@ -93,6 +126,12 @@ export class PressDetector {
 					this.inLongPressGesture
 				)
 					return;
+				if (
+					this.activePointerId !== undefined &&
+					e.pointerId !== undefined &&
+					e.pointerId !== this.activePointerId
+				)
+					return;
 				const dx = e.clientX - startX;
 				const dy = e.clientY - startY;
 				if (
@@ -113,43 +152,79 @@ export class PressDetector {
 			"pointerup",
 			(e) => {
 				if (e.pointerType !== "touch") return;
+				if (
+					this.activePointerId !== undefined &&
+					e.pointerId !== undefined &&
+					e.pointerId !== this.activePointerId
+				)
+					return;
 				if (this.inLongPressGesture) {
-					if (e.cancelable) e.preventDefault();
-					e.stopPropagation();
-					e.stopImmediatePropagation?.();
-					this.suppressClickUntil =
-						Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
+					if (!isPointOnUI(e.target)) {
+						if (e.cancelable) e.preventDefault();
+						e.stopPropagation();
+						e.stopImmediatePropagation?.();
+						this.suppressClickUntil =
+							Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
+					}
 					this.cancelLongPressSpeedBoost();
 				} else {
 					if (this.store.timers.longPressSpeed) {
 						clearTimeout(this.store.timers.longPressSpeed);
 						this.store.timers.longPressSpeed = undefined;
 					}
+					this.activePointerId = undefined;
 				}
 			},
 			{ capture: true, signal: this.store.abortController.signal },
 		);
 
-		window.addEventListener(
-			"click",
-			(e) => {
-				if (Date.now() < this.suppressClickUntil) {
-					if (e.cancelable) e.preventDefault();
-					e.stopPropagation();
-					e.stopImmediatePropagation?.();
-				}
-			},
-			{ capture: true, signal: this.store.abortController.signal },
-		);
+		const suppressMouseAfterBoost = (e: Event) => {
+			if (Date.now() < this.suppressClickUntil && !isPointOnUI(e.target)) {
+				if (e.cancelable) e.preventDefault();
+				e.stopPropagation();
+				e.stopImmediatePropagation?.();
+			}
+		};
+
+		["click", "mousedown", "mouseup"].forEach((ev) => {
+			window.addEventListener(ev, suppressMouseAfterBoost, {
+				capture: true,
+				signal: this.store.abortController.signal,
+			});
+		});
 
 		window.addEventListener(
 			"pointercancel",
 			(e) => {
 				if (e.pointerType !== "touch") return;
+				if (
+					this.activePointerId !== undefined &&
+					e.pointerId !== undefined &&
+					e.pointerId !== this.activePointerId
+				)
+					return;
 				this.cancelLongPressSpeedBoost();
 			},
 			{ capture: true, signal: this.store.abortController.signal },
 		);
+
+		window.addEventListener(
+			"blur",
+			() => this.cancelLongPressSpeedBoost(),
+			{ signal: this.store.abortController.signal },
+		);
+
+		if (typeof document !== "undefined" && document.addEventListener) {
+			document.addEventListener(
+				"visibilitychange",
+				() => {
+					if (document.visibilityState === "hidden") {
+						this.cancelLongPressSpeedBoost();
+					}
+				},
+				{ signal: this.store.abortController.signal },
+			);
+		}
 
 		window.addEventListener(
 			"contextmenu",

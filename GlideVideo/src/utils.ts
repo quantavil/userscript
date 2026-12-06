@@ -7,8 +7,12 @@ export function isPointInRect(x: number, y: number, el: HTMLElement): boolean {
 
 export function isPointOnUI(target: EventTarget | null): boolean {
 	if (!target) return false;
-	const el = target as HTMLElement;
-	return !!el.closest?.(
+	const node = target as Node;
+	const el =
+		typeof (node as HTMLElement).closest === "function"
+			? (node as HTMLElement)
+			: (node.parentElement as HTMLElement | null);
+	return !!el?.closest?.(
 		".mvc-ui-wrap, .mvc-backdrop, .mvc-settings-sheet, .mvc-lock-shield",
 	);
 }
@@ -42,9 +46,10 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatDelta(seconds: number): string {
-	if (Number.isNaN(seconds)) return "+0s";
-	const sign = seconds < 0 ? "-" : "+";
+	if (!Number.isFinite(seconds) || Number.isNaN(seconds)) return "+0s";
 	const abs = Math.floor(Math.abs(seconds));
+	if (abs === 0) return "+0s";
+	const sign = seconds < 0 ? "-" : "+";
 	if (abs < 60) {
 		return `${sign}${abs}s`;
 	}
@@ -58,6 +63,9 @@ export function clamp(v: number, a: number, b: number): number {
 }
 
 export function clampTime(t: number, duration: number): number {
+	if (!Number.isFinite(t)) return 0;
+	if (Number.isNaN(duration) || duration <= 0) return 0;
+	if (!Number.isFinite(duration)) return Math.max(0, t);
 	return clamp(t, 0, duration);
 }
 

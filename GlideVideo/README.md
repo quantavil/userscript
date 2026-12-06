@@ -112,14 +112,14 @@ If a site keeps overriding your speed, GlideVideo pushes back three times, then 
 
 Every overlay control is fully navigable without touch:
 - **Buttons & Toggles**: Tab through controls; toggle switches with `Space` or `Enter` (`role="switch"`, `aria-checked`).
-- **Scrubber Bar**: Seek with `ArrowLeft` / `ArrowRight` (5s), `Home` (start), `End` (finish) with accessible `role="slider"`.
+- **Scrubber Bar**: Seek with `ArrowLeft` / `ArrowRight` (by your configured Skip duration, `10s` default), `Home` (start), `End` (finish) with accessible `role="slider"`.
 - **Vector UI & Motion**: Crisp inline SVG icons throughout (no font emoji dependencies) and full `prefers-reduced-motion` compliance.
 
 ---
 
 ## Build
 
-TypeScript, Vite and Bun. Both targets build from the same `src/` — only the entry file differs. Architecture notes live in [`AGENT.md`](AGENT.md).
+TypeScript, Vite and Bun. Both targets build from the same `src/` — only the entry file differs. Architecture notes live in [`AGENTS.md`](AGENTS.md).
 
 ```bash
 bun install

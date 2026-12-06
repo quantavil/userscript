@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GlideVideo: Better Video Controls with Gesture for Mobile Web
 // @namespace    https://github.com/quantavil/userscript/GlideVideo
-// @version      8.9.0
+// @version      9.0.0
 // @author       quantavil (https://github.com/quantavil)
 // @description  Makes mobile web video actually usable — control playback, volume, and zoom without fumbling for tiny buttons, all through natural touch gestures. Works on any browser that support extension like Edge, Firefox, Cromite etc.
 // @license      GPL-3.0-or-later
@@ -22,10 +22,13 @@
 		listeners = {};
 		emit(event, payload) {
 			const callbacks = this.listeners[event];
-			if (callbacks) for (let i = 0, n = callbacks.length; i < n; i++) try {
-				callbacks[i](payload);
-			} catch (e) {
-				console.error(`[GlideVideo] EventBus subscriber error on "${String(event)}":`, e);
+			if (callbacks) {
+				const snapshot = callbacks.slice();
+				for (let i = 0; i < snapshot.length; i++) try {
+					snapshot[i](payload);
+				} catch (e) {
+					console.error(`[GlideVideo] EventBus subscriber error on "${String(event)}":`, e);
+				}
 			}
 		}
 		on(event, cb) {
@@ -115,7 +118,8 @@
 	}
 	function isPointOnUI(target) {
 		if (!target) return false;
-		return !!target.closest?.(".mvc-ui-wrap, .mvc-backdrop, .mvc-settings-sheet, .mvc-lock-shield");
+		const node = target;
+		return !!(typeof node.closest === "function" ? node : node.parentElement)?.closest?.(".mvc-ui-wrap, .mvc-backdrop, .mvc-settings-sheet, .mvc-lock-shield");
 	}
 	function preventPropagation(el, signal) {
 		const events = [
@@ -144,9 +148,10 @@
 		return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 	}
 	function formatDelta(seconds) {
-		if (Number.isNaN(seconds)) return "+0s";
-		const sign = seconds < 0 ? "-" : "+";
+		if (!Number.isFinite(seconds) || Number.isNaN(seconds)) return "+0s";
 		const abs = Math.floor(Math.abs(seconds));
+		if (abs === 0) return "+0s";
+		const sign = seconds < 0 ? "-" : "+";
 		if (abs < 60) return `${sign}${abs}s`;
 		const m = Math.floor(abs / 60);
 		const s = abs % 60;
@@ -156,6 +161,9 @@
 		return Math.max(a, Math.min(b, v));
 	}
 	function clampTime(t, duration) {
+		if (!Number.isFinite(t)) return 0;
+		if (Number.isNaN(duration) || duration <= 0) return 0;
+		if (!Number.isFinite(duration)) return Math.max(0, t);
 		return clamp(t, 0, duration);
 	}
 	function getFullscreenContainer() {
@@ -223,6 +231,7 @@
 		lastTapY = 0;
 		lastTapSide = null;
 		tapCount = 0;
+		suppressTapUntil = 0;
 		constructor(eventBus, store) {
 			this.eventBus = eventBus;
 			this.store = store;
@@ -232,8 +241,10 @@
 		}
 		attachListeners() {
 			window.addEventListener("pointerdown", (e) => {
+				if (e.isPrimary === false) return;
 				const video = this.store.activeVideo;
 				if (!video || !this.store.canStartTouchGesture(e)) return;
+				if ((!window.top || window.top === window) && (e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING || typeof window.innerWidth === "number" && e.clientX > window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING)) return;
 				const r = video.getBoundingClientRect();
 				const margin = Math.min(r.height * .12, 48);
 				if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top + margin || e.clientY > r.bottom - margin) return;
@@ -244,14 +255,13 @@
 				const timeDiff = now - this.lastTapTime;
 				const distDiff = Math.hypot(x - this.lastTapX, y - this.lastTapY);
 				if (timeDiff < MVC_CONFIG.DOUBLE_TAP_DELAY && distDiff < MVC_CONFIG.DOUBLE_TAP_MAX_DISTANCE && side === this.lastTapSide) {
+					if (!this.store.gestureCoordinator.acquire("double_tap")) return;
 					e.preventDefault();
 					e.stopPropagation();
-					if (this.store.gestureCoordinator.acquire("double_tap")) {
-						clearTimeout(this.store.timers.doubleTapClear);
-						this.store.timers.doubleTapClear = setTimeout(() => {
-							this.store.gestureCoordinator.release("double_tap");
-						}, MVC_CONFIG.DOUBLE_TAP_LOCK_RELEASE_MS);
-					}
+					clearTimeout(this.store.timers.doubleTapClear);
+					this.store.timers.doubleTapClear = setTimeout(() => {
+						this.store.gestureCoordinator.release("double_tap");
+					}, MVC_CONFIG.DOUBLE_TAP_LOCK_RELEASE_MS);
 					if (this.store.timers.videoClick) {
 						clearTimeout(this.store.timers.videoClick);
 						this.store.timers.videoClick = void 0;
@@ -287,18 +297,33 @@
 				capture: true,
 				signal: this.store.abortController.signal
 			});
+			const isSuppressingTap = (e) => !isPointOnUI(e.target) && (this.store.isDoubleTapping || Date.now() < this.suppressTapUntil);
 			window.addEventListener("pointerup", (e) => {
-				if (this.store.isDoubleTapping && e.pointerType === "touch") {
+				if (e.pointerType === "touch" && isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
+					if (this.store.isDoubleTapping) {
+						this.suppressTapUntil = Date.now() + MVC_CONFIG.DOUBLE_TAP_LOCK_RELEASE_MS;
+						clearTimeout(this.store.timers.doubleTapClear);
+						this.store.gestureCoordinator.release("double_tap");
+					}
+				}
+			}, {
+				capture: true,
+				signal: this.store.abortController.signal
+			});
+			window.addEventListener("pointercancel", (e) => {
+				if (e.pointerType === "touch" && this.store.isDoubleTapping) {
+					clearTimeout(this.store.timers.doubleTapClear);
+					this.store.gestureCoordinator.release("double_tap");
 				}
 			}, {
 				capture: true,
 				signal: this.store.abortController.signal
 			});
 			window.addEventListener("touchend", (e) => {
-				if (this.store.isDoubleTapping) {
+				if (isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -308,7 +333,7 @@
 				signal: this.store.abortController.signal
 			});
 			window.addEventListener("click", (e) => {
-				if (this.store.isDoubleTapping && e.isTrusted) {
+				if (e.isTrusted && isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -318,7 +343,7 @@
 				signal: this.store.abortController.signal
 			});
 			window.addEventListener("dblclick", (e) => {
-				if (this.store.isDoubleTapping) {
+				if (isSuppressingTap(e)) {
 					e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -334,10 +359,15 @@
 		store;
 		inLongPressGesture = false;
 		suppressClickUntil = 0;
+		activePointerId;
+		boostedVideo = null;
 		constructor(eventBus, store) {
 			this.eventBus = eventBus;
 			this.store = store;
 			this.eventBus.on("gesture:cancel-speed-boost", () => {
+				this.cancelLongPressSpeedBoost();
+			});
+			this.eventBus.on("video:active-changed", () => {
 				this.cancelLongPressSpeedBoost();
 			});
 		}
@@ -350,34 +380,41 @@
 				this.store.timers.longPressSpeed = void 0;
 			}
 			if (this.inLongPressGesture) {
-				if (this.store.activeVideo) {
-					this.eventBus.emit("video:rate-change-requested", {
-						rate: this.store.savedPlaybackRate ?? 1,
-						saveToSettings: false
-					});
-					this.eventBus.emit("ui:gesture-overlay", null);
-				}
+				const restoreRate = this.store.savedPlaybackRate ?? 1;
+				if (this.boostedVideo && this.boostedVideo === this.store.activeVideo) this.eventBus.emit("video:rate-change-requested", {
+					rate: restoreRate,
+					saveToSettings: false
+				});
+				else if (this.boostedVideo) this.boostedVideo.playbackRate = restoreRate;
+				this.eventBus.emit("ui:gesture-overlay", null);
 				this.inLongPressGesture = false;
 			}
 			this.store.gestureCoordinator.release("speed_boost");
 			this.store.savedPlaybackRate = void 0;
+			this.activePointerId = void 0;
+			this.boostedVideo = null;
 		}
 		attachLongPressListeners() {
 			let startX = 0;
 			let startY = 0;
 			window.addEventListener("pointerdown", (e) => {
+				if (e.isPrimary === false) return;
 				const video = this.store.activeVideo;
 				if (!video || !this.store.canStartTouchGesture(e)) return;
-				if (e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING || e.clientX > window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING) return;
+				if ((!window.top || window.top === window) && (e.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING || typeof window.innerWidth === "number" && e.clientX > window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING)) return;
 				if (!isPointInRect(e.clientX, e.clientY, video)) return;
 				this.cancelLongPressSpeedBoost();
+				this.activePointerId = e.pointerId;
 				startX = e.clientX;
 				startY = e.clientY;
 				this.store.timers.longPressSpeed = setTimeout(() => {
-					if (!this.store.activeVideo) return;
+					this.store.timers.longPressSpeed = void 0;
+					if (this.store.abortController.signal.aborted) return;
+					if (!this.store.settings.gesturesEnabled || this.store.isScreenLocked || shouldBlockGestures() || this.store.activeVideo !== video || !video.isConnected || typeof document !== "undefined" && document.visibilityState === "hidden") return;
 					if (this.store.gestureCoordinator.acquire("speed_boost")) {
 						this.inLongPressGesture = true;
-						this.store.savedPlaybackRate = this.store.activeVideo.playbackRate;
+						this.boostedVideo = video;
+						this.store.savedPlaybackRate = video.playbackRate;
 						this.eventBus.emit("video:rate-change-requested", {
 							rate: MVC_CONFIG.GESTURE_SPEED_BOOST,
 							saveToSettings: false
@@ -392,6 +429,7 @@
 			});
 			window.addEventListener("pointermove", (e) => {
 				if (e.pointerType !== "touch" || !this.store.timers.longPressSpeed || this.inLongPressGesture) return;
+				if (this.activePointerId !== void 0 && e.pointerId !== void 0 && e.pointerId !== this.activePointerId) return;
 				const dx = e.clientX - startX;
 				const dy = e.clientY - startY;
 				if (Math.abs(dx) > MVC_CONFIG.LONG_PRESS_MOVE_TOLERANCE || Math.abs(dy) > MVC_CONFIG.LONG_PRESS_MOVE_TOLERANCE) this.cancelLongPressSpeedBoost();
@@ -402,37 +440,55 @@
 			});
 			window.addEventListener("pointerup", (e) => {
 				if (e.pointerType !== "touch") return;
+				if (this.activePointerId !== void 0 && e.pointerId !== void 0 && e.pointerId !== this.activePointerId) return;
 				if (this.inLongPressGesture) {
-					if (e.cancelable) e.preventDefault();
-					e.stopPropagation();
-					e.stopImmediatePropagation?.();
-					this.suppressClickUntil = Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
+					if (!isPointOnUI(e.target)) {
+						if (e.cancelable) e.preventDefault();
+						e.stopPropagation();
+						e.stopImmediatePropagation?.();
+						this.suppressClickUntil = Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
+					}
 					this.cancelLongPressSpeedBoost();
-				} else if (this.store.timers.longPressSpeed) {
-					clearTimeout(this.store.timers.longPressSpeed);
-					this.store.timers.longPressSpeed = void 0;
+				} else {
+					if (this.store.timers.longPressSpeed) {
+						clearTimeout(this.store.timers.longPressSpeed);
+						this.store.timers.longPressSpeed = void 0;
+					}
+					this.activePointerId = void 0;
 				}
 			}, {
 				capture: true,
 				signal: this.store.abortController.signal
 			});
-			window.addEventListener("click", (e) => {
-				if (Date.now() < this.suppressClickUntil) {
+			const suppressMouseAfterBoost = (e) => {
+				if (Date.now() < this.suppressClickUntil && !isPointOnUI(e.target)) {
 					if (e.cancelable) e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
 				}
-			}, {
-				capture: true,
-				signal: this.store.abortController.signal
+			};
+			[
+				"click",
+				"mousedown",
+				"mouseup"
+			].forEach((ev) => {
+				window.addEventListener(ev, suppressMouseAfterBoost, {
+					capture: true,
+					signal: this.store.abortController.signal
+				});
 			});
 			window.addEventListener("pointercancel", (e) => {
 				if (e.pointerType !== "touch") return;
+				if (this.activePointerId !== void 0 && e.pointerId !== void 0 && e.pointerId !== this.activePointerId) return;
 				this.cancelLongPressSpeedBoost();
 			}, {
 				capture: true,
 				signal: this.store.abortController.signal
 			});
+			window.addEventListener("blur", () => this.cancelLongPressSpeedBoost(), { signal: this.store.abortController.signal });
+			if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => {
+				if (document.visibilityState === "hidden") this.cancelLongPressSpeedBoost();
+			}, { signal: this.store.abortController.signal });
 			window.addEventListener("contextmenu", (e) => {
 				if (this.store.settings.gesturesEnabled && (this.store.timers.longPressSpeed || this.inLongPressGesture)) {
 					e.preventDefault();
@@ -451,6 +507,7 @@
 		initialDistance = 0;
 		initialZoom = 1;
 		suppressClickUntil = 0;
+		cancelActiveSingleTouch = null;
 		constructor(eventBus, store) {
 			this.eventBus = eventBus;
 			this.store = store;
@@ -462,17 +519,15 @@
 			window.addEventListener("touchstart", (e) => {
 				if (!this.store.settings.gesturesEnabled) return;
 				if (this.store.isScreenLocked) return;
-				if (shouldBlockGestures() && !this.store.settings.scrollCompatibility) return;
 				if (e.touches.length === 2) {
+					if (shouldBlockGestures() && this.store.settings.scrollCompatibility) return;
 					const t1 = e.touches[0];
 					const t2 = e.touches[1];
 					if (isPointOnUI(t1.target) || isPointOnUI(t2.target)) return;
 					if (!this.store.activeVideo?.isConnected) return;
 					if (!isPointInRect(t1.clientX, t1.clientY, this.store.activeVideo) || !isPointInRect(t2.clientX, t2.clientY, this.store.activeVideo)) return;
+					this.cancelActiveSingleTouch?.();
 					this.eventBus.emit("gesture:cancel-speed-boost", void 0);
-					this.store.gestureCoordinator.release("swipe_seek");
-					this.store.gestureCoordinator.release("volume_control");
-					this.store.gestureCoordinator.release("brightness_control");
 					if (this.store.gestureCoordinator.acquire("pinch")) {
 						this.isPinching = true;
 						this.initialDistance = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -482,14 +537,15 @@
 					return;
 				}
 				if (e.touches.length !== 1) return;
+				this.cancelActiveSingleTouch?.();
 				const touch = e.touches[0];
-				if (touch.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING || touch.clientX > window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING) return;
+				if ((!window.top || window.top === window) && (touch.clientX < MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING || typeof window.innerWidth === "number" && touch.clientX > window.innerWidth - MVC_CONFIG.EDGE_TOUCH_PROTECTION_PADDING)) return;
 				if (isPointOnUI(touch.target)) return;
-				if (!this.store.activeVideo?.isConnected) return;
-				if (!isPointInRect(touch.clientX, touch.clientY, this.store.activeVideo)) return;
-				if (this.store.gestureCoordinator.hasActiveGesture()) return;
 				const video = this.store.activeVideo;
-				if (!video) return;
+				if (!video?.isConnected) return;
+				if (!isPointInRect(touch.clientX, touch.clientY, video)) return;
+				if (this.store.gestureCoordinator.hasActiveGesture()) return;
+				const touchId = touch.identifier;
 				const startX = touch.clientX;
 				const startY = touch.clientY;
 				const initialTime = video.currentTime;
@@ -501,9 +557,38 @@
 				let newTime = initialTime;
 				let onTouchMove;
 				let onTouchEnd;
+				let onTouchCancel;
+				const finishTouch = (commitSeek, ev) => {
+					if (mode !== "undecided") {
+						if (ev?.cancelable) ev.preventDefault();
+						ev?.stopPropagation?.();
+						ev?.stopImmediatePropagation?.();
+						this.suppressClickUntil = Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
+					}
+					if (mode === "seek") {
+						if (commitSeek && newTime !== initialTime) video.currentTime = newTime;
+						this.store.gestureCoordinator.release("swipe_seek");
+						this.eventBus.emit("ui:gesture-overlay", null);
+					}
+					if (mode === "volume") this.store.gestureCoordinator.release("volume_control");
+					if (mode === "brightness") this.store.gestureCoordinator.release("brightness_control");
+					mode = "undecided";
+					newTime = initialTime;
+					if (this.cancelActiveSingleTouch === abortTouch) this.cancelActiveSingleTouch = null;
+					window.removeEventListener("touchmove", onTouchMove, true);
+					window.removeEventListener("touchend", onTouchEnd, true);
+					window.removeEventListener("touchcancel", onTouchCancel, true);
+				};
+				const abortTouch = () => finishTouch(false);
+				this.cancelActiveSingleTouch = abortTouch;
 				onTouchMove = (ev) => {
 					if (this.store.savedPlaybackRate !== void 0 || this.isPinching) return;
-					const touchMove = ev.touches[0];
+					if (!this.store.settings.gesturesEnabled || this.store.isScreenLocked || this.store.activeVideo !== video || !video.isConnected) {
+						finishTouch(false);
+						return;
+					}
+					const touchMove = touchId !== void 0 ? Array.from(ev.touches).find((t) => t.identifier === touchId) : ev.touches[0];
+					if (!touchMove) return;
 					const dx = touchMove.clientX - startX;
 					const dy = touchMove.clientY - startY;
 					const absDx = Math.abs(dx);
@@ -516,45 +601,49 @@
 						const brightnessSide = isLeftHand ? "right" : "left";
 						if (absDx > absDy * 1.5) {
 							if (!this.store.gestureCoordinator.acquire("swipe_seek")) {
-								onTouchEnd();
+								finishTouch(false);
 								return;
 							}
 							mode = "seek";
 						} else if (absDy > absDx * 1.5 && startSide === volumeSide) {
 							if (needsScrollComp) {
-								onTouchEnd();
+								this.eventBus.emit("gesture:cancel-speed-boost", void 0);
+								finishTouch(false);
 								return;
 							}
 							if (!this.store.gestureCoordinator.acquire("volume_control")) {
-								onTouchEnd();
+								finishTouch(false);
 								return;
 							}
 							mode = "volume";
 						} else if (absDy > absDx * 1.5 && startSide === brightnessSide) {
 							if (needsScrollComp) {
-								onTouchEnd();
+								this.eventBus.emit("gesture:cancel-speed-boost", void 0);
+								finishTouch(false);
 								return;
 							}
 							if (!this.store.gestureCoordinator.acquire("brightness_control")) {
-								onTouchEnd();
+								finishTouch(false);
 								return;
 							}
 							mode = "brightness";
 						} else {
-							onTouchEnd();
+							finishTouch(false);
 							return;
 						}
 						this.eventBus.emit("gesture:cancel-speed-boost", void 0);
 					}
 					if (ev.cancelable) ev.preventDefault();
-					ev?.stopPropagation?.();
-					ev?.stopImmediatePropagation?.();
+					ev.stopPropagation?.();
+					ev.stopImmediatePropagation?.();
 					if (mode === "seek") {
 						let timeChange = dx * MVC_CONFIG.GESTURE_SEEK_SENSITIVITY;
 						if (Math.abs(timeChange) < MVC_CONFIG.GESTURE_SEEK_DEADZONE || Number.isNaN(video.duration) || video.duration === 0) timeChange = 0;
 						else timeChange = timeChange - Math.sign(timeChange) * MVC_CONFIG.GESTURE_SEEK_DEADZONE;
-						if (timeChange === 0) this.eventBus.emit("ui:gesture-overlay", null);
-						else {
+						if (timeChange === 0) {
+							newTime = initialTime;
+							this.eventBus.emit("ui:gesture-overlay", null);
+						} else {
 							newTime = clampTime(initialTime + timeChange, video.duration);
 							this.eventBus.emit("ui:gesture-overlay", {
 								text: formatDuration(newTime),
@@ -576,24 +665,17 @@
 						this.eventBus.emit("ui:brightness-changed", { brightness: newBrightness });
 					}
 				};
+				const matchesActiveTouch = (ev) => {
+					if (touchId === void 0 || !ev?.changedTouches?.length) return true;
+					return Array.from(ev.changedTouches).some((t) => t.identifier === touchId);
+				};
 				onTouchEnd = (ev) => {
-					if (mode !== "undecided") {
-						if (ev?.cancelable) ev.preventDefault();
-						ev?.stopPropagation?.();
-						ev?.stopImmediatePropagation?.();
-						this.suppressClickUntil = Date.now() + MVC_CONFIG.SWIPE_SUPPRESS_CLICK_DELAY;
-					}
-					if (mode === "seek") {
-						if (newTime !== initialTime) video.currentTime = newTime;
-						this.store.gestureCoordinator.release("swipe_seek");
-						this.eventBus.emit("ui:gesture-overlay", null);
-					}
-					if (mode === "volume") this.store.gestureCoordinator.release("volume_control");
-					if (mode === "brightness") this.store.gestureCoordinator.release("brightness_control");
-					mode = "undecided";
-					window.removeEventListener("touchmove", onTouchMove, true);
-					window.removeEventListener("touchend", onTouchEnd, true);
-					window.removeEventListener("touchcancel", onTouchEnd, true);
+					if (!matchesActiveTouch(ev)) return;
+					finishTouch(true, ev);
+				};
+				onTouchCancel = (ev) => {
+					if (!matchesActiveTouch(ev)) return;
+					finishTouch(false, ev);
 				};
 				window.addEventListener("touchmove", onTouchMove, {
 					passive: false,
@@ -605,7 +687,7 @@
 					capture: true,
 					signal: this.store.abortController.signal
 				});
-				window.addEventListener("touchcancel", onTouchEnd, {
+				window.addEventListener("touchcancel", onTouchCancel, {
 					passive: false,
 					capture: true,
 					signal: this.store.abortController.signal
@@ -631,6 +713,7 @@
 				}
 			}, {
 				passive: false,
+				capture: true,
 				signal: this.store.abortController.signal
 			});
 			const onTouchEndOrCancel = (ev) => {
@@ -644,15 +727,18 @@
 					this.eventBus.emit("ui:gesture-overlay", null);
 					const snapPoints = MVC_CONFIG.PINCH_SNAP_POINTS;
 					const threshold = MVC_CONFIG.PINCH_SNAP_THRESHOLD;
-					let currentZoom = this.store.settings.transform.zoom;
-					let snapped = false;
-					for (const p of snapPoints) if (Math.abs(currentZoom - p) <= threshold) {
-						currentZoom = p;
-						snapped = true;
-						break;
+					const currentZoom = this.store.settings.transform.zoom;
+					let bestPoint = currentZoom;
+					let bestDist = 1e400;
+					for (const p of snapPoints) {
+						const dist = Math.abs(currentZoom - p);
+						if (dist <= threshold && dist < bestDist) {
+							bestDist = dist;
+							bestPoint = p;
+						}
 					}
-					if (snapped) {
-						this.store.settings.transform.zoom = currentZoom;
+					if (bestDist <= threshold) {
+						this.store.settings.transform.zoom = bestPoint;
 						this.eventBus.emit("video:transform-need-update", void 0);
 						vibrate(15);
 					}
@@ -679,7 +765,7 @@
 				signal: this.store.abortController.signal
 			});
 			window.addEventListener("pointerup", (e) => {
-				if (e.pointerType === "touch" && (this.isPinching || this.store.gestureCoordinator.isPointerGestureActive() || Date.now() < this.suppressClickUntil)) {
+				if (e.pointerType === "touch" && !isPointOnUI(e.target) && (this.isPinching || this.store.gestureCoordinator.isPointerGestureActive() || Date.now() < this.suppressClickUntil)) {
 					if (e.cancelable) e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -689,7 +775,7 @@
 				signal: this.store.abortController.signal
 			});
 			const suppressSyntheticMouse = (e) => {
-				if (this.isPinching || this.store.gestureCoordinator.isPointerGestureActive() || Date.now() < this.suppressClickUntil) {
+				if (!isPointOnUI(e.target) && (this.isPinching || this.store.gestureCoordinator.isPointerGestureActive() || Date.now() < this.suppressClickUntil)) {
 					if (e.cancelable) e.preventDefault();
 					e.stopPropagation();
 					e.stopImmediatePropagation?.();
@@ -901,6 +987,16 @@ ${THEMES}
            still receives pointerdown. Gate it here, once, rather than on each
            control: everything inside wrap opts into pointer-events, so
            everything inside wrap has to opt back out. */
+        .mvc-ui-wrap {
+            transition: opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear 0s;
+        }
+        .mvc-ui-wrap:not(.mvc-shown) {
+            visibility: hidden;
+            transition: opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear var(--mvc-dur);
+        }
+        .mvc-ui-wrap.mvc-shown {
+            visibility: visible;
+        }
         .mvc-ui-wrap:not(.mvc-shown) * {
             pointer-events: none !important;
         }
@@ -943,9 +1039,13 @@ ${THEMES}
         :root[data-mvc-left-hand="true"] .mvc-controls-group {
             margin-left: 0;
             margin-right: auto;
+            flex-direction: row-reverse;
+        }
+        :root[data-mvc-left-hand="true"] .mvc-collapse-btn svg {
+            transform: rotate(180deg);
         }
         :root[data-mvc-left-hand="true"] .mvc-controls-group.expanded .mvc-collapse-btn svg {
-            transform: rotate(-180deg);
+            transform: rotate(0deg);
         }
         /* These beat .mvc-volume-bar.visible on specificity (0,3,0 vs 0,2,0),
            so the matching .visible rules have to be restated here or the
@@ -1246,13 +1346,16 @@ ${THEMES}
             gap: 8px;
             opacity: 1;
             max-width: 240px;
-            transition: max-width 0.35s var(--mvc-ease), opacity var(--mvc-dur) var(--mvc-ease);
+            visibility: visible;
+            transition: max-width 0.35s var(--mvc-ease), opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear 0s;
             overflow: hidden;
         }
         .mvc-controls-row.collapsed {
             max-width: 0;
             opacity: 0;
+            visibility: hidden;
             pointer-events: none;
+            transition: max-width 0.35s var(--mvc-ease), opacity var(--mvc-dur) var(--mvc-ease), visibility 0s linear var(--mvc-dur);
         }
         .mvc-collapse-btn svg {
             width: 16px;
@@ -1320,9 +1423,10 @@ ${THEMES}
             box-shadow: var(--mvc-shadow);
             padding: 14px 16px max(20px, calc(env(safe-area-inset-bottom, 0px) + 16px));
             opacity: 0;
+            visibility: hidden;
             transform: translate(-50%, 100%);
             pointer-events: none;
-            transition: opacity var(--mvc-dur) var(--mvc-ease), transform 0.28s var(--mvc-ease);
+            transition: opacity var(--mvc-dur) var(--mvc-ease), transform 0.28s var(--mvc-ease), visibility 0s linear 0.28s;
             font-family: var(--mvc-font);
             display: flex;
             flex-direction: column;
@@ -1331,8 +1435,10 @@ ${THEMES}
         }
         .mvc-settings-sheet.visible {
             opacity: 1;
+            visibility: visible;
             transform: translate(-50%, 0);
             pointer-events: auto;
+            transition: opacity var(--mvc-dur) var(--mvc-ease), transform 0.28s var(--mvc-ease), visibility 0s linear 0s;
         }
 
         /* The sheet is modal: transient overlays never share the frame */
@@ -1424,9 +1530,9 @@ ${THEMES}
             border-bottom: 1px solid rgba(255, 255, 255, 0.07);
         }
         .mvc-settings-row.half { grid-column: auto; }
-        /* Odd toggle count leaves the last row alone — a half-width rule above
-           the reset button just looks broken. */
-        .mvc-settings-row:last-of-type { border-bottom: 0; }
+        /* Last full row in 2-column grid has 2 half rows on the final line; drop border on both. */
+        .mvc-settings-row:last-of-type,
+        .mvc-settings-row.half:nth-last-of-type(2) { border-bottom: 0; }
 
         .mvc-settings-label {
             color: var(--mvc-dim);
@@ -1440,6 +1546,9 @@ ${THEMES}
         /* One column is unreadable below ~320px of sheet */
         @media (max-width: 360px) {
             .mvc-settings-row.half { grid-column: 1 / -1; }
+            .mvc-settings-row.half:nth-last-of-type(2) {
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            }
         }
 
         /* Steppers inside settings */
@@ -1573,6 +1682,8 @@ ${THEMES}
             font-weight: 550;
             font-family: var(--mvc-font);
             box-shadow: var(--mvc-shadow);
+            max-width: calc(100vw - 32px);
+            white-space: normal;
             text-align: center;
         }
         .mvc-toast.visible {
@@ -1782,9 +1893,10 @@ ${THEMES}
             display: none !important;
             pointer-events: none !important;
         }
-        .mvc-ui-wrap.locked .mvc-controls-row {
+        .mvc-ui-wrap.mvc-shown.locked .mvc-controls-row {
             max-width: none !important;
             opacity: 1 !important;
+            visibility: visible !important;
             pointer-events: auto !important;
             overflow: visible !important;
         }
@@ -1794,6 +1906,7 @@ ${THEMES}
                 gap: 4px;
                 left: max(8px, env(safe-area-inset-left, 8px));
                 right: max(8px, env(safe-area-inset-right, 8px));
+                max-width: calc(100vw - 16px);
             }
             .mvc-stepper-pill {
                 padding: 2px 6px;
@@ -1808,7 +1921,7 @@ ${THEMES}
                 height: 22px;
             }
             .mvc-progress-bar {
-                min-width: 36px;
+                min-width: 0;
                 padding: 0 2px;
             }
             .mvc-controls-group {
@@ -1836,21 +1949,26 @@ ${THEMES}
         }
 
         /* ── Focus-visible styles for keyboard accessibility ─────────── */
-        button:focus-visible,
-        [role="button"]:focus-visible,
-        [role="switch"]:focus-visible,
-        [role="slider"]:focus-visible {
+        .mvc-ui-wrap button:focus-visible,
+        .mvc-ui-wrap [role="button"]:focus-visible,
+        .mvc-ui-wrap [role="slider"]:focus-visible,
+        .mvc-settings-sheet button:focus-visible,
+        .mvc-settings-sheet [role="switch"]:focus-visible {
             outline: 2px solid var(--mvc-accent);
             outline-offset: 2px;
         }
 
         @media (prefers-reduced-motion: reduce) {
             .mvc-ui-wrap,
-            .mvc-top-bar *,
+            .mvc-ui-wrap *,
             .mvc-settings-sheet,
+            .mvc-settings-sheet *,
+            .mvc-backdrop,
+            .mvc-frame,
             .mvc-toast,
             .mvc-volume-bar,
             .mvc-brightness-bar,
+            .mvc-brightness-overlay,
             .mvc-doubletap-chevron,
             .mvc-doubletap-panel {
                 transition-duration: 0.01ms !important;
@@ -1999,6 +2117,7 @@ ${THEMES}
 			this.fillTrack.style.width = `${pct}%`;
 			this.thumbEl.style.left = `${pct}%`;
 			this.element.setAttribute("aria-valuenow", String(Math.round(pct)));
+			this.element.setAttribute("aria-valuetext", `${formatDuration(this.currentTime)} of ${formatDuration(duration)}`);
 		}
 		setupPointerListeners() {
 			const onPointerDown = (e) => {
@@ -2116,8 +2235,15 @@ ${THEMES}
 		control.id = id;
 		const labelEl = document.createElement("label");
 		labelEl.className = "mvc-settings-label";
+		labelEl.id = `${id}-label`;
 		labelEl.textContent = label;
 		labelEl.htmlFor = id;
+		control.setAttribute("aria-labelledby", labelEl.id);
+		if (control.getAttribute("role") === "switch") labelEl.addEventListener("click", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			control.click();
+		});
 		row.append(labelEl, control);
 		return row;
 	}
@@ -2144,6 +2270,7 @@ ${THEMES}
 			decBtn.setAttribute("aria-label", `Decrease ${this.label}`);
 			this.valEl = document.createElement("span");
 			this.valEl.className = "mvc-stepper-val";
+			this.valEl.setAttribute("aria-live", "polite");
 			this.valEl.textContent = this.valFmt(this.getVal());
 			const incBtn = document.createElement("button");
 			incBtn.className = "mvc-stepper-btn";
@@ -2264,10 +2391,36 @@ ${THEMES}
 		render() {
 			const sheet = document.createElement("div");
 			sheet.className = "mvc-settings-sheet";
+			sheet.setAttribute("role", "dialog");
+			sheet.setAttribute("aria-modal", "true");
+			sheet.setAttribute("aria-labelledby", "mvc-settings-title");
+			sheet.setAttribute("aria-hidden", "true");
+			sheet.addEventListener("keydown", (e) => {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					e.stopPropagation();
+					this.ui.hideAllMenus();
+					return;
+				}
+				if (e.key === "Tab") {
+					const focusables = Array.from(sheet.querySelectorAll("button:not([disabled]), [tabindex=\"0\"]"));
+					if (focusables.length === 0) return;
+					const first = focusables[0];
+					const last = focusables[focusables.length - 1];
+					if (e.shiftKey && document.activeElement === first) {
+						e.preventDefault();
+						last.focus();
+					} else if (!e.shiftKey && document.activeElement === last) {
+						e.preventDefault();
+						first.focus();
+					}
+				}
+			}, { signal: this.store.abortController.signal });
 			const header = document.createElement("div");
 			header.className = "mvc-settings-header";
 			const title = document.createElement("div");
 			title.className = "mvc-settings-title";
+			title.id = "mvc-settings-title";
 			title.textContent = "Settings";
 			const closeBtn = document.createElement("button");
 			closeBtn.className = "mvc-settings-close-btn";
@@ -2339,6 +2492,11 @@ ${THEMES}
 				this.update();
 				this.eventBus.emit("video:transform-need-update", void 0);
 				this.ui.updateRotationUI();
+				label.textContent = "Reset to defaults";
+				clearTimeout(this.store.timers.resetLabel);
+				this.store.timers.resetLabel = setTimeout(() => {
+					label.textContent = "Reset all";
+				}, MVC_CONFIG.TOAST_FADE_DELAY);
 				this.ui.showToast("Reset settings to default");
 			};
 			return btn;
@@ -2361,6 +2519,7 @@ ${THEMES}
 		longPressTimeout;
 		wasLongPress = false;
 		unsubscribers = [];
+		listenerController = new AbortController();
 		constructor(eventBus, ui) {
 			super();
 			this.eventBus = eventBus;
@@ -2436,6 +2595,7 @@ ${THEMES}
 		}
 		setupFabHandlers(btn) {
 			let isLongPress = false;
+			const signal = this.listenerController.signal;
 			btn.addEventListener("pointerdown", (e) => {
 				e.stopPropagation();
 				e.preventDefault();
@@ -2451,7 +2611,7 @@ ${THEMES}
 					this.ui.showToast("Speed reset to 1.00x");
 					this.update();
 				}, MVC_CONFIG.LONG_PRESS_DURATION_MS);
-			});
+			}, { signal });
 			const cancelLongPress = () => {
 				clearTimeout(this.longPressTimeout);
 			};
@@ -2464,15 +2624,22 @@ ${THEMES}
 					return;
 				}
 				this.cycleFabSpeed();
-			});
-			btn.addEventListener("pointerleave", cancelLongPress);
-			btn.addEventListener("pointercancel", cancelLongPress);
+			}, { signal });
+			btn.addEventListener("keydown", (e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					e.stopPropagation();
+					this.ui.showUI(true);
+					this.cycleFabSpeed();
+				}
+			}, { signal });
+			btn.addEventListener("pointerleave", cancelLongPress, { signal });
+			btn.addEventListener("pointercancel", cancelLongPress, { signal });
 		}
 		adjustSpeed(delta, saveToSettings) {
 			const video = this.ui.store.activeVideo;
 			if (!video) return;
-			const currentRate = video.playbackRate;
-			const newRate = clamp(currentRate + delta, MVC_CONFIG.SPEED_MIN, MVC_CONFIG.SPEED_MAX);
+			const newRate = clamp(video.playbackRate + delta, MVC_CONFIG.SPEED_MIN, MVC_CONFIG.SPEED_MAX);
 			this.eventBus.emit("video:rate-change-requested", {
 				rate: newRate,
 				saveToSettings
@@ -2516,12 +2683,22 @@ ${THEMES}
 				clearTimeout(this.ui.store.timers.hide);
 				this.ui.store.timers.hide = setTimeout(() => this.ui.hideUI(), MVC_CONFIG.UI_FADE_TIMEOUT);
 			};
-			btn.addEventListener("pointerdown", startHold);
-			btn.addEventListener("pointerup", endHold);
-			btn.addEventListener("pointerleave", endHold);
-			btn.addEventListener("pointercancel", endHold);
+			const signal = this.listenerController.signal;
+			btn.addEventListener("pointerdown", startHold, { signal });
+			btn.addEventListener("pointerup", endHold, { signal });
+			btn.addEventListener("pointerleave", endHold, { signal });
+			btn.addEventListener("pointercancel", endHold, { signal });
+			btn.addEventListener("keydown", (e) => {
+				if (e.key === "Enter" || e.key === " ") {
+					e.preventDefault();
+					e.stopPropagation();
+					this.ui.showUI(true);
+					this.adjustSpeed(dir * MVC_CONFIG.SPEED_TAP_STEP, true);
+				}
+			}, { signal });
 		}
 		setupValHandlers(el) {
+			const signal = this.listenerController.signal;
 			el.addEventListener("pointerdown", (e) => {
 				e.stopPropagation();
 				this.ui.showUI(true);
@@ -2538,7 +2715,7 @@ ${THEMES}
 						this.ui.showToast("Speed reset to 1.00x");
 					}
 				}, MVC_CONFIG.LONG_PRESS_DURATION_MS);
-			});
+			}, { signal });
 			const cancelLongPress = () => {
 				clearTimeout(this.longPressTimeout);
 			};
@@ -2559,18 +2736,22 @@ ${THEMES}
 					return;
 				}
 				triggerPlayPause();
-			});
+			}, { signal });
 			el.addEventListener("keydown", (e) => {
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
 					e.stopPropagation();
 					triggerPlayPause();
 				}
-			});
-			el.addEventListener("pointerleave", cancelLongPress);
-			el.addEventListener("pointercancel", cancelLongPress);
+			}, { signal });
+			el.addEventListener("pointerleave", cancelLongPress, { signal });
+			el.addEventListener("pointercancel", cancelLongPress, { signal });
 		}
 		destroy() {
+			clearTimeout(this.holdTimeout);
+			clearInterval(this.holdInterval);
+			clearTimeout(this.longPressTimeout);
+			this.listenerController.abort();
 			this.unsubscribers.forEach((unsub) => unsub());
 			this.unsubscribers = [];
 			this.element.remove();
@@ -2613,6 +2794,10 @@ ${THEMES}
 			this.eventBus = eventBus;
 			this.store = store;
 			this.setupSubscriptions();
+		}
+		destroy() {
+			clearTimeout(this.rotateTimer);
+			this.rotateTimer = void 0;
 		}
 		init() {
 			applyTheme(this.store.settings.theme);
@@ -2662,8 +2847,8 @@ ${THEMES}
 					this.updateRotationUI();
 				}
 			});
-			this.eventBus.on("video:double-tap-skipped", ({ side, x, y, seconds }) => {
-				this.showDoubleTapOverlay(side, x, y, seconds);
+			this.eventBus.on("video:double-tap-skipped", ({ side, seconds }) => {
+				this.showDoubleTapOverlay(side, seconds);
 			});
 			this.eventBus.on("ui:volume-changed", ({ volume }) => {
 				this.showVolumeBar(volume);
@@ -2702,7 +2887,7 @@ ${THEMES}
 			this.toast = toast;
 			this.gestureOverlay = gestureOverlay;
 			preventPropagation(backdrop, this.store.abortController.signal);
-			wrap.style.cssText = "position:fixed; inset:0; z-index:2147483647; pointer-events:none; display:none; opacity:0; transition:opacity .35s ease;";
+			wrap.style.cssText = "position:fixed; inset:0; z-index:2147483647; pointer-events:none; display:none; opacity:0;";
 			const container = getFullscreenContainer();
 			container.append(backdrop, toast, gestureOverlay);
 			const volume = this.buildSideBar("volume", container);
@@ -2769,6 +2954,8 @@ ${THEMES}
 			this.settingsBtn = settingsBtn;
 			settingsBtn.className = "mvc-settings-btn";
 			settingsBtn.setAttribute("aria-label", "Settings");
+			settingsBtn.setAttribute("aria-haspopup", "dialog");
+			settingsBtn.setAttribute("aria-expanded", "false");
 			settingsBtn.style.pointerEvents = "auto";
 			settingsBtn.appendChild(this.getIcon("settings"));
 			settingsBtn.onclick = (e) => {
@@ -2928,12 +3115,13 @@ ${THEMES}
 				}, MVC_CONFIG.LONG_PRESS_DURATION_MS);
 			};
 			const cancel = () => clearTimeout(this.rotateTimer);
-			btn.addEventListener("pointerdown", start);
+			const signal = this.store.abortController.signal;
+			btn.addEventListener("pointerdown", start, { signal });
 			[
 				"pointerup",
 				"pointerleave",
 				"pointercancel"
-			].forEach((ev) => btn.addEventListener(ev, cancel));
+			].forEach((ev) => btn.addEventListener(ev, cancel, { signal }));
 		}
 		cycleRotation() {
 			const t = this.store.settings.transform;
@@ -2957,9 +3145,13 @@ ${THEMES}
 				return;
 			}
 			menuEl.classList.add("visible");
+			menuEl.setAttribute("aria-hidden", "false");
 			anchorEl.classList.add("visible");
+			anchorEl.setAttribute("aria-expanded", "true");
+			this.clearCollapseTimer();
 			this.showBackdrop();
 			this.updateModalState();
+			menuEl.querySelector(".mvc-settings-close-btn")?.focus?.();
 			clearTimeout(this.store.timers.hide);
 		}
 		showBackdrop() {
@@ -2967,17 +3159,28 @@ ${THEMES}
 			this.backdrop.classList.add("visible");
 		}
 		hideAllMenus() {
+			let shouldRestoreFocus = false;
 			if (this.settingsSheet && this.settingsSheet.dom.classList.contains("visible")) {
+				shouldRestoreFocus = this.settingsSheet.dom.contains(document.activeElement);
 				this.settingsSheet.dom.classList.remove("visible");
+				this.settingsSheet.dom.setAttribute("aria-hidden", "true");
 				this.settingsBtn?.classList.remove("visible");
+				this.settingsBtn?.setAttribute("aria-expanded", "false");
 			}
 			if (this.backdrop) this.backdrop.classList.remove("visible");
 			this.updateModalState();
+			if (shouldRestoreFocus) {
+				if (this.controlsRow?.classList.contains("collapsed")) this.expandControlsRow();
+				this.settingsBtn?.focus?.();
+			}
 			this.eventBus.emit("control:visibility-requested", { visible: true });
 			this.resetCollapseTimer();
 		}
 		updateModalState() {
 			const isModalOpen = Boolean(this.settingsSheet && this.settingsSheet.dom.classList.contains("visible"));
+			document.querySelectorAll?.(".mvc-modal-open")?.forEach((el) => {
+				el.classList.remove("mvc-modal-open");
+			});
 			const container = getFullscreenContainer();
 			if (container) container.classList.toggle("mvc-modal-open", isModalOpen);
 			if (this.wrap?.parentElement) this.wrap.parentElement.classList.toggle("mvc-modal-open", isModalOpen);
@@ -3034,7 +3237,7 @@ ${THEMES}
 				e.preventDefault();
 				e.stopPropagation();
 				this.hideAllMenus();
-			});
+			}, { signal: this.store.abortController.signal });
 		}
 		showUI(force = false) {
 			if (!this.wrap || !this.store.activeVideo || this.store.savedPlaybackRate !== void 0) return;
@@ -3095,7 +3298,7 @@ ${THEMES}
 			this.showToast(locked ? "Gestures locked" : "Gestures unlocked");
 			this.showUI(true);
 		}
-		showDoubleTapOverlay(side, x, y, seconds) {
+		showDoubleTapOverlay(side, seconds) {
 			if (!this.doubleTapContainer || !this.store.activeVideo) return;
 			const rect = this.store.activeVideo.getBoundingClientRect();
 			Object.assign(this.doubleTapContainer.style, {
@@ -3179,10 +3382,10 @@ ${THEMES}
 				return;
 			}
 			const rect = this.store.activeVideo.getBoundingClientRect();
-			const pad = 16;
-			const top = clamp(rect.top + pad, pad, window.innerHeight - 50);
-			const left = clamp(rect.left + pad, pad, window.innerWidth - pad);
-			const width = Math.max(0, rect.width - 32);
+			const pad = window.innerWidth <= 480 ? 8 : 16;
+			const top = clamp(rect.top + pad, pad, Math.max(pad, window.innerHeight - 50));
+			const left = clamp(rect.left + pad, pad, Math.max(pad, window.innerWidth - pad));
+			const width = Math.min(Math.max(0, rect.width - pad * 2), Math.max(0, window.innerWidth - left - pad));
 			this.topBar.style.top = `${top}px`;
 			this.topBar.style.left = `${left}px`;
 			this.topBar.style.width = `${width}px`;
@@ -3252,7 +3455,11 @@ ${THEMES}
 		mutationObserver;
 		resizeObserver;
 		shadowObservers = new Map();
+		hostToShadows = new WeakMap();
 		originalAttachShadow;
+		patchedAttachShadow;
+		initialEvalTimer;
+		walkTimer;
 		adapter = getVideoAdapter();
 		onMediaEvent = () => this.debouncedEvaluate();
 		debouncedEvaluate;
@@ -3263,7 +3470,10 @@ ${THEMES}
 		}
 		init() {
 			this.setupObservers();
-			setTimeout(() => this.evaluateActive(), MVC_CONFIG.INITIAL_EVAL_DELAY);
+			this.initialEvalTimer = setTimeout(() => {
+				this.initialEvalTimer = void 0;
+				if (!this.store.abortController?.signal?.aborted) this.evaluateActive();
+			}, MVC_CONFIG.INITIAL_EVAL_DELAY);
 		}
 		watched = new Set();
 		watchVideo(v) {
@@ -3279,6 +3489,16 @@ ${THEMES}
 			this.watched.delete(v);
 		}
 		destroy() {
+			if (this.initialEvalTimer !== void 0) {
+				clearTimeout(this.initialEvalTimer);
+				this.initialEvalTimer = void 0;
+			}
+			if (this.walkTimer !== void 0) {
+				clearTimeout(this.walkTimer);
+				this.walkTimer = void 0;
+			}
+			this.pendingAddedElements = [];
+			this.isWalkScheduled = false;
 			this.debouncedEvaluate.cancel?.();
 			if (this.intersectionObserver) this.intersectionObserver.disconnect();
 			if (this.mutationObserver) this.mutationObserver.disconnect();
@@ -3290,21 +3510,40 @@ ${THEMES}
 				REEVALUATE_ON.forEach((ev) => v.removeEventListener(ev, this.onMediaEvent));
 			});
 			this.watched.clear();
-			if (this.originalAttachShadow) {
-				Element.prototype.attachShadow = this.originalAttachShadow;
-				this.originalAttachShadow = void 0;
+			if (this.originalAttachShadow && Element.prototype.attachShadow === this.patchedAttachShadow) Element.prototype.attachShadow = this.originalAttachShadow;
+			this.originalAttachShadow = void 0;
+			this.patchedAttachShadow = void 0;
+		}
+		getEligibleMetrics(v) {
+			if (getComputedStyle(v).visibility === "hidden") return null;
+			if (this.adapter.shouldIgnoreVideo(v)) return null;
+			const r = v.getBoundingClientRect();
+			let width = r.width;
+			let height = r.height;
+			if (v === this.store.activeVideo) {
+				const t = this.store.settings?.transform;
+				if (t && (t.zoom < 1 || (t.rot || 0) % 180 !== 0)) {
+					width = Math.max(width, v.clientWidth || 0);
+					height = Math.max(height, v.clientHeight || 0);
+				}
 			}
+			const area = width * height;
+			if (area < MVC_CONFIG.MIN_VIDEO_AREA || height < MVC_CONFIG.MIN_VIDEO_HEIGHT) return null;
+			if (v.closest?.("a") && (width < MVC_CONFIG.LINKED_VIDEO_MIN_WIDTH || height < MVC_CONFIG.LINKED_VIDEO_MIN_HEIGHT)) return null;
+			if (height < MVC_CONFIG.SMALL_MUTED_VIDEO_HEIGHT && v.muted) return null;
+			return {
+				area,
+				rect: r
+			};
 		}
 		evaluateActive() {
+			if (this.store.abortController?.signal?.aborted) return;
 			if (this.store.activeVideo && isPlaying(this.store.activeVideo) && this.store.activeVideo.isConnected && this.store.visibleVideos.has(this.store.activeVideo)) {
-				const active = this.store.activeVideo;
-				const isHidden = getComputedStyle(active).visibility === "hidden";
-				const ignored = this.adapter.shouldIgnoreVideo(active);
-				const r = active.getBoundingClientRect();
-				const area = r.width * r.height;
-				const linkedInvalid = Boolean(active.closest?.("a")) && (r.width < MVC_CONFIG.LINKED_VIDEO_MIN_WIDTH || r.height < MVC_CONFIG.LINKED_VIDEO_MIN_HEIGHT);
-				const smallMuted = r.height < MVC_CONFIG.SMALL_MUTED_VIDEO_HEIGHT && active.muted;
-				if (!isHidden && !ignored && !linkedInvalid && !smallMuted && area >= MVC_CONFIG.MIN_VIDEO_AREA && r.height > MVC_CONFIG.MIN_VIDEO_HEIGHT && r.bottom > 0 && r.top < window.innerHeight) return;
+				const metrics = this.getEligibleMetrics(this.store.activeVideo);
+				if (metrics) {
+					const { rect: r } = metrics;
+					if (r.bottom > 0 && r.top < window.innerHeight && (r.right === void 0 || r.right > 0) && (r.left === void 0 || r.left < window.innerWidth)) return;
+				}
 			}
 			let best = null;
 			let bestScore = -1;
@@ -3314,16 +3553,9 @@ ${THEMES}
 					this.store.visibleVideos.delete(v);
 					continue;
 				}
-				if (getComputedStyle(v).visibility === "hidden") continue;
-				const r = v.getBoundingClientRect();
-				const area = r.width * r.height;
-				if (area < MVC_CONFIG.MIN_VIDEO_AREA || r.height < MVC_CONFIG.MIN_VIDEO_HEIGHT) continue;
-				if (v.closest("a")) {
-					if (r.width < MVC_CONFIG.LINKED_VIDEO_MIN_WIDTH || r.height < MVC_CONFIG.LINKED_VIDEO_MIN_HEIGHT) continue;
-				}
-				if (this.adapter.shouldIgnoreVideo(v)) continue;
-				if (r.height < MVC_CONFIG.SMALL_MUTED_VIDEO_HEIGHT && v.muted) continue;
-				const score = area + (isPlaying(v) ? viewArea * 2 : 0);
+				const metrics = this.getEligibleMetrics(v);
+				if (!metrics) continue;
+				const score = metrics.area + (isPlaying(v) ? viewArea * 2 : 0);
 				if (score > bestScore) {
 					best = v;
 					bestScore = score;
@@ -3338,6 +3570,7 @@ ${THEMES}
 			this.intersectionObserver = new IntersectionObserver((e) => this.handleIntersection(e), { threshold: .05 });
 			this.resizeObserver = new ResizeObserver(() => this.debouncedEvaluate());
 			findAllVideos(document).forEach((v) => this.watchVideo(v));
+			for (const shadowRoot of this.shadowObservers.keys()) findAllVideos(shadowRoot).forEach((v) => this.watchVideo(v));
 			this.mutationObserver = new MutationObserver((m) => this.handleMutation(m));
 			const root = document.body || document.documentElement;
 			this.mutationObserver.observe(root, {
@@ -3377,31 +3610,44 @@ ${THEMES}
 		pendingAddedElements = [];
 		isWalkScheduled = false;
 		handleMutation(mutations) {
+			if (this.store.abortController?.signal?.aborted) return;
 			let activeVideoRemoved = false;
 			let removedNodesPresent = false;
 			let attributeChanged = false;
+			const readdedVideos = new Set();
+			const readdedElements = new Set();
+			mutations.forEach((mutation) => {
+				if (mutation.type !== "attributes" && mutation.addedNodes.length) mutation.addedNodes.forEach((node) => {
+					if (node.nodeType === 1) {
+						const el = node;
+						this.pendingAddedElements.push(el);
+						if (el.isConnected !== false) {
+							readdedElements.add(el);
+							findAllVideos(el).forEach((v) => readdedVideos.add(v));
+							this.collectTrackedShadowVideos(el, readdedVideos, readdedElements);
+						}
+					}
+				});
+			});
 			mutations.forEach((mutation) => {
 				if (mutation.type === "attributes") {
 					const target = mutation.target;
-					if (target.tagName === "VIDEO" || target.querySelector?.("video") || this.store.activeVideo && target.contains?.(this.store.activeVideo)) attributeChanged = true;
+					if (target.tagName === "VIDEO" || target.querySelector?.("video") || this.hostToShadows.has(target) || this.store.activeVideo && target.contains?.(this.store.activeVideo)) attributeChanged = true;
 					return;
 				}
-				if (mutation.addedNodes.length) mutation.addedNodes.forEach((node) => {
-					if (node.nodeType === 1) this.pendingAddedElements.push(node);
-				});
 				if (mutation.removedNodes.length) mutation.removedNodes.forEach((node) => {
 					if (node.nodeType === 1) {
 						const el = node;
-						this.cleanupShadowObserversFor(el);
 						const videos = findAllVideos(el);
-						if (videos.length) {
+						const closedShadowVideos = this.cleanupShadowObserversFor(el, readdedElements);
+						const allRemoved = closedShadowVideos.length > 0 ? [...videos, ...closedShadowVideos] : videos;
+						if (allRemoved.length) allRemoved.forEach((v) => {
+							if (readdedVideos.has(v)) return;
 							removedNodesPresent = true;
-							videos.forEach((v) => {
-								this.unwatchVideo(v);
-								this.store.visibleVideos.delete(v);
-								if (v === this.store.activeVideo) activeVideoRemoved = true;
-							});
-						}
+							this.unwatchVideo(v);
+							this.store.visibleVideos.delete(v);
+							if (v === this.store.activeVideo) activeVideoRemoved = true;
+						});
 					}
 				});
 			});
@@ -3409,8 +3655,13 @@ ${THEMES}
 			if (removedNodesPresent || attributeChanged || this.store.activeVideo && !this.store.activeVideo.isConnected) this.debouncedEvaluate();
 			if (this.pendingAddedElements.length > 0 && !this.isWalkScheduled) {
 				this.isWalkScheduled = true;
-				setTimeout(() => {
+				this.walkTimer = setTimeout(() => {
+					this.walkTimer = void 0;
 					this.isWalkScheduled = false;
+					if (this.store.abortController?.signal?.aborted) {
+						this.pendingAddedElements = [];
+						return;
+					}
 					const elements = this.pendingAddedElements;
 					this.pendingAddedElements = [];
 					let videoAdded = false;
@@ -3434,6 +3685,7 @@ ${THEMES}
 				if (node.nodeType === 1) {
 					const el = node;
 					if (el.shadowRoot) {
+						this.trackShadowHost(el, el.shadowRoot);
 						this.setupShadowRootObserver(el.shadowRoot);
 						walk(el.shadowRoot);
 					}
@@ -3443,12 +3695,23 @@ ${THEMES}
 			};
 			walk(root);
 		}
+		trackShadowHost(host, shadowRoot) {
+			let set = this.hostToShadows.get(host);
+			if (!set) {
+				set = new Set();
+				this.hostToShadows.set(host, set);
+			}
+			set.add(shadowRoot);
+		}
 		setupShadowRootObserver(shadowRoot) {
+			const host = shadowRoot.host;
+			if (host) this.trackShadowHost(host, shadowRoot);
 			if (this.shadowObservers.has(shadowRoot)) {
 				if (this.store.isInitialized) findAllVideos(shadowRoot).forEach((v) => this.watchVideo(v));
 				return;
 			}
 			const observer = new MutationObserver((m) => {
+				if (this.store.abortController?.signal?.aborted) return;
 				if (!this.store.isInitialized) {
 					if (shadowRoot.querySelector("video")) this.eventBus.emit("controller:init-requested", void 0);
 					else for (let i = 0; i < m.length; i++) {
@@ -3469,7 +3732,13 @@ ${THEMES}
 			});
 			observer.observe(shadowRoot, {
 				childList: true,
-				subtree: true
+				subtree: true,
+				attributes: true,
+				attributeFilter: [
+					"style",
+					"class",
+					"hidden"
+				]
 			});
 			this.shadowObservers.set(shadowRoot, observer);
 			if (this.store.isInitialized) {
@@ -3485,35 +3754,66 @@ ${THEMES}
 			const originalAttachShadow = this.originalAttachShadow;
 			const newAttachShadow = function(init) {
 				const shadowRoot = originalAttachShadow.call(this, init);
-				try {
-					if (init) setTimeout(() => {
-						const instance = window.__MVC_INSTANCE;
-						if (instance && instance.videoTracker) instance.videoTracker.setupShadowRootObserver(shadowRoot);
-					}, 0);
-				} catch (e) {
-					console.error("[MVC] Error observing dynamic shadow root:", e);
-				}
+				if (init) setTimeout(() => {
+					const instance = window.__MVC_INSTANCE;
+					if (instance?.videoTracker && !instance.store?.abortController?.signal?.aborted) {
+						instance.videoTracker.trackShadowHost(this, shadowRoot);
+						instance.videoTracker.setupShadowRootObserver(shadowRoot);
+					}
+				}, 0);
 				return shadowRoot;
 			};
 			newAttachShadow.__mvc_patched = true;
+			this.patchedAttachShadow = newAttachShadow;
 			proto.attachShadow = newAttachShadow;
 		}
-		cleanupShadowObserversFor(element) {
+		collectTrackedShadowVideos(element, videos, elements) {
 			const walk = (node) => {
-				if (node.nodeType === Node.ELEMENT_NODE) {
+				if (node.nodeType === 1) {
 					const el = node;
-					if (el.shadowRoot) {
-						const observer = this.shadowObservers.get(el.shadowRoot);
-						if (observer) {
-							observer.disconnect();
-							this.shadowObservers.delete(el.shadowRoot);
-						}
-						walk(el.shadowRoot);
+					elements.add(el);
+					const trackedRoots = this.hostToShadows.get(el);
+					if (trackedRoots) for (const root of trackedRoots) {
+						findAllVideos(root).forEach((v) => videos.add(v));
+						walk(root);
 					}
 				}
-				for (let i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+				const children = node.childNodes;
+				if (children) for (let i = 0; i < children.length; i++) walk(children[i]);
 			};
 			walk(element);
+		}
+		cleanupShadowObserversFor(element, readdedElements) {
+			const collectedVideos = [];
+			const detachShadowRoot = (shadowRoot) => {
+				const observer = this.shadowObservers.get(shadowRoot);
+				if (observer) {
+					observer.disconnect();
+					this.shadowObservers.delete(shadowRoot);
+				}
+				collectedVideos.push(...findAllVideos(shadowRoot));
+				walk(shadowRoot);
+			};
+			const walk = (node) => {
+				if (node.nodeType === 1) {
+					const el = node;
+					if (readdedElements?.has(el)) return;
+					const handledRoots = new Set();
+					if (el.shadowRoot) {
+						handledRoots.add(el.shadowRoot);
+						detachShadowRoot(el.shadowRoot);
+					}
+					const trackedRoots = this.hostToShadows.get(el);
+					if (trackedRoots) {
+						for (const root of trackedRoots) if (!handledRoots.has(root)) detachShadowRoot(root);
+						this.hostToShadows.delete(el);
+					}
+				}
+				const children = node.childNodes;
+				if (children) for (let i = 0; i < children.length; i++) walk(children[i]);
+			};
+			walk(element);
+			return collectedVideos;
 		}
 	};
 	var VIDEO_LISTENED_EVENTS = [
@@ -3538,6 +3838,8 @@ ${THEMES}
 		videoResizeObserver;
 		videoMutationObserver;
 		lastVideo = null;
+		guardianTimer;
+		rateOverrideWarned = new WeakSet();
 		constructor(eventBus, store, ui) {
 			this.eventBus = eventBus;
 			this.store = store;
@@ -3547,13 +3849,27 @@ ${THEMES}
 			this.attachGlobalListeners();
 		}
 		destroy() {
+			if (this.guardianTimer !== void 0) {
+				clearTimeout(this.guardianTimer);
+				this.guardianTimer = void 0;
+			}
 			if (this.videoMutationObserver) this.videoMutationObserver.disconnect();
 			if (this.videoResizeObserver) this.videoResizeObserver.disconnect();
 			if (this.lastVideo) {
 				this.store.saveVideoPosition(this.lastVideo);
+				const meta = this.store.getVideoMetadata(this.lastVideo);
+				if (meta.originalTransform !== void 0) {
+					this.lastVideo.style.transform = meta.originalTransform;
+					meta.originalTransform = void 0;
+				}
+				if (meta.originalObjectFit !== void 0) {
+					this.lastVideo.style.objectFit = meta.originalObjectFit;
+					meta.originalObjectFit = void 0;
+				}
 				VIDEO_LISTENED_EVENTS.forEach((ev) => {
 					this.lastVideo?.removeEventListener(ev, this);
 				});
+				this.lastVideo = null;
 			}
 		}
 		setupObservers() {
@@ -3562,6 +3878,13 @@ ${THEMES}
 				this.throttledReposition();
 			});
 			this.videoMutationObserver = new MutationObserver(() => this.throttledReposition());
+		}
+		scheduleGuardianCheck() {
+			if (this.guardianTimer !== void 0) clearTimeout(this.guardianTimer);
+			this.guardianTimer = setTimeout(() => {
+				this.guardianTimer = void 0;
+				this.guardianCheck();
+			}, MVC_CONFIG.VISIBILITY_GUARDIAN_DELAY);
 		}
 		attachGlobalListeners() {
 			window.addEventListener("resize", () => this.onViewportChange(), {
@@ -3585,13 +3908,13 @@ ${THEMES}
 			}
 			["fullscreenchange", "webkitfullscreenchange"].forEach((ev) => document.addEventListener(ev, () => {
 				this.onFullScreenChange();
-				setTimeout(() => this.guardianCheck(), MVC_CONFIG.VISIBILITY_GUARDIAN_DELAY);
+				this.scheduleGuardianCheck();
 			}, {
 				passive: true,
 				signal: this.store.abortController.signal
 			}));
 			document.addEventListener("visibilitychange", () => {
-				if (document.visibilityState === "visible") setTimeout(() => this.guardianCheck(), MVC_CONFIG.VISIBILITY_GUARDIAN_DELAY);
+				if (document.visibilityState === "visible") this.scheduleGuardianCheck();
 			}, {
 				passive: true,
 				signal: this.store.abortController.signal
@@ -3618,6 +3941,20 @@ ${THEMES}
 				}
 			});
 		}
+		schedulePositionRestore(video) {
+			const savedTime = this.store.getVideoPosition(video);
+			if (savedTime <= 0) return;
+			const applyRestore = () => {
+				if (this.store.activeVideo === video && this.store.settings.rememberPlayback && (!Number.isFinite(video.duration) || video.duration <= 0 || savedTime < video.duration - MVC_CONFIG.POSITION_SAVE_END_BUFFER)) {
+					if (video.currentTime < savedTime) video.currentTime = savedTime;
+				}
+			};
+			if (video.readyState >= 1) applyRestore();
+			else video.addEventListener("loadedmetadata", applyRestore, {
+				once: true,
+				signal: this.store.abortController?.signal
+			});
+		}
 		onActiveVideoChanged(v) {
 			clearTimeout(this.store.timers.hideGrace);
 			if (this.lastVideo) {
@@ -3641,16 +3978,7 @@ ${THEMES}
 					this.store.updateVideoMetadata(v, { transform });
 				} else if (transform.rot === void 0) transform.rot = 0;
 				this.store.settings.transform = transform;
-				const savedTime = this.store.getVideoPosition(v);
-				if (savedTime > 0) {
-					const applyRestore = () => {
-						if (this.store.activeVideo === v && this.store.settings.rememberPlayback) {
-							if (v.currentTime < savedTime) v.currentTime = savedTime;
-						}
-					};
-					if (v.readyState >= 1) applyRestore();
-					else v.addEventListener("loadedmetadata", applyRestore, { once: true });
-				}
+				this.schedulePositionRestore(v);
 				this.attachUIToVideo(v);
 				if (this.videoResizeObserver) this.videoResizeObserver.observe(v);
 				if (this.videoMutationObserver) {
@@ -3669,11 +3997,18 @@ ${THEMES}
 					lastRate: savedRate,
 					lastSrc: v.currentSrc || v.src || ""
 				});
-				if (v.playbackRate !== savedRate && this.store.savedPlaybackRate === void 0) this._setRate(savedRate, false);
+				if (v.playbackRate !== savedRate) v.playbackRate = savedRate;
 				this.applyVideoTransform();
 			} else {
 				if (this.ui.lockShield) this.ui.lockShield.style.display = "none";
 				if (this.ui.brightnessOverlay) this.ui.brightnessOverlay.style.opacity = "0";
+				this.ui.frameEl?.classList?.remove?.("visible");
+				this.ui.volumeBar?.classList?.remove?.("visible");
+				this.ui.brightnessBar?.classList?.remove?.("visible");
+				if (this.ui.doubleTapContainer) this.ui.doubleTapContainer.style.display = "none";
+				this.ui.hideGestureOverlay?.();
+				this.ui.hideAllMenus?.();
+				this.ui.collapseControlsRow?.();
 				if (this.store.isScreenLocked) {
 					this.store.isScreenLocked = false;
 					this.ui.wrap?.classList?.remove("locked");
@@ -3746,19 +4081,16 @@ ${THEMES}
 								rot: 0
 							};
 							this.store.settings.transform = meta.transform;
-							this.applyVideoTransform();
 							this.eventBus.emit("video:transform-need-update", void 0);
+							this.ui.updateRotationUI?.();
 							this.store._rateOverrideCount = 0;
-							const savedTime = this.store.getVideoPosition(video);
-							if (savedTime > 0) {
-								const applyRestore = () => {
-									if (this.store.activeVideo === video && this.store.settings.rememberPlayback) {
-										if (video.currentTime < savedTime) video.currentTime = savedTime;
-									}
-								};
-								if (video.readyState >= 1) applyRestore();
-								else video.addEventListener("loadedmetadata", applyRestore, { once: true });
+							this.rateOverrideWarned.delete(video);
+							if (!this.store.settings.rememberPlayback) {
+								const defaultRate = this.store.settings.defaultSpeed || 1;
+								meta.lastRate = defaultRate;
+								if (video.playbackRate !== defaultRate && this.store.savedPlaybackRate === void 0) this._setRate(defaultRate, false);
 							}
+							this.schedulePositionRestore(video);
 						}
 						meta.lastSrc = currentSrc;
 					}
@@ -3790,17 +4122,22 @@ ${THEMES}
 						if (this.store.savedPlaybackRate === void 0) this.eventBus.emit("control:visibility-requested", { visible: true });
 						const meta = this.store.getVideoMetadata(video);
 						if (meta.lastRate === void 0) meta.lastRate = this.store.settings.rememberPlayback ? this.store.settings.lastRate || this.store.settings.defaultSpeed || 1 : currentRate;
+						if (this.store.savedPlaybackRate !== void 0) break;
 						if (currentRate !== meta.lastRate) {
 							if (!video.paused) {
 								if (this.store._rateOverrideCount < 3) {
 									this.store._rateOverrideCount++;
 									this._setRate(meta.lastRate, false);
-								} else {
+								} else if (!this.rateOverrideWarned.has(video)) {
+									this.rateOverrideWarned.add(video);
 									console.warn("[MVC] Stopped rate override loop. Site is enforcing speed:", currentRate);
 									this.eventBus.emit("ui:toast", { message: "Playback rate overridden by website" });
 								}
 							} else if (!this.store.settings.rememberPlayback) meta.lastRate = currentRate;
-						} else this.store._rateOverrideCount = 0;
+						} else {
+							this.store._rateOverrideCount = 0;
+							this.rateOverrideWarned.delete(video);
+						}
 					}
 					break;
 				}
@@ -3830,9 +4167,12 @@ ${THEMES}
 			if (this.store.isTicking) return;
 			this.store.isTicking = true;
 			requestAnimationFrame(() => {
-				this.ui.updateBrightnessOverlayPosition();
-				this.ui.updateTopBarPosition?.();
-				this.store.isTicking = false;
+				try {
+					this.ui.updateBrightnessOverlayPosition();
+					this.ui.updateTopBarPosition?.();
+				} finally {
+					this.store.isTicking = false;
+				}
 			});
 		}
 		onViewportChange() {
@@ -3841,7 +4181,10 @@ ${THEMES}
 		_setRate(rate, saveToSettings = true) {
 			if (!this.store.activeVideo) return;
 			this.store.activeVideo.playbackRate = rate;
-			this.store.updateVideoMetadata(this.store.activeVideo, { lastRate: rate });
+			if (this.store.savedPlaybackRate === void 0) {
+				this.store.updateVideoMetadata(this.store.activeVideo, { lastRate: rate });
+				this.rateOverrideWarned.delete(this.store.activeVideo);
+			}
 			if (saveToSettings) {
 				this.store.saveSetting("lastRate", rate);
 				this.store._rateOverrideCount = 0;
@@ -3851,7 +4194,8 @@ ${THEMES}
 			const video = this.store.activeVideo;
 			if (!video) return;
 			if (video.paused || video.ended) {
-				const expectedRate = this.store.settings.rememberPlayback ? this.store.settings.lastRate || this.store.settings.defaultSpeed : this.store.settings.defaultSpeed;
+				const meta = this.store.getVideoMetadata(video);
+				const expectedRate = this.store.settings.rememberPlayback ? this.store.settings.lastRate || this.store.settings.defaultSpeed : meta.lastRate ?? this.store.settings.defaultSpeed;
 				this._setRate(expectedRate, false);
 				if (video.ended) video.currentTime = 0;
 				video.play().catch(() => {});
@@ -3896,9 +4240,10 @@ ${THEMES}
 			}
 			let origTransform = meta.originalTransform;
 			if (origTransform === void 0) {
-				origTransform = this.store.activeVideo.style.transform || "";
-				this.store.updateVideoMetadata(this.store.activeVideo, { originalTransform: origTransform });
-			}
+				const rawTransform = this.store.activeVideo.style.transform || "";
+				origTransform = rawTransform === "none" ? "" : rawTransform;
+				this.store.updateVideoMetadata(this.store.activeVideo, { originalTransform: rawTransform });
+			} else if (origTransform === "none") origTransform = "";
 			let origObjectFit = meta.originalObjectFit;
 			if (origObjectFit === void 0) {
 				origObjectFit = this.store.activeVideo.style.objectFit || "";
@@ -3909,8 +4254,7 @@ ${THEMES}
 			const rotPart = rot ? ` rotate(${rot}deg)` : "";
 			this.store.activeVideo.style.transform = `${origTransform}${rotPart} scale(${zoom * fit})`.trim();
 		}
-		onFullScreenChange() {
-			const container = getFullscreenContainer();
+		reparentOverlays(container) {
 			[
 				this.ui.backdrop,
 				this.ui.toast,
@@ -3923,15 +4267,23 @@ ${THEMES}
 				this.ui.lockShield,
 				this.ui.settingsSheet?.dom
 			].forEach((el) => {
-				if (el) container.appendChild(el);
+				if (el && el.parentElement !== container) container.appendChild(el);
 			});
+			this.ui.updateModalState?.();
+		}
+		onFullScreenChange() {
+			const container = getFullscreenContainer();
+			this.reparentOverlays(container);
 			if (this.store.activeVideo) this.attachUIToVideo(this.store.activeVideo);
 			this.guardianCheck();
 		}
 		guardianCheck() {
+			if (this.store.abortController?.signal?.aborted) return;
 			if (!this.store.activeVideo || !this.ui.wrap) return;
 			const expectedParent = getFullscreenContainer();
-			if (expectedParent && (!this.ui.wrap.isConnected || this.ui.wrap.parentElement !== expectedParent)) this.attachUIToVideo(this.store.activeVideo);
+			if (!expectedParent) return;
+			this.reparentOverlays(expectedParent);
+			if (!this.ui.wrap.isConnected || this.ui.wrap.parentElement !== expectedParent) this.attachUIToVideo(this.store.activeVideo);
 		}
 	};
 	var GestureCoordinator = class {
@@ -4003,6 +4355,7 @@ ${THEMES}
 		settings;
 		timers = {};
 		abortController = new AbortController();
+		dirtySettings = new Set();
 		videoMetadata = new WeakMap();
 		getVideoMetadata(video) {
 			let meta = this.videoMetadata.get(video);
@@ -4029,7 +4382,7 @@ ${THEMES}
 			this.loadSettings();
 			["beforeunload", "pagehide"].forEach((ev) => window.addEventListener(ev, () => {
 				if (this.activeVideo) this.saveVideoPosition(this.activeVideo);
-				this.flushSettings();
+				this.flushSettings(true);
 			}, {
 				capture: true,
 				signal: this.abortController.signal
@@ -4039,10 +4392,12 @@ ${THEMES}
 			try {
 				if (typeof GM_getValue !== "undefined") {
 					const v = GM_getValue(key);
-					return v === void 0 ? fallback : v;
+					return v === void 0 || v === null ? fallback : v;
 				}
 				const v = localStorage.getItem(key);
-				return v === null ? fallback : JSON.parse(v);
+				if (v === null) return fallback;
+				const parsed = JSON.parse(v);
+				return parsed === void 0 || parsed === null ? fallback : parsed;
 			} catch (e) {
 				return fallback;
 			}
@@ -4084,21 +4439,31 @@ ${THEMES}
 		}
 		clearAllVideoPositions() {
 			this.positions = {};
-			this.storageSet(this.getStorageKey("positions"), {});
 			try {
 				if (typeof GM_deleteValue !== "undefined") GM_deleteValue(this.getStorageKey("positions"));
 				localStorage.removeItem(this.getStorageKey("positions"));
 			} catch {}
 		}
+		readNumberSetting(key, fallback, min, max) {
+			const raw = this.storageGet(this.getStorageKey(key), fallback);
+			if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
+			return clamp(raw, min, max);
+		}
+		readBoolSetting(key, fallback) {
+			const raw = this.storageGet(this.getStorageKey(key), fallback);
+			return typeof raw === "boolean" ? raw : fallback;
+		}
 		loadSettings() {
 			let savedRate = this.storageGet(this.getDomainSpeedKey(), null);
 			if (savedRate === null) savedRate = this.storageGet(this.getStorageKey("lastRate"), MVC_CONFIG.SPEED_DEFAULT);
+			if (typeof savedRate !== "number" || !Number.isFinite(savedRate)) savedRate = MVC_CONFIG.SPEED_DEFAULT;
+			else savedRate = clamp(savedRate, MVC_CONFIG.SPEED_MIN, MVC_CONFIG.SPEED_MAX);
 			const rawTheme = this.storageGet(this.getStorageKey("theme"), "contrast");
 			const migratedTheme = rawTheme === "halo" ? "ember" : rawTheme;
-			const theme = MVC_THEMES.includes(migratedTheme) ? migratedTheme : "contrast";
+			const theme = typeof migratedTheme === "string" && MVC_THEMES.includes(migratedTheme) ? migratedTheme : "contrast";
 			this.settings = {
-				skipSeconds: this.storageGet(this.getStorageKey("skipSeconds"), MVC_CONFIG.SKIP_DEFAULT),
-				defaultSpeed: this.storageGet(this.getStorageKey("defaultSpeed"), MVC_CONFIG.SPEED_DEFAULT),
+				skipSeconds: this.readNumberSetting("skipSeconds", MVC_CONFIG.SKIP_DEFAULT, MVC_CONFIG.SKIP_MIN, MVC_CONFIG.SKIP_MAX),
+				defaultSpeed: this.readNumberSetting("defaultSpeed", MVC_CONFIG.SPEED_DEFAULT, MVC_CONFIG.SPEED_MIN, MVC_CONFIG.SPEED_MAX),
 				lastRate: savedRate,
 				theme,
 				transform: {
@@ -4106,12 +4471,12 @@ ${THEMES}
 					zoom: 1,
 					rot: 0
 				},
-				gesturesEnabled: this.storageGet(this.getStorageKey("gesturesEnabled"), true),
-				scrollCompatibility: this.storageGet(this.getStorageKey("scrollCompatibility"), true),
-				rememberPlayback: this.storageGet(this.getStorageKey("rememberPlayback"), true),
-				progressBarEnabled: this.storageGet(this.getStorageKey("progressBarEnabled"), false),
-				minimalSpeedFab: this.storageGet(this.getStorageKey("minimalSpeedFab"), false),
-				leftHandMode: this.storageGet(this.getStorageKey("leftHandMode"), false)
+				gesturesEnabled: this.readBoolSetting("gesturesEnabled", true),
+				scrollCompatibility: this.readBoolSetting("scrollCompatibility", true),
+				rememberPlayback: this.readBoolSetting("rememberPlayback", true),
+				progressBarEnabled: this.readBoolSetting("progressBarEnabled", false),
+				minimalSpeedFab: this.readBoolSetting("minimalSpeedFab", false),
+				leftHandMode: this.readBoolSetting("leftHandMode", false)
 			};
 		}
 		saveSetting(key, val) {
@@ -4125,28 +4490,38 @@ ${THEMES}
 				if (this.activeVideo) this.updateVideoMetadata(this.activeVideo, { transform: val });
 				return;
 			}
+			this.dirtySettings.add(key);
 			clearTimeout(this.timers[`save_${key}`]);
 			this.timers[`save_${key}`] = setTimeout(() => {
+				delete this.timers[`save_${key}`];
+				this.dirtySettings.delete(key);
 				const storageKey = key === "lastRate" ? this.getDomainSpeedKey() : this.getStorageKey(key);
 				this.storageSet(storageKey, val);
 			}, MVC_CONFIG.STORAGE_DEBOUNCE_MS);
 		}
-		flushSettings() {
+		flushSettings(onlyDirty = false) {
 			if (!this.settings) return;
-			for (const key of Object.keys(this.settings)) {
+			const keys = onlyDirty ? Array.from(this.dirtySettings) : Object.keys(this.settings);
+			for (const key of keys) {
 				if (key === "transform") continue;
 				clearTimeout(this.timers[`save_${key}`]);
+				delete this.timers[`save_${key}`];
+				this.dirtySettings.delete(key);
 				const storageKey = key === "lastRate" ? this.getDomainSpeedKey() : this.getStorageKey(key);
 				this.storageSet(storageKey, this.settings[key]);
 			}
 		}
+		readPositionsMap() {
+			const raw = this.storageGet(this.getStorageKey("positions"), {});
+			return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+		}
 		getVideoPosition(video) {
 			if (!this.settings.rememberPlayback) return 0;
 			try {
-				const positions = this.storageGet(this.getStorageKey("positions"), {});
+				const positions = this.readPositionsMap();
 				const id = this.getVideoId(video);
 				const time = positions[`_${id}`] ?? positions[id];
-				if (typeof time === "number") {
+				if (typeof time === "number" && Number.isFinite(time) && time > 0) {
 					if (video.duration && time >= video.duration - MVC_CONFIG.POSITION_SAVE_END_BUFFER) return 0;
 					return time;
 				}
@@ -4156,10 +4531,10 @@ ${THEMES}
 		saveVideoPosition(video) {
 			if (!this.settings.rememberPlayback) return;
 			const time = video.currentTime;
-			if (time === void 0 || Number.isNaN(time) || time < MVC_CONFIG.POSITION_SAVE_MIN_TIME) return;
+			if (time === void 0 || !Number.isFinite(time) || time < MVC_CONFIG.POSITION_SAVE_MIN_TIME) return;
 			try {
 				const key = this.getStorageKey("positions");
-				const positions = this.storageGet(key, {});
+				const positions = this.readPositionsMap();
 				const id = this.getVideoId(video);
 				const storageId = `_${id}`;
 				delete positions[id];
@@ -4181,7 +4556,7 @@ ${THEMES}
 				const path = getVideoDomPath(v);
 				const cleanPath = path.startsWith("#") ? path.substring(1) : path;
 				if (!cleanPath) id = url;
-				else id = url + (url.includes("#") ? url.endsWith("#") ? "" : "#" : "#") + cleanPath;
+				else id = url + (url.endsWith("#") ? "" : "#") + cleanPath;
 			}
 			try {
 				this.updateVideoMetadata(v, {
@@ -4224,13 +4599,20 @@ ${THEMES}
 			toDelete.forEach((p) => url.searchParams.delete(p));
 			let hash = url.hash;
 			if (hash) {
-				if (!hash.includes("?") && hash.includes("&") && hash.includes("=")) {
-					const firstAmp = hash.indexOf("&");
-					hash = hash.substring(0, firstAmp) + "?" + hash.substring(firstAmp + 1);
+				const qIdx = hash.indexOf("?");
+				let route = qIdx !== -1 ? hash.slice(0, qIdx) : hash;
+				let query = qIdx !== -1 ? hash.slice(qIdx + 1) : "";
+				if (!query && hash.includes("&") && hash.includes("=")) {
+					const body = hash.slice(1);
+					if (!body.includes("/")) {
+						route = "";
+						query = body;
+					} else {
+						const firstAmp = hash.indexOf("&");
+						route = hash.slice(0, firstAmp);
+						query = hash.slice(firstAmp + 1);
+					}
 				}
-				const parts = hash.split("?");
-				const route = parts[0];
-				const query = parts[1];
 				const isRouteQuery = route.includes("=") && !route.includes("/");
 				const params = new URLSearchParams(query || (isRouteQuery ? route.substring(1) : ""));
 				const hashToDelete = [];
@@ -4240,8 +4622,10 @@ ${THEMES}
 				});
 				hashToDelete.forEach((p) => params.delete(p));
 				const newQuery = params.toString();
-				if (query) url.hash = newQuery ? `${route}?${newQuery}` : route;
-				else if (isRouteQuery) url.hash = newQuery ? `#${newQuery}` : "";
+				if (query) {
+					if (route) url.hash = newQuery ? `${route}?${newQuery}` : route;
+					else url.hash = newQuery ? `#${newQuery}` : "";
+				} else if (isRouteQuery) url.hash = newQuery ? `#${newQuery}` : "";
 				else url.hash = route;
 			}
 			return url.toString();
@@ -4306,12 +4690,20 @@ ${THEMES}
 			this.pressDetector = new PressDetector(this.eventBus, this.store);
 			this.doubleTapDetector = new DoubleTapDetector(this.eventBus, this.store);
 			this.eventBus.on("controller:init-requested", () => this.init());
-			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => this.safeInit(), { once: true });
+			if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => this.safeInit(), {
+				once: true,
+				signal: this.store.abortController.signal
+			});
 			else this.safeInit();
 		}
 		safeInit() {
+			if (this.store.abortController.signal.aborted) return;
 			if (!document.body) {
-				setTimeout(() => this.safeInit(), 50);
+				clearTimeout(this.store.timers.safeInit);
+				this.store.timers.safeInit = setTimeout(() => {
+					delete this.store.timers.safeInit;
+					this.safeInit();
+				}, 50);
 				return;
 			}
 			this.videoTracker.patchAttachShadow();
@@ -4321,6 +4713,7 @@ ${THEMES}
 			}
 			this.videoTracker.observeShadowRoots(document);
 			this.lightObserver = new MutationObserver((mutations) => {
+				if (this.store.abortController.signal.aborted) return;
 				if (document.querySelector("video") || Array.from(this.videoTracker.shadowObservers.keys()).some((root) => root.querySelector("video"))) {
 					this.init();
 					return;
@@ -4329,14 +4722,7 @@ ${THEMES}
 					const mutation = mutations[i];
 					for (let j = 0; j < mutation.addedNodes.length; j++) {
 						const node = mutation.addedNodes[j];
-						if (node.nodeType === Node.ELEMENT_NODE) {
-							const el = node;
-							if (el.tagName === "VIDEO" || el.querySelector?.("video")) {
-								this.init();
-								return;
-							}
-							this.videoTracker.observeShadowRoots(el);
-						}
+						if (node.nodeType === Node.ELEMENT_NODE) this.videoTracker.observeShadowRoots(node);
 					}
 				}
 			});
@@ -4346,6 +4732,7 @@ ${THEMES}
 			});
 		}
 		init() {
+			if (this.store.abortController.signal.aborted) return;
 			if (this.store.isInitialized) return;
 			this.store.isInitialized = true;
 			if (this.lightObserver) {
@@ -4361,6 +4748,8 @@ ${THEMES}
 		}
 		destroy() {
 			this.store.abortController.abort();
+			this.pressDetector.cancelLongPressSpeedBoost();
+			this.store.flushSettings(true);
 			if (this.lightObserver) {
 				this.lightObserver.disconnect();
 				this.lightObserver = void 0;
@@ -4377,11 +4766,20 @@ ${THEMES}
 				this.ui.frameEl,
 				this.ui.lockShield,
 				this.ui.settingsSheet?.dom
-			]) el?.remove();
+			]) {
+				el?.parentElement?.classList?.remove?.("mvc-modal-open");
+				el?.remove();
+			}
 			this.ui.progressBar?.destroy();
 			this.ui.stepper?.destroy();
 			this.videoTracker.destroy();
 			this.videoTransform.destroy();
+			this.ui.destroy?.();
+			document.getElementById?.("mvc-styles")?.remove?.();
+			document.documentElement?.removeAttribute?.("data-mvc-theme");
+			document.documentElement?.removeAttribute?.("data-mvc-left-hand");
+			document.body?.classList?.remove?.("mvc-modal-open");
+			if (window.__MVC_INSTANCE === this) window.__MVC_INSTANCE = void 0;
 			for (const k of Object.keys(this.store.timers)) {
 				clearTimeout(this.store.timers[k]);
 				clearInterval(this.store.timers[k]);

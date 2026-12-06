@@ -25,6 +25,8 @@ export class VideoTransform implements EventListenerObject {
 	public videoResizeObserver?: ResizeObserver;
 	public videoMutationObserver?: MutationObserver;
 	private lastVideo: HTMLVideoElement | null = null;
+	private guardianTimer?: ReturnType<typeof setTimeout>;
+	private rateOverrideWarned = new WeakSet<HTMLVideoElement>();
 
 	constructor(
 		private readonly eventBus: EventBus,
@@ -37,13 +39,27 @@ export class VideoTransform implements EventListenerObject {
 	}
 
 	public destroy() {
+		if (this.guardianTimer !== undefined) {
+			clearTimeout(this.guardianTimer);
+			this.guardianTimer = undefined;
+		}
 		if (this.videoMutationObserver) this.videoMutationObserver.disconnect();
 		if (this.videoResizeObserver) this.videoResizeObserver.disconnect();
 		if (this.lastVideo) {
 			this.store.saveVideoPosition(this.lastVideo);
+			const meta = this.store.getVideoMetadata(this.lastVideo);
+			if (meta.originalTransform !== undefined) {
+				this.lastVideo.style.transform = meta.originalTransform;
+				meta.originalTransform = undefined;
+			}
+			if (meta.originalObjectFit !== undefined) {
+				this.lastVideo.style.objectFit = meta.originalObjectFit;
+				meta.originalObjectFit = undefined;
+			}
 			VIDEO_LISTENED_EVENTS.forEach((ev) => {
 				this.lastVideo?.removeEventListener(ev, this);
 			});
+			this.lastVideo = null;
 		}
 	}
 
@@ -57,6 +73,16 @@ export class VideoTransform implements EventListenerObject {
 		this.videoMutationObserver = new MutationObserver(() =>
 			this.throttledReposition(),
 		);
+	}
+
+	private scheduleGuardianCheck() {
+		if (this.guardianTimer !== undefined) {
+			clearTimeout(this.guardianTimer);
+		}
+		this.guardianTimer = setTimeout(() => {
+			this.guardianTimer = undefined;
+			this.guardianCheck();
+		}, MVC_CONFIG.VISIBILITY_GUARDIAN_DELAY);
 	}
 
 	private attachGlobalListeners() {
@@ -89,10 +115,7 @@ export class VideoTransform implements EventListenerObject {
 				ev,
 				() => {
 					this.onFullScreenChange();
-					setTimeout(
-						() => this.guardianCheck(),
-						MVC_CONFIG.VISIBILITY_GUARDIAN_DELAY,
-					);
+					this.scheduleGuardianCheck();
 				},
 				{ passive: true, signal: this.store.abortController.signal },
 			),
@@ -101,11 +124,9 @@ export class VideoTransform implements EventListenerObject {
 		document.addEventListener(
 			"visibilitychange",
 			() => {
-				if (document.visibilityState === "visible")
-					setTimeout(
-						() => this.guardianCheck(),
-						MVC_CONFIG.VISIBILITY_GUARDIAN_DELAY,
-					);
+				if (document.visibilityState === "visible") {
+					this.scheduleGuardianCheck();
+				}
 			},
 			{ passive: true, signal: this.store.abortController.signal },
 		);
@@ -143,6 +164,33 @@ export class VideoTransform implements EventListenerObject {
 		});
 	}
 
+	private schedulePositionRestore(video: HTMLVideoElement) {
+		const savedTime = this.store.getVideoPosition(video);
+		if (savedTime <= 0) return;
+
+		const applyRestore = () => {
+			if (
+				this.store.activeVideo === video &&
+				this.store.settings.rememberPlayback &&
+				(!Number.isFinite(video.duration) ||
+					video.duration <= 0 ||
+					savedTime < video.duration - MVC_CONFIG.POSITION_SAVE_END_BUFFER)
+			) {
+				if (video.currentTime < savedTime) {
+					video.currentTime = savedTime;
+				}
+			}
+		};
+		if (video.readyState >= 1) {
+			applyRestore();
+		} else {
+			video.addEventListener("loadedmetadata", applyRestore, {
+				once: true,
+				signal: this.store.abortController?.signal,
+			});
+		}
+	}
+
 	private onActiveVideoChanged(v: HTMLVideoElement | null) {
 		clearTimeout(this.store.timers.hideGrace);
 
@@ -171,25 +219,7 @@ export class VideoTransform implements EventListenerObject {
 			}
 			this.store.settings.transform = transform;
 
-			const savedTime = this.store.getVideoPosition(v);
-			if (savedTime > 0) {
-				const applyRestore = () => {
-					if (
-						this.store.activeVideo === v &&
-						this.store.settings.rememberPlayback
-					) {
-						if (v.currentTime < savedTime) {
-							v.currentTime = savedTime;
-						}
-					}
-				};
-				if (v.readyState >= 1) {
-					applyRestore();
-				} else {
-					v.addEventListener("loadedmetadata", applyRestore, { once: true });
-				}
-			}
-
+			this.schedulePositionRestore(v);
 			this.attachUIToVideo(v);
 
 			if (this.videoResizeObserver) this.videoResizeObserver.observe(v);
@@ -219,11 +249,8 @@ export class VideoTransform implements EventListenerObject {
 				lastRate: savedRate,
 				lastSrc: v.currentSrc || v.src || "",
 			});
-			if (
-				v.playbackRate !== savedRate &&
-				this.store.savedPlaybackRate === undefined
-			) {
-				this._setRate(savedRate, false);
+			if (v.playbackRate !== savedRate) {
+				v.playbackRate = savedRate;
 			}
 			this.applyVideoTransform();
 		} else {
@@ -233,6 +260,16 @@ export class VideoTransform implements EventListenerObject {
 			if (this.ui.brightnessOverlay) {
 				this.ui.brightnessOverlay.style.opacity = "0";
 			}
+			this.ui.frameEl?.classList?.remove?.("visible");
+			this.ui.volumeBar?.classList?.remove?.("visible");
+			this.ui.brightnessBar?.classList?.remove?.("visible");
+			if (this.ui.doubleTapContainer) {
+				this.ui.doubleTapContainer.style.display = "none";
+			}
+			this.ui.hideGestureOverlay?.();
+			this.ui.hideAllMenus?.();
+			this.ui.collapseControlsRow?.();
+
 			if (this.store.isScreenLocked) {
 				this.store.isScreenLocked = false;
 				this.ui.wrap?.classList?.remove("locked");
@@ -331,30 +368,23 @@ export class VideoTransform implements EventListenerObject {
 					if (meta.lastSrc !== undefined && meta.lastSrc !== currentSrc) {
 						meta.transform = { ratio: "fit", zoom: 1, rot: 0 };
 						this.store.settings.transform = meta.transform;
-						this.applyVideoTransform();
 						this.eventBus.emit("video:transform-need-update", undefined);
+						this.ui.updateRotationUI?.();
 						this.store._rateOverrideCount = 0;
+						this.rateOverrideWarned.delete(video);
 
-						const savedTime = this.store.getVideoPosition(video);
-						if (savedTime > 0) {
-							const applyRestore = () => {
-								if (
-									this.store.activeVideo === video &&
-									this.store.settings.rememberPlayback
-								) {
-									if (video.currentTime < savedTime) {
-										video.currentTime = savedTime;
-									}
-								}
-							};
-							if (video.readyState >= 1) {
-								applyRestore();
-							} else {
-								video.addEventListener("loadedmetadata", applyRestore, {
-									once: true,
-								});
+						if (!this.store.settings.rememberPlayback) {
+							const defaultRate = this.store.settings.defaultSpeed || 1.0;
+							meta.lastRate = defaultRate;
+							if (
+								video.playbackRate !== defaultRate &&
+								this.store.savedPlaybackRate === undefined
+							) {
+								this._setRate(defaultRate, false);
 							}
 						}
+
+						this.schedulePositionRestore(video);
 					}
 					meta.lastSrc = currentSrc;
 				}
@@ -404,12 +434,17 @@ export class VideoTransform implements EventListenerObject {
 							: currentRate;
 					}
 
+					if (this.store.savedPlaybackRate !== undefined) {
+						break;
+					}
+
 					if (currentRate !== meta.lastRate) {
 						if (!video.paused) {
 							if (this.store._rateOverrideCount < 3) {
 								this.store._rateOverrideCount++;
 								this._setRate(meta.lastRate, false);
-							} else {
+							} else if (!this.rateOverrideWarned.has(video)) {
+								this.rateOverrideWarned.add(video);
 								console.warn(
 									"[MVC] Stopped rate override loop. Site is enforcing speed:",
 									currentRate,
@@ -425,6 +460,7 @@ export class VideoTransform implements EventListenerObject {
 						}
 					} else {
 						this.store._rateOverrideCount = 0;
+						this.rateOverrideWarned.delete(video);
 					}
 				}
 				break;
@@ -485,9 +521,12 @@ export class VideoTransform implements EventListenerObject {
 		if (this.store.isTicking) return;
 		this.store.isTicking = true;
 		requestAnimationFrame(() => {
-			this.ui.updateBrightnessOverlayPosition();
-			this.ui.updateTopBarPosition?.();
-			this.store.isTicking = false;
+			try {
+				this.ui.updateBrightnessOverlayPosition();
+				this.ui.updateTopBarPosition?.();
+			} finally {
+				this.store.isTicking = false;
+			}
 		});
 	}
 
@@ -499,7 +538,13 @@ export class VideoTransform implements EventListenerObject {
 	public _setRate(rate: number, saveToSettings = true) {
 		if (!this.store.activeVideo) return;
 		this.store.activeVideo.playbackRate = rate;
-		this.store.updateVideoMetadata(this.store.activeVideo, { lastRate: rate });
+		// Do not overwrite per-video lastRate during temporary long-press speed boost
+		if (this.store.savedPlaybackRate === undefined) {
+			this.store.updateVideoMetadata(this.store.activeVideo, {
+				lastRate: rate,
+			});
+			this.rateOverrideWarned.delete(this.store.activeVideo);
+		}
 		if (saveToSettings) {
 			this.store.saveSetting("lastRate", rate);
 			this.store._rateOverrideCount = 0;
@@ -510,9 +555,10 @@ export class VideoTransform implements EventListenerObject {
 		const video = this.store.activeVideo;
 		if (!video) return;
 		if (video.paused || video.ended) {
+			const meta = this.store.getVideoMetadata(video);
 			const expectedRate = this.store.settings.rememberPlayback
 				? this.store.settings.lastRate || this.store.settings.defaultSpeed
-				: this.store.settings.defaultSpeed;
+				: meta.lastRate ?? this.store.settings.defaultSpeed;
 			this._setRate(expectedRate, false);
 			if (video.ended) {
 				video.currentTime = 0;
@@ -589,10 +635,13 @@ export class VideoTransform implements EventListenerObject {
 
 		let origTransform = meta.originalTransform;
 		if (origTransform === undefined) {
-			origTransform = this.store.activeVideo.style.transform || "";
+			const rawTransform = this.store.activeVideo.style.transform || "";
+			origTransform = rawTransform === "none" ? "" : rawTransform;
 			this.store.updateVideoMetadata(this.store.activeVideo, {
-				originalTransform: origTransform,
+				originalTransform: rawTransform,
 			});
+		} else if (origTransform === "none") {
+			origTransform = "";
 		}
 		let origObjectFit = meta.originalObjectFit;
 		if (origObjectFit === undefined) {
@@ -611,8 +660,7 @@ export class VideoTransform implements EventListenerObject {
 			`${origTransform}${rotPart} scale(${zoom * fit})`.trim();
 	}
 
-	public onFullScreenChange() {
-		const container = getFullscreenContainer();
+	private reparentOverlays(container: HTMLElement) {
 		const uiElements = [
 			this.ui.backdrop,
 			this.ui.toast,
@@ -626,19 +674,30 @@ export class VideoTransform implements EventListenerObject {
 			this.ui.settingsSheet?.dom,
 		];
 		uiElements.forEach((el) => {
-			if (el) container.appendChild(el);
+			if (el && el.parentElement !== container) {
+				container.appendChild(el);
+			}
 		});
+		this.ui.updateModalState?.();
+	}
+
+	public onFullScreenChange() {
+		const container = getFullscreenContainer();
+		this.reparentOverlays(container);
 		if (this.store.activeVideo) this.attachUIToVideo(this.store.activeVideo);
 		this.guardianCheck();
 	}
 
 	public guardianCheck() {
+		if (this.store.abortController?.signal?.aborted) return;
 		if (!this.store.activeVideo || !this.ui.wrap) return;
 		const expectedParent = getFullscreenContainer();
+		if (!expectedParent) return;
+
+		this.reparentOverlays(expectedParent);
 		if (
-			expectedParent &&
-			(!this.ui.wrap.isConnected ||
-				this.ui.wrap.parentElement !== expectedParent)
+			!this.ui.wrap.isConnected ||
+			this.ui.wrap.parentElement !== expectedParent
 		) {
 			this.attachUIToVideo(this.store.activeVideo);
 		}

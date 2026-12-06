@@ -162,20 +162,39 @@ describe("SwipeDetector", () => {
       ],
     });
 
-    // Touch move to end up with zoom = 1.15 (closest to snap point 1.0)
+    // Touch move to end up with zoom = 1.08 (closest to snap point 1.0)
+    fireWindowEvent("touchmove", {
+      touches: [
+        { clientX: 196, clientY: 200 },
+        { clientX: 304, clientY: 200 },
+      ],
+    });
+
+    expect(store.settings.transform.zoom).toBeCloseTo(1.08, 2);
+
+    // Trigger snap on end (1.08 is closest to 1.0)
+    fireWindowEvent("touchend", {});
+
+    expect(store.settings.transform.zoom).toBe(1.0);
+  });
+
+  it("should snap to nearest point when thresholds overlap (1.15 -> 1.25)", () => {
+    fireWindowEvent("touchstart", {
+      touches: [
+        { clientX: 200, clientY: 200 },
+        { clientX: 300, clientY: 200 },
+      ],
+    });
     fireWindowEvent("touchmove", {
       touches: [
         { clientX: 190, clientY: 200 },
         { clientX: 305, clientY: 200 },
       ],
     });
-
     expect(store.settings.transform.zoom).toBeCloseTo(1.15, 2);
 
-    // Trigger snap on end (1.15 is within 0.15 threshold of snap point 1.0)
     fireWindowEvent("touchend", {});
-
-    expect(store.settings.transform.zoom).toBe(1.0);
+    expect(store.settings.transform.zoom).toBe(1.25);
   });
 
   it("should initialize brightness adjustments on left-side vertical touchmove beyond threshold", () => {
@@ -551,5 +570,79 @@ describe("SwipeDetector", () => {
     });
     expect(clickEv.preventDefault).toHaveBeenCalled();
     expect(clickEv.stopPropagation).toHaveBeenCalled();
+  });
+
+  it("should discard pending seek on touchcancel and on deadzone rollback", () => {
+    fireWindowEvent("touchstart", {
+      touches: [{ clientX: 200, clientY: 200, identifier: 1 }],
+      target: {},
+    });
+    const moves = windowListeners["touchmove"] || [];
+    const cancels = windowListeners["touchcancel"] || [];
+    const touchMove = moves[moves.length - 1];
+    const touchCancel = cancels[cancels.length - 1];
+
+    // Drag past seek deadzone
+    touchMove({
+      touches: [{ clientX: 260, clientY: 200, identifier: 1 }],
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      cancelable: true,
+    });
+    expect(store.isSwipeSeeking).toBe(true);
+
+    // Drag back inside deadzone -> resets preview
+    touchMove({
+      touches: [{ clientX: 215, clientY: 200, identifier: 1 }],
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      cancelable: true,
+    });
+
+    // Abort via touchcancel -> must not commit seek
+    touchCancel({
+      changedTouches: [{ identifier: 1 }],
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      cancelable: true,
+    });
+
+    expect(mockVideo.currentTime).toBe(50);
+    expect(store.isSwipeSeeking).toBe(false);
+  });
+
+  it("should abort single-touch swipe cleanly when transitioning to 2-finger pinch", () => {
+    fireWindowEvent("touchstart", {
+      touches: [{ clientX: 200, clientY: 200, identifier: 1 }],
+      target: {},
+    });
+    const moves = windowListeners["touchmove"] || [];
+    const touchMove = moves[moves.length - 1];
+
+    touchMove({
+      touches: [{ clientX: 260, clientY: 200, identifier: 1 }],
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      cancelable: true,
+    });
+    expect(store.isSwipeSeeking).toBe(true);
+
+    // Second finger lands -> transitions to pinch and detaches stale swipe
+    fireWindowEvent("touchstart", {
+      touches: [
+        { clientX: 260, clientY: 200, identifier: 1 },
+        { clientX: 360, clientY: 200, identifier: 2 },
+      ],
+      cancelable: true,
+    });
+    expect(store.isSwipeSeeking).toBe(false);
+    expect(store.isPinching).toBe(true);
+
+    fireWindowEvent("touchend", {
+      changedTouches: [{ identifier: 1 }],
+      cancelable: true,
+    });
+    expect(store.isPinching).toBe(false);
+    expect(mockVideo.currentTime).toBe(50);
   });
 });

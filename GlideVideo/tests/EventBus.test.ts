@@ -72,4 +72,22 @@ describe("EventBus", () => {
 
     consoleSpy.mockRestore();
   });
+
+  it("should not skip listeners or throw when a subscriber unsubscribes during emit", () => {
+    const bus = new EventBus();
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const spy2 = vi.fn();
+    let unsub1: () => void = () => {};
+
+    unsub1 = bus.on("ui:toast", () => {
+      unsub1();
+    });
+    bus.on("ui:toast", spy2);
+
+    bus.emit("ui:toast", { message: "mid-emit-unsub" });
+
+    expect(spy2).toHaveBeenCalledTimes(1);
+    expect(consoleSpy).not.toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
 });

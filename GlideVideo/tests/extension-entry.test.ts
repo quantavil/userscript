@@ -5,7 +5,9 @@ const controllerState = vi.hoisted(() => ({ themeAtConstruction: [] as unknown[]
 const ControllerMock = vi.hoisted(() =>
   vi.fn(function ControllerMock() {
     controllerState.themeAtConstruction.push(
-      (globalThis as any).GM_getValue("mvc_theme", "missing"),
+      typeof (globalThis as any).GM_getValue === "function"
+        ? (globalThis as any).GM_getValue("mvc_theme", "missing")
+        : "no-gm",
     );
   }),
 );
@@ -85,5 +87,12 @@ describe("extension entry", () => {
     );
 
     expect(ControllerMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to booting Controller when browser storage.local is missing", async () => {
+    delete (globalThis as any).browser;
+    await import("../src/platform/extension-entry");
+
+    await vi.waitFor(() => expect(ControllerMock).toHaveBeenCalledOnce());
   });
 });

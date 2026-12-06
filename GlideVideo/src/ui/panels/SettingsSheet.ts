@@ -34,6 +34,40 @@ export class SettingsSheet extends UIComponent {
 	protected render(): HTMLDivElement {
 		const sheet = document.createElement("div");
 		sheet.className = "mvc-settings-sheet";
+		sheet.setAttribute("role", "dialog");
+		sheet.setAttribute("aria-modal", "true");
+		sheet.setAttribute("aria-labelledby", "mvc-settings-title");
+		sheet.setAttribute("aria-hidden", "true");
+
+		sheet.addEventListener(
+			"keydown",
+			(e) => {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					e.stopPropagation();
+					this.ui.hideAllMenus();
+					return;
+				}
+				if (e.key === "Tab") {
+					const focusables = Array.from(
+						sheet.querySelectorAll<HTMLElement>(
+							'button:not([disabled]), [tabindex="0"]',
+						),
+					);
+					if (focusables.length === 0) return;
+					const first = focusables[0];
+					const last = focusables[focusables.length - 1];
+					if (e.shiftKey && document.activeElement === first) {
+						e.preventDefault();
+						last.focus();
+					} else if (!e.shiftKey && document.activeElement === last) {
+						e.preventDefault();
+						first.focus();
+					}
+				}
+			},
+			{ signal: this.store.abortController.signal },
+		);
 
 		// Header
 		const header = document.createElement("div");
@@ -41,6 +75,7 @@ export class SettingsSheet extends UIComponent {
 
 		const title = document.createElement("div");
 		title.className = "mvc-settings-title";
+		title.id = "mvc-settings-title";
 		title.textContent = "Settings";
 
 		const closeBtn = document.createElement("button");
@@ -176,6 +211,11 @@ export class SettingsSheet extends UIComponent {
 
 			this.eventBus.emit("video:transform-need-update", undefined);
 			this.ui.updateRotationUI();
+			label.textContent = "Reset to defaults";
+			clearTimeout(this.store.timers.resetLabel);
+			this.store.timers.resetLabel = setTimeout(() => {
+				label.textContent = "Reset all";
+			}, MVC_CONFIG.TOAST_FADE_DELAY) as any;
 			this.ui.showToast("Reset settings to default");
 		};
 		return btn;

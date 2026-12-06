@@ -286,4 +286,21 @@ describe("DoubleTapDetector", () => {
 
     expect(skipSpy).toHaveBeenCalled();
   });
+
+  it("should ignore secondary fingers and respect GestureCoordinator lock contention", () => {
+    const skipSpy = vi.fn();
+    eventBus.on("video:skip-requested", skipSpy);
+
+    // Secondary finger within double-tap distance must not trigger skip
+    fireEvent("pointerdown", { clientX: 200, clientY: 200, pointerType: "touch", isPrimary: true });
+    vi.advanceTimersByTime(50);
+    fireEvent("pointerdown", { clientX: 202, clientY: 202, pointerType: "touch", isPrimary: false });
+    expect(skipSpy).not.toHaveBeenCalled();
+
+    // Active gesture lock blocks double-tap
+    store.gestureCoordinator.acquire("swipe_seek");
+    fireEvent("pointerdown", { clientX: 205, clientY: 205, pointerType: "touch", isPrimary: true });
+    expect(skipSpy).not.toHaveBeenCalled();
+    store.gestureCoordinator.release("swipe_seek");
+  });
 });

@@ -148,6 +148,10 @@ export class ProgressBar extends UIComponent {
 		this.fillTrack.style.width = `${pct}%`;
 		this.thumbEl.style.left = `${pct}%`;
 		this.element.setAttribute("aria-valuenow", String(Math.round(pct)));
+		this.element.setAttribute(
+			"aria-valuetext",
+			`${formatDuration(this.currentTime)} of ${formatDuration(duration)}`,
+		);
 	}
 
 	private setupPointerListeners() {

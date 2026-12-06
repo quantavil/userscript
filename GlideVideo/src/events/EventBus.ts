@@ -37,11 +37,12 @@ export class EventBus {
 	): void {
 		const callbacks = this.listeners[event];
 		if (callbacks) {
-			// Cache the length so subscribers added during dispatch are not
-			// invoked in the same emit (matches Array.forEach semantics)
-			for (let i = 0, n = callbacks.length; i < n; i++) {
+			// Snapshot so unsubscribing or adding listeners during dispatch
+			// never shifts indices or skips callbacks.
+			const snapshot = callbacks.slice();
+			for (let i = 0; i < snapshot.length; i++) {
 				try {
-					callbacks[i](payload);
+					snapshot[i](payload);
 				} catch (e) {
 					console.error(
 						`[GlideVideo] EventBus subscriber error on "${String(event)}":`,
