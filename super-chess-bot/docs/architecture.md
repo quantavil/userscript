@@ -21,17 +21,17 @@ flowchart LR
 
 The source is organized around these responsibility groups; exact filenames can evolve while these boundaries stay stable.
 
-| Area | Owns |
-| --- | --- |
-| `app/` | Enable/disable lifecycle, snapshot identity, search-to-move coordination, report eligibility, interruption and bounded recovery |
-| `chess/` | Browser-independent positions, rules and variant identity, history replay and notation |
-| `sites/` | Host selection, private controller bridges, snapshots, move submission, and the provenance of observed positions |
-| `engine/` | Engine resources, the serialized UCI worker, search, opening book, tablebase lookup, candidate selection and timing |
-| `game/` | Accepted/local move observations, move records, elapsed-time estimates, PGN and post-game analysis |
-| `board/` | Board overlays, trusted-input revision and ownership tracking for injected nodes |
-| `settings/` | Validation, defaults and persistence |
-| `ui/` | Panel presentation and user actions dispatched back through the app |
-| `userscript/` and `shared/` | Userscript metadata/menu and small browser-independent helpers |
+| Area                        | Owns                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`                      | Enable/disable lifecycle, snapshot identity, search-to-move coordination, report eligibility, interruption and bounded recovery |
+| `chess/`                    | Browser-independent positions, rules and variant identity, history replay and notation                                          |
+| `sites/`                    | Host selection, private controller bridges, snapshots, move submission, and the provenance of observed positions                |
+| `engine/`                   | Engine resources, the serialized UCI worker, search, opening book, tablebase lookup, candidate selection and timing             |
+| `game/`                     | Accepted/local move observations, move records, elapsed-time estimates, PGN and post-game analysis                              |
+| `board/`                    | Board overlays, trusted-input revision and ownership tracking for injected nodes                                                |
+| `settings/`                 | Validation, defaults and persistence                                                                                            |
+| `ui/`                       | Panel presentation and user actions dispatched back through the app                                                             |
+| `userscript/` and `shared/` | Userscript metadata/menu and small browser-independent helpers                                                                  |
 
 The engine must not import UI code or submit moves. Site-specific internals stay inside their adapter and bridge. The engine is orthodox Stockfish, supporting standard chess and Chess960; non-standard variants are unsupported.
 
@@ -54,7 +54,6 @@ Automatic recovery is scoped to a session and position, with at most two retries
 ## UI encapsulation
 
 The panel is mounted in a closed Shadow DOM to isolate its markup and styles from page selectors. Ghost Mode hides the panel and board overlays for streaming. Neither mechanism guarantees invisibility or protection from site detection.
-
 
 ## Madman selection
 

@@ -30,85 +30,91 @@
 ### Task 1: Clean Userscript Metadata
 
 **Files:**
+
 - Modify: `super-chess-bot/src/userscript/metadata.ts`
 - Modify: `super-chess-bot/tests/integration/sites/sites.test.ts`
 
 - [ ] **Step 1: Update metadata.ts to remove Fairy-Stockfish**
-Remove `FAIRY_STOCKFISH_JS_HASH`, `FAIRY_STOCKFISH_WASM_HASH`, `fairyStockfishResourceUrl`, and Fairy-Stockfish resources from `getUserscriptMetadata`.
+      Remove `FAIRY_STOCKFISH_JS_HASH`, `FAIRY_STOCKFISH_WASM_HASH`, `fairyStockfishResourceUrl`, and Fairy-Stockfish resources from `getUserscriptMetadata`.
 - [ ] **Step 2: Update tests in sites.test.ts**
-Update tests asserting `userscriptMetadata.resource` to assert only `stockfish.js` and `stockfish.wasm`.
+      Update tests asserting `userscriptMetadata.resource` to assert only `stockfish.js` and `stockfish.wasm`.
 - [ ] **Step 3: Run Vitest on sites.test.ts**
-Run: `bun test tests/integration/sites/sites.test.ts`
-Expected: PASS
+      Run: `bun test tests/integration/sites/sites.test.ts`
+      Expected: PASS
 
 ---
 
 ### Task 2: Remove Fairy-Stockfish from Worker Client
 
 **Files:**
+
 - Modify: `super-chess-bot/src/engine/worker-client.ts`
 
 - [ ] **Step 1: Remove `createFairyStockfishWorker` and `EngineKind`**
-Remove `createFairyStockfishWorker`. Simplify `EngineWorkerClient` to manage only Stockfish.
+      Remove `createFairyStockfishWorker`. Simplify `EngineWorkerClient` to manage only Stockfish.
 - [ ] **Step 2: Simplify `ensureEngine`**
-Only switch if `chess960` setting changes. Remove all `variant` switching logic.
+      Only switch if `chess960` setting changes. Remove all `variant` switching logic.
 - [ ] **Step 3: Run Vitest on worker client**
-Run: `bun test tests/integration/engine/worker-client.test.ts`
+      Run: `bun test tests/integration/engine/worker-client.test.ts`
 
 ---
 
 ### Task 3: Simplify UCI Client
 
 **Files:**
+
 - Modify: `super-chess-bot/src/engine/uci-client.ts`
 
 - [ ] **Step 1: Remove variant queue and `setVariant`**
-Remove `variant` option, `variantUpdate`, `pendingVariantUpdates`, and `setVariant`.
+      Remove `variant` option, `variantUpdate`, `pendingVariantUpdates`, and `setVariant`.
 - [ ] **Step 2: Update error messages**
-Replace engine naming in error messages to always be `'Stockfish'`.
+      Replace engine naming in error messages to always be `'Stockfish'`.
 - [ ] **Step 3: Run Vitest on engine tests**
-Run: `bun test tests/integration/engine/`
+      Run: `bun test tests/integration/engine/`
 
 ---
 
 ### Task 4: Restrict Variant Registry and Site Adapters
 
 **Files:**
+
 - Modify: `super-chess-bot/src/chess/variants.ts`
 - Modify: `super-chess-bot/src/chess/position.ts`
 - Modify: `super-chess-bot/src/sites/lichess/adapter.ts`
 
 - [ ] **Step 1: Update `variants.ts`**
-Keep only `standard` and `chess960`. Reject all other variants.
+      Keep only `standard` and `chess960`. Reject all other variants.
 - [ ] **Step 2: Clean `position.ts`**
-Remove 3check/crazyhouse special FEN handling.
+      Remove 3check/crazyhouse special FEN handling.
 - [ ] **Step 3: Update `LICHESS_SUPPORTED_VARIANTS`**
-Set allowlist to `['standard', 'fromPosition', 'chess960']`.
+      Set allowlist to `['standard', 'fromPosition', 'chess960']`.
 - [ ] **Step 4: Run Vitest on chess and adapter tests**
-Run: `bun test tests/unit/chess/ tests/integration/sites/`
+      Run: `bun test tests/unit/chess/ tests/integration/sites/`
 
 ---
 
 ### Task 5: Delete and Update Tests
 
 **Files:**
+
 - Delete: `super-chess-bot/tests/integration/engine/fairy.test.ts`
 - Modify: `super-chess-bot/tests/unit/chess/variants.test.ts`
 - Modify: `super-chess-bot/tests/integration/engine/worker-client.test.ts`
 
 - [ ] **Step 1: Delete `fairy.test.ts`**
 - [ ] **Step 2: Update `variants.test.ts`**
-Assert rejection of fairy variants (`crazyhouse`, `atomic`, etc.).
+      Assert rejection of fairy variants (`crazyhouse`, `atomic`, etc.).
 - [ ] **Step 3: Update `worker-client.test.ts`**
-Test Stockfish single engine lifecycle and Chess960 switching.
+      Test Stockfish single engine lifecycle and Chess960 switching.
 - [ ] **Step 4: Run Vitest on entire suite**
-Run: `bun test`
+      Run: `bun test`
 
 ---
 
 ### Task 6: Documentation and Full Verification
 
 **Files:**
+
 - Modify: `super-chess-bot/README.md`
 - Modify: `super-chess-bot/README-c.md`
 - Modify: `super-chess-bot/AGENTS.md`
@@ -117,6 +123,6 @@ Run: `bun test`
 - Modify: `AGENTS.md` (root)
 
 - [ ] **Step 1: Update documentation files**
-Remove mentions of Fairy-Stockfish and non-standard variants.
+      Remove mentions of Fairy-Stockfish and non-standard variants.
 - [ ] **Step 2: Run `bun run check`**
-Verify Biome lint, TypeScript typecheck, Knip, Vitest, and both production builds.
+      Verify Biome lint, TypeScript typecheck, Knip, Vitest, and both production builds.

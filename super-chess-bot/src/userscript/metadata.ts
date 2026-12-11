@@ -5,7 +5,7 @@ import pkg from '../../package.json' with { type: 'json' };
 const stockfishFile = `stockfish-${stockfishPkg.buildVersion}-lite-single`;
 const stockfishResourceUrl = `https://unpkg.com/stockfish@${stockfishPkg.version}/bin/${stockfishFile}`;
 
-export const STOCKFISH_JS_HASH = 'ccb130d7ff29408531c47d859a49f91d59d4f482d05a53eb1a3231a4f624c91a';
+export const STOCKFISH_JS_HASH = '2ecba87750dc4dbd47085c1975610980f0cedba87ebab2e47a91f43ba5c3404c';
 export const STOCKFISH_WASM_HASH = 'ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de';
 export const JULIA_WASM_HASH = '603b24eaba920abd93f6a487ab92189cfd63cb839725bfc5d52fb81d6f5500cd';
 export const JULIA_WASM_RESOURCE_URL =

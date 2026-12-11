@@ -31,12 +31,12 @@ All timing is native WASM search/preparation time, **not browser move acceptance
 
 Follow-up run: number of 32 reference opponent replies with an entry available by the deadline. Entries upgrade as more search finishes.
 
-| Preparation allowed | 25 ms | 50 ms | 100 ms | 200 ms |
-| --- | ---: | ---: | ---: | ---: |
-| Current depth-four/full entries | 1 | 7 | 22 | 29 |
-| Also reuse prediction replies | 12 | 22 | 26 | 30 |
-| Also publish depth-three choices, without raw prediction replies | 4 | 13 | 22 | 29 |
-| Both early publication changes | 12 | 24 | 26 | 30 |
+| Preparation allowed                                              | 25 ms | 50 ms | 100 ms | 200 ms |
+| ---------------------------------------------------------------- | ----: | ----: | -----: | -----: |
+| Current depth-four/full entries                                  |     1 |     7 |     22 |     29 |
+| Also reuse prediction replies                                    |    12 |    22 |     26 |     30 |
+| Also publish depth-three choices, without raw prediction replies |     4 |    13 |     22 |     29 |
+| Both early publication changes                                   |    12 |    24 |     26 |     30 |
 
 Median first publication across positions: prediction continuation 27 ms (31 positions had one), depth-three selection 36 ms, current depth-four entry 53 ms. The first full upgrade was 288 ms among the 30 positions that produced one. These are first-entry timings, not readiness of all branches.
 
@@ -49,11 +49,11 @@ In the depth-12 audit, none of the 24 available combined entries at 50 ms exceed
 ### Captures of our offered piece
 
 | Fast entries ready for the 31 legal captures | Ordinary six branches | Six plus targeted captures |
-| --- | ---: | ---: |
-| By 50 ms | 13 | 26 |
-| By 100 ms | 15 | 30 |
-| By 200 ms | 16 | 31 |
-| Eventually in the fast pass | 16 | 31 |
+| -------------------------------------------- | --------------------: | -------------------------: |
+| By 50 ms                                     |                    13 |                         26 |
+| By 100 ms                                    |                    15 |                         30 |
+| By 200 ms                                    |                    16 |                         31 |
+| Eventually in the fast pass                  |                    16 |                         31 |
 
 Median targeted capture reply readiness was 29 ms; maximum 144 ms. Twelve of the 19 offer positions had at least one capture omitted by the ordinary table. Missing captures frequently included queen captures that lose the queen to an immediate recapture. They are valuable branches for this requested style even though best-play prediction ranks them poorly.
 
@@ -69,12 +69,12 @@ Examples from the observations:
 
 Tested adding a nonlinear bonus for multiple distinct attackers around the enemy king and a bonus for advanced pawns on the king's file/neighbouring files, averaged across our first three positions in the PV. A second variant reserved proposal slots for checks, king-file pawn moves and offered pieces, then filled remaining slots by attack score. We retained four extra proposals and 120 cp eligibility.
 
-| Depth-eight selection variant | Changed moves / 32 | Mean audited loss at depth 14 | Audited loss above 120 cp |
-| --- | ---: | ---: | ---: |
-| Current score, all legal root lines | — | 62.4 cp | 7 |
-| Added swarm/pawn score, all legal root lines | 6 | 64.0 cp | 7 |
-| Current score and current six-plus-four proposal pool | — | 53.3 cp | 6 |
-| New score and diversified six-plus-four proposal pool | 7 | 50.2 cp | 5 |
+| Depth-eight selection variant                         | Changed moves / 32 | Mean audited loss at depth 14 | Audited loss above 120 cp |
+| ----------------------------------------------------- | -----------------: | ----------------------------: | ------------------------: |
+| Current score, all legal root lines                   |                  — |                       62.4 cp |                         7 |
+| Added swarm/pawn score, all legal root lines          |                  6 |                       64.0 cp |                         7 |
+| Current score and current six-plus-four proposal pool |                  — |                       53.3 cp |                         6 |
+| New score and diversified six-plus-four proposal pool |                  7 |                       50.2 cp |                         5 |
 
 These are small diagnostic comparisons, not match results. The final row combines discovery and scoring changes, so it cannot attribute the improvement to either separately. Attack-feature scores are also the hypothesis being optimized, so an increased feature score is not independent evidence of better attacking chess.
 
@@ -82,15 +82,15 @@ One promising example was King's Indian-17: the combined pool selected `...h5` i
 
 ## Other ideas and criticism
 
-| Idea | Decision | Reason |
-| --- | --- | --- |
-| Expand every prediction from six to twelve branches | Defer | Top-six contained 30/32 reference moves; twelve contained 31/32. Scripted opening moves improved 28 to 31. Wider prediction took a median 28 ms, but twelve actual branch preparations were not benchmarked. Targeting omitted captures addresses a clearer gap. |
-| Force all premoves through full-depth policy | Reject for this request | Delays coverage and discards the accepted speculative-continuation tradeoff. |
-| Pick geometrically aggressive unsearched moves | Reject | Random hanging moves are not evidence of sustained aggression; shallow searched alternatives are already cheap. |
+| Idea                                                          | Decision                    | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expand every prediction from six to twelve branches           | Defer                       | Top-six contained 30/32 reference moves; twelve contained 31/32. Scripted opening moves improved 28 to 31. Wider prediction took a median 28 ms, but twelve actual branch preparations were not benchmarked. Targeting omitted captures addresses a clearer gap.                                                                                                                                                                      |
+| Force all premoves through full-depth policy                  | Reject for this request     | Delays coverage and discards the accepted speculative-continuation tradeoff.                                                                                                                                                                                                                                                                                                                                                          |
+| Pick geometrically aggressive unsearched moves                | Reject                      | Random hanging moves are not evidence of sustained aggression; shallow searched alternatives are already cheap.                                                                                                                                                                                                                                                                                                                       |
 | Make the capture-verification bonus actually affect selection | Worth a separate experiment | `analyzeMadman` probes the already chosen offer and sets `verifiedOffer` afterwards. It never supplies `verifiedOffers` when choosing moves, so the selector's existing +20 bonus does not influence runtime selection. Verification also requires a 400 ms budget, making it unavailable at the common 100 ms budget. Compare a small number of eligible offers during spare opponent time before promoting a trap-seeking selector. |
-| Add a Maia human-reply predictor | Later research | Relevant to human coverage, but adds a model/runtime and must be measured on bullet. Keep it as an opponent predictor, never as a replacement for Stockfish risk evaluations. |
-| Avoid queen trades | Reject | Adds the preference the user explicitly declined; does not solve prediction coverage. |
-| Fix a suspected castling prediction problem | Ruled out | Direct checks passed for `e1g1`, `e1c1`, and king-to-rook `e1h1`. No castling change is justified by this investigation. |
+| Add a Maia human-reply predictor                              | Later research              | Relevant to human coverage, but adds a model/runtime and must be measured on bullet. Keep it as an opponent predictor, never as a replacement for Stockfish risk evaluations.                                                                                                                                                                                                                                                         |
+| Avoid queen trades                                            | Reject                      | Adds the preference the user explicitly declined; does not solve prediction coverage.                                                                                                                                                                                                                                                                                                                                                 |
+| Fix a suspected castling prediction problem                   | Ruled out                   | Direct checks passed for `e1g1`, `e1c1`, and king-to-rook `e1h1`. No castling change is justified by this investigation.                                                                                                                                                                                                                                                                                                              |
 
 ## Research basis and limits
 

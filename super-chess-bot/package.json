@@ -1,6 +1,6 @@
 {
   "name": "super-chess-bot",
-  "version": "13.0.0",
+  "version": "13.1.0",
   "description": "Local Stockfish analysis and move automation for Chess.com and Lichess games",
   "license": "GPL-3.0-or-later",
   "author": "quantavil",
@@ -19,23 +19,23 @@
     "check": "bun run lint && bun run typecheck && bun run knip && bun run test && bun run build"
   },
   "dependencies": {
-    "@preact/signals": "^2.11.3",
-    "chessops": "^0.15.1",
-    "preact": "^11.0.1",
-    "stockfish": "19.0.1",
-    "valibot": "^1.5.0"
+    "@preact/signals": "^2.12.0",
+    "chessops": "^0.15.2",
+    "preact": "^11.3.0",
+    "stockfish": "19.0.2",
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
+    "@biomejs/biome": "^2.6.10",
     "@types/greasemonkey": "^4.0.7",
-    "@types/node": "^26.6.5",
-    "knip": "^6.41.0",
+    "@types/node": "^26.6.12",
+    "knip": "^6.55.0",
     "typescript": "~7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.2.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
     "vite-plugin-monkey": "^8.1.1",
-    "vite-plus": "1.2.0"
+    "vite-plus": "1.10.0"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.2.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
   }
 }
