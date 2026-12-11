@@ -1,7 +1,8 @@
+import type { EngineKind } from '../../chess/types.js';
 import { gameHistoryTracker } from '../../game/history.js';
 import type { PlayerReport } from '../../game/report/aggregate.js';
 import { gameReportSignal } from '../../game/report/analyzer.js';
-import { REPORT_DEPTH_MAX, REPORT_DEPTH_MIN } from '../../settings/schema.js';
+import { ENGINE_KINDS, engineDisplayName, REPORT_DEPTH_MAX, REPORT_DEPTH_MIN } from '../../settings/schema.js';
 
 /** Trailing-zero percentage so 92.4 reads as "92%" beside 97.5 reading as "98%". */
 function percent(value: number | null): string {
@@ -57,22 +58,30 @@ function ReportPlayer({ label, report }: { label: string; report: PlayerReport }
   );
 }
 
+const REPORT_ENGINE_SHORT: Record<EngineKind, string> = {
+  stockfish: 'SF 19',
+  julia: 'Julia 1.0',
+};
+
 /**
  * Post-game accuracy summary, in the shape players already read on the big chess sites:
  * a headline accuracy per side, then the four damage counters.
  *
- * The numbers come from Lichess's open formulas against our own engine, not from the host site,
- * so they are labelled a local estimate rather than presented as the site's own review.
+ * The numbers come from Lichess's open formulas against our selected engine, not from the host site.
  */
 export function GameReportPanel({
   reportDepth,
+  reportEngine = 'stockfish',
   onDepthChange,
+  onEngineChange,
   onGenerate,
   onCancel,
   canGenerate,
 }: {
   reportDepth: number;
+  reportEngine?: EngineKind;
   onDepthChange: (depth: number) => void;
+  onEngineChange?: (engine: EngineKind) => void;
   onGenerate: () => void;
   onCancel: () => void;
   canGenerate: boolean;
@@ -90,7 +99,25 @@ export function GameReportPanel({
     <section class="panel-report" aria-label="Game report">
       <div class="panel-report-head">
         <span class="panel-report-title">Game report</span>
-        <span class="panel-report-note">Local engine estimate</span>
+        <div
+          class="panel-segmented panel-report-engine-segmented"
+          title={`Local engine estimate (${engineDisplayName(reportEngine)})`}
+        >
+          {ENGINE_KINDS.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              class="panel-segment panel-report-engine-btn"
+              disabled={progress.running}
+              aria-pressed={reportEngine === kind}
+              aria-label={`Use ${engineDisplayName(kind)} for game report`}
+              title={`Run game report with ${engineDisplayName(kind)}`}
+              onClick={() => onEngineChange?.(kind)}
+            >
+              {REPORT_ENGINE_SHORT[kind]}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div class="panel-report-row">

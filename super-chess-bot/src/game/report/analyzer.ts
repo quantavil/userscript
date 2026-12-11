@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import type { PositionHistory } from '../../chess/position.js';
-import type { Evaluation } from '../../chess/types.js';
+import type { EngineKind, Evaluation } from '../../chess/types.js';
 import { DEFAULT_REPORT_DEPTH, REPORT_MULTI_PV } from '../../engine/config.js';
 import { getAnalysis } from '../../engine/service.js';
 import { getActiveSite } from '../../sites/active.js';
@@ -20,6 +20,7 @@ const REPORT_DEPTH = DEFAULT_REPORT_DEPTH;
 
 export interface ReportOptions {
   variant?: string;
+  engine?: EngineKind;
   isEligible?: () => boolean;
 }
 
@@ -110,7 +111,14 @@ export async function runGameReport(
     resetGameReport();
     return;
   }
-  const key = JSON.stringify([gameId, startFen, options.variant, depth, moves.map((move) => [move.uci, move.fen])]);
+  const key = JSON.stringify([
+    gameId,
+    startFen,
+    options.variant,
+    options.engine ?? 'stockfish',
+    depth,
+    moves.map((move) => [move.uci, move.fen]),
+  ]);
   if ((key === lastKey || (active && key === activeKey)) && !force) return;
   lastKey = '';
   active?.abort();
@@ -139,6 +147,9 @@ export async function runGameReport(
         undefined,
         options.variant,
         REPORT_MULTI_PV,
+        undefined,
+        undefined,
+        options.engine ? { engine: options.engine } : undefined,
       );
       if (ctrl.signal.aborted || !eligible()) return;
       const score = toCp(result.evaluation);

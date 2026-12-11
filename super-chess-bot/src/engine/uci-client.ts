@@ -1,5 +1,5 @@
 import { canonicalFen, type PositionHistory } from '../chess/position.js';
-import type { Evaluation, MultiPvLine } from '../chess/types';
+import type { EngineKind, Evaluation, MultiPvLine } from '../chess/types';
 
 export type { MultiPvLine, PositionHistory };
 
@@ -53,6 +53,8 @@ export interface SearchOptions {
   searchMoves?: readonly string[];
   /** Absolute performance.now() deadline; stop gracefully and retain completed lines. */
   deadline?: number;
+  /** Override the configured engine for a specific analysis request (e.g. game report). */
+  engine?: EngineKind;
 }
 
 interface SearchJob {

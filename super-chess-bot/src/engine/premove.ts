@@ -1,6 +1,6 @@
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
-import { makeUci, squareRank } from 'chessops/util';
+import { makeUci, opposite, squareRank } from 'chessops/util';
 import { loadPosition, parseEngineUci } from '../chess/position.js';
 import type { MultiPvLine, OpeningStyle } from '../chess/types.js';
 import { evaluationToCentipawns } from '../shared/chess.js';
@@ -73,14 +73,15 @@ const ROLE_VALUES: Record<string, number> = {
 export function populateRecaptureFallbacks(posAfterOurMove: Position, byExpectedFen: Map<string, string>): void {
   for (const [from, dests] of posAfterOurMove.allDests()) {
     for (const to of dests) {
+      const movingPiece = posAfterOurMove.board.get(from);
       const isCapture =
         posAfterOurMove.board.get(to) !== undefined ||
-        (to === posAfterOurMove.epSquare && posAfterOurMove.board.get(from)?.role === 'pawn');
+        (to === posAfterOurMove.epSquare && movingPiece?.role === 'pawn');
       if (!isCapture) continue;
 
-      const isPromotion =
-        posAfterOurMove.board.get(from)?.role === 'pawn' && (squareRank(to) === 0 || squareRank(to) === 7);
+      const isPromotion = movingPiece?.role === 'pawn' && (squareRank(to) === 0 || squareRank(to) === 7);
       const oppMove = isPromotion ? { from, to, promotion: 'queen' as const } : { from, to };
+      const attackerVal = movingPiece ? (ROLE_VALUES[movingPiece.role] ?? 0) : 0;
 
       const nextPos = posAfterOurMove.clone();
       nextPos.play(oppMove);
@@ -103,8 +104,11 @@ export function populateRecaptureFallbacks(posAfterOurMove: Position, byExpected
       }
 
       if (bestRecaptureUci) {
-        const key = fenKey(makeFen(nextPos.toSetup()));
-        byExpectedFen.set(key, bestRecaptureUci);
+        const oppDefended = nextPos.kingAttackers(to, opposite(nextPos.turn), nextPos.board.occupied).nonEmpty();
+        if (!oppDefended || lowestVal <= attackerVal) {
+          const key = fenKey(makeFen(nextPos.toSetup()));
+          byExpectedFen.set(key, bestRecaptureUci);
+        }
       }
     }
   }
@@ -112,8 +116,9 @@ export function populateRecaptureFallbacks(posAfterOurMove: Position, byExpected
 
 /**
  * Own-turn move selection and ponder table arming:
- * 1. Checks PV1 and PV2. If PV2 is a recapture chain and score loss <= MAX_CHAIN_STEERING_LOSS_CP, steers to PV2.
- * 2. Pre-populates instant recaptures for all immediate opponent captures.
+ * 1. Checks PV1 and PV2. If PV2 is a recapture chain and score loss <= MAX_CHAIN_STEERING_LOSS_CP
+ *    (and PV1 is not a forced mate), steers to PV2.
+ * 2. Pre-populates instant sound recaptures for immediate opponent captures.
  * 3. Unconditionally arms chosen.pv[2] (our reply to their predicted reply pv[1]) if pv.length >= 3.
  */
 export function selectOwnTurnChainPremove(
@@ -130,7 +135,8 @@ export function selectOwnTurnChainPremove(
   let chosen = pv1;
   let chosenMoves = pv1Moves;
 
-  if (lines.length > 1) {
+  const pv1ForcedMate = typeof pv1.evaluation.mate === 'number' && pv1.evaluation.mate > 0;
+  if (lines.length > 1 && !pv1ForcedMate) {
     const pv2 = lines[1];
     const pv2Moves = pv2.pv ? pv2.pv.trim().split(/\s+/) : [];
     const pv1IsChain = isRecaptureChain(pv1Moves);
@@ -196,8 +202,12 @@ export function selectBookPremoveReplies(
   if (!pos) return null;
   const byExpectedFen = new Map<string, string>();
   for (const [from, dests] of pos.allDests()) {
+    const isPawn = pos.board.get(from)?.role === 'pawn';
     for (const to of dests) {
-      const oppMove = { from, to };
+      const oppMove =
+        isPawn && (squareRank(to) === 0 || squareRank(to) === 7)
+          ? { from, to, promotion: 'queen' as const }
+          : { from, to };
       const p = pos.clone();
       p.play(oppMove);
       const oppFen = makeFen(p.toSetup());

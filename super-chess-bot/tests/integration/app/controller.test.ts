@@ -49,6 +49,7 @@ const deps = vi.hoisted(() => {
     report: vi.fn(async (..._args: Parameters<typeof runGameReport>) => {}),
     cancelReport: vi.fn(),
     resetReport: vi.fn(),
+    log: vi.fn(),
     clearConsole: vi.fn(),
     boardInput: new Set<() => void>(),
     confirmationListeners: new Set<() => void>(),
@@ -59,6 +60,9 @@ const deps = vi.hoisted(() => {
     site,
     state: {
       hackEnabled: 1,
+      engine: 'stockfish' as 'stockfish' | 'julia',
+      reportEngine: 'stockfish' as 'stockfish' | 'julia',
+      gameReport: false,
       botPower: 20,
       moveTime: 100,
       autoMove: 1,
@@ -121,7 +125,7 @@ vi.mock('../../../src/game/report/analyzer.js', () => ({
   resetGameReport: deps.resetReport,
 }));
 vi.mock('../../../src/ui/mount.js', () => ({
-  ui: { updateDisplay: deps.update, clearConsole: deps.clearConsole },
+  ui: { updateDisplay: deps.update, clearConsole: deps.clearConsole, log: deps.log },
 }));
 
 import { controller } from '../../../src/app/controller.js';
@@ -187,6 +191,9 @@ beforeEach(() => {
   deps.warm.mockResolvedValue(undefined);
   deps.cancel.mockImplementation(() => deps.cancelPending());
   BotState.hackEnabled = true;
+  BotState.engine = 'stockfish';
+  BotState.reportEngine = 'stockfish';
+  BotState.gameReport = false;
   BotState.autoMove = true;
   BotState.ponderEnabled = true;
   BotState.bestMove = '-';
@@ -467,9 +474,39 @@ it('keeps a manually canceled automatic report stopped until explicit generation
   expect(deps.report).toHaveBeenCalledTimes(2);
 });
 
+it('does not auto-start game report when gameReport is false and uses reportEngine when generating manually', async () => {
+  await startReadyController();
+  BotState.gameReport = false;
+  BotState.reportEngine = 'julia';
+  setRead({ phase: 'finished' });
+  controller.tick();
+  expect(deps.report).not.toHaveBeenCalled();
+
+  await controller.generateReport();
+  expect(deps.report).toHaveBeenCalledWith(
+    expect.any(Array),
+    expect.any(String),
+    'game-one',
+    expect.any(Number),
+    true,
+    expect.objectContaining({ engine: 'julia' }),
+  );
+});
+
+it('logs engine switches in the activity log when the selected engine finishes warming up', async () => {
+  controller.markEngineWarmed('stockfish');
+  await startReadyController();
+  deps.log.mockClear();
+
+  BotState.engine = 'julia';
+  controller.refreshSettings();
+  await vi.waitFor(() => expect(deps.log).toHaveBeenCalledWith('Switched engine to Julia 1.0', 'engine'));
+});
+
 it('records moves and offers a game report when bot automation is disabled', () => {
   controller.init();
   BotState.hackEnabled = false;
+  BotState.gameReport = true;
   setRead({
     phase: 'live',
     history: {

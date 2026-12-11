@@ -726,4 +726,68 @@ describe('FEN-keyed ponder table and 0ms premove execution', () => {
       randomSpy.mockRestore();
     }
   });
+
+  it('ignores shallow depth < 4 opponent premove candidates and replaces stale lines at depth >= 4', async () => {
+    const oppFen = predictFen(START_FEN, 'e2e4') ?? '';
+    mocks.snapshot.fen = oppFen;
+    mocks.snapshot.sideToMove = 'b';
+    mocks.snapshot.history = { startFen: START_FEN, moves: ['e2e4'] };
+
+    mocks.analyze.mockImplementation(
+      async (_fen, _depth, _time, _signal, _history, _slack, _variant, _multi, _legal, onDepth) => {
+        onDepth?.(1, [{ multipv: 1, depth: 1, uci: 'a7a6', pv: 'a7a6 a2a3', evaluation: { cp: 0 } }]);
+        onDepth?.(4, [{ multipv: 1, depth: 4, uci: 'e7e5', pv: 'e7e5 g1f3', evaluation: { cp: 20 } }]);
+        return {
+          success: true,
+          bestmove: 'e7e5',
+          depth: 4,
+          pv: 'e7e5 g1f3',
+          evaluation: { cp: 20 },
+          multiPv: [{ multipv: 1, depth: 4, uci: 'e7e5', pv: 'e7e5 g1f3', evaluation: { cp: 20 } }],
+        };
+      },
+    );
+
+    await scheduleAnalysis('ponder', oppFen);
+    mocks.analyze.mockClear();
+
+    // If opponent plays shallow a7a6, depth 1 line was never armed -> normal search must run
+    const afterA6 = predictFen(oppFen, 'a7a6') ?? '';
+    mocks.snapshot.fen = afterA6;
+    mocks.snapshot.sideToMove = 'w';
+    mocks.snapshot.history = { startFen: START_FEN, moves: ['e2e4', 'a7a6'] };
+    mocks.analyze.mockResolvedValue({
+      success: true,
+      bestmove: 'd2d4',
+      depth: 10,
+      pv: 'd2d4',
+      evaluation: { cp: 50 },
+    });
+
+    await scheduleAnalysis('main', afterA6);
+    expect(mocks.analyze).toHaveBeenCalledTimes(1);
+    expect(BotState.statusInfo).toContain('· Stockfish');
+  });
+
+  it('does not override a blunder-shielded throttled move with a 120cp chain steer', async () => {
+    const fen = 'rnbqkbnr/ppp1pppp/8/3p4/2P1P3/8/PP1P1PPP/RNBQKBNR w KQkq - 0 2';
+    mocks.snapshot.fen = fen;
+    mocks.snapshot.sideToMove = 'w';
+    BotState.targetElo = 3100;
+    BotState.blunderShield = true;
+
+    const line1 = { multipv: 1, depth: 12, uci: 'd2d4', pv: 'd2d4 d5e4 c1e3', evaluation: { cp: 45 } };
+    const line2 = { multipv: 2, depth: 12, uci: 'e4d5', pv: 'e4d5 d8d5 c4d5', evaluation: { cp: -65 } };
+    mocks.analyze.mockResolvedValue({
+      success: true,
+      bestmove: 'd2d4',
+      depth: 12,
+      pv: line1.pv,
+      evaluation: line1.evaluation,
+      multiPv: [line1, line2],
+    });
+
+    await scheduleAnalysis('main', fen);
+    expect(BotState.bestMove).toBe('d2d4');
+  });
 });
