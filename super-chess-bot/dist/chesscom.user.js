@@ -6784,7 +6784,7 @@
 		},
 		julia: {
 			label: "Julia 1.0",
-			tooltip: "Julia 1.0 WASM (~401 KB): 984 B fractal neural eval, ~3x faster startup (~2690-2740 UCI_Elo)"
+			tooltip: "Julia 1.0 WASM (~400 KB, +simd128): ~890 kN/s, ~3x faster startup (~2866 UCI_Elo)"
 		}
 	};
 	var TIMING_MODE_PRESENTATION = {
@@ -6886,7 +6886,7 @@
 						}),
 						u("div", {
 							class: "panel-guide-item",
-							children: [u("strong", { children: "Engine (Stockfish 19 vs Julia 1.0)" }), u("p", { children: "Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (401 KB, fast startup, 984 B fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop." })]
+							children: [u("strong", { children: "Engine (Stockfish 19 vs Julia 1.0)" }), u("p", { children: "Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (400 KB, +simd128, fast startup, 984 B fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop." })]
 						}),
 						u("div", {
 							class: "panel-guide-item",

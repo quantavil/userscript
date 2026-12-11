@@ -56,19 +56,19 @@ Super Chess Bot supports **two single-threaded WASM engines** selectable from th
 | --- | --- | --- |
 | **WASM / Payload Size** | `~1.8 MB` `.wasm` + `28 KB` `.js` | **`400 KB`** `.wasm` (`wasm32-unknown-unknown`) + inline worker |
 | **Neural Model** | Embedded `nn-61e7af4bb97d.nnue` (~1 MB) + incremental accumulator | **984 B** (`julia_984b.jnet`) fractal net + WASM SIMD128 (`i32x4_dot_i16x8`) |
-| **Cold Startup (`uci` → `readyok`)** | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`) | **`13.1 ms`** in-process (`78.7 ms` WASI spawn) |
-| **Search Throughput (10-pos avg)** | `511–513 kN/s` (`MPV=1`) / `477–503 kN/s` (`MPV=3`) | **`870–906 kN/s`** (`+simd128` kernel; up from `297–359 kN/s` scalar) |
-| **Avg Time to `depth 12` (10 pos)** | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`) | `172.7 ms` (`MPV=1`; `2.1×` faster than `368.3 ms` scalar) |
-| **Avg Depth @ `500 ms` (10 pos)** | **`17.0`** (`MPV=1`) / `14.0` (`MPV=3`) | `14.5` (`MPV=1`; up from `12.5` scalar) |
-| **Depth @ `100 ms` (10 pos)** | **`12–16`** (`MPV=1`) / `9–11` (`MPV=3`) | `9–15` (`MPV=1`) |
-| **Playing Strength (`100 ms/mv`)** | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`) | `2688 ± 80` (`120`g) / `2741 ± 66` (`156`g, measured pre-SIMD128) |
-| **Head-to-Head (`100 ms/mv`)** | **10–0–0** (`MPV=1`) & **10–0–0** (`MPV=3`) | **0–0–10** (`MPV=1`) & **0–0–10** (`MPV=3`, measured pre-SIMD128) |
+| **Cold Startup (`uci` → `readyok`)** | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`) | **`73.3–86.8 ms`** (`13.1 ms` in-process; ~3× faster) |
+| **Search Throughput (10-pos avg)** | `511–513 kN/s` (`MPV=1`) / `477–503 kN/s` (`MPV=3`) | **`875–911 kN/s`** (`+simd128` kernel; up from `297–359 kN/s` scalar) |
+| **Avg Time to `depth 12` (10 pos)** | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`) | `167.8 ms` (`MPV=1`) / `280.5 ms` (`MPV=3`) |
+| **Avg Depth @ `500 ms` (10 pos)** | **`17.0`** (`MPV=1`) / **`14.0`** (`MPV=3`) | `14.4` (`MPV=1`) / `13.0` (`MPV=3`) |
+| **Depth @ `100 ms` (10 pos)** | **`12–16`** (`MPV=1`) / `9–11` (`MPV=3`) | `9–15` (`MPV=1`) / `8–14` (`MPV=3`) |
+| **Playing Strength (`100 ms/mv`)** | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`) | **`2866 ± 67`** (`120`g @ `2800–3100`; +178 Elo over `2688` scalar) |
+| **Head-to-Head (`100 ms/mv`)** | **8–2–0** (`MPV=1`) & **10–0–0** (`MPV=3`) | **0–2–8** (`MPV=1`) & **0–0–10** (`MPV=3`) |
 | **`MultiPV` / `UCI_Chess960` / `searchmoves`** | Native support (`MultiPV` `1..256`) | Added in [`engine/julia/`](engine/julia) (`MultiPV` `1..256`) |
 | **Cooperative mid-search `stop`** | Emscripten Asyncify | `MessageChannel` depth & Multi-PV leg stepping ([`julia-worker.ts`](src/engine/julia-worker.ts)) |
 | **License** | GPL-3.0 | MIT (engine crate) / GPL-3.0-or-later (userscript) |
 
-- **Choose Stockfish 19 Lite (default)** for maximum strength (+600–800 Elo stronger at `100 ms/move`), deeper search, and native WASM SIMD NNUE speed.
-- **Choose Julia 1.0 WASM** for a ~4.5× smaller WASM download (`401 KB` vs `1.8 MB`), ~3× faster cold startup, or experimenting with a 984-byte fractal-synthesized neural evaluator while keeping Multi-PV, Chess960, and Madman compatibility.
+- **Choose Stockfish 19 Lite (default)** for maximum strength (~500+ Elo stronger at `100 ms/move`), deeper tactical search, and incremental NNUE eval.
+- **Choose Julia 1.0 WASM** for a ~4.5× smaller WASM download (`400 KB` vs `1.8 MB`), ~3× faster cold startup, ~2866 UCI_Elo strength at `~890 kN/s` (`+simd128`), or experimenting with a 984-byte fractal neural evaluator while keeping Multi-PV, Chess960, and Madman compatibility.
 
 ## Madman · max aggression
 

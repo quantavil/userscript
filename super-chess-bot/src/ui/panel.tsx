@@ -363,7 +363,7 @@ const ENGINE_PRESENTATION: Record<EngineKind, { label: string; tooltip: string }
   },
   julia: {
     label: 'Julia 1.0',
-    tooltip: 'Julia 1.0 WASM (~401 KB): 984 B fractal neural eval, ~3x faster startup (~2690-2740 UCI_Elo)',
+    tooltip: 'Julia 1.0 WASM (~400 KB, +simd128): ~890 kN/s, ~3x faster startup (~2866 UCI_Elo)',
   },
 };
 
@@ -462,8 +462,8 @@ function PanelGuide({ onClose }: { onClose?: () => void }) {
         <div class="panel-guide-item">
           <strong>Engine (Stockfish 19 vs Julia 1.0)</strong>
           <p>
-            Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (401 KB, fast startup, 984 B
-            fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop.
+            Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (400 KB, +simd128, fast
+            startup, 984 B fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop.
           </p>
         </div>
         <div class="panel-guide-item">
