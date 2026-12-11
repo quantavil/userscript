@@ -574,7 +574,7 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
           ? tbDisplay
           : scoreToDisplay(scoreForWhite(best.score, snapshot.sideToMove));
     }
-    if (!bookMove && !premoveHit && (typeof best.score.cp === 'number' || typeof best.score.mate === 'number')) {
+    if (!bookMove && (typeof best.score.cp === 'number' || typeof best.score.mate === 'number')) {
       const whiteScore = scoreForWhite(best.score, snapshot.sideToMove);
       let numEval = 0;
       if (typeof whiteScore.mate === 'number') {
@@ -744,4 +744,66 @@ function triggerAutoRetry(failedFen: string, identity: object, key: string, fail
     },
     300 * 2 ** count,
   );
+}
+
+/** Dispatches a single recommended or selected candidate move on demand (manual assist mode). */
+export async function submitSuggestedMove(uci?: string): Promise<boolean> {
+  if (!BotState.hackEnabled || pendingConfirmation) return false;
+  const site = getSite();
+  if (!site) return false;
+  const read = site.read();
+  if (read.kind !== 'game') return false;
+  const snapshot = read.snapshot;
+  if (snapshot.phase !== 'live' || snapshot.sideToMove !== snapshot.playerColor || !snapshot.inputReady) return false;
+  if (!snapshot.fen || snapshot.fen.split(' ')[1] !== snapshot.playerColor) return false;
+
+  const targetUci = (uci && uci !== '-' ? uci : null) ?? (BotState.bestMove !== '-' ? BotState.bestMove : null);
+  if (!targetUci) return false;
+  const nextFen = predictFen(snapshot.fen, targetUci, snapshot.variant);
+  if (!nextFen && !snapshot.variant) return false;
+
+  const identity = snapshot.identity;
+  const requestController = new AbortController();
+  const moveRequest: MoveRequest = {
+    identity,
+    fromFen: snapshot.fen,
+    uci: targetUci,
+    expectedFen: nextFen ?? snapshot.fen,
+    expectedPly: requestPly(snapshot),
+    variant: snapshot.variant,
+    signal: requestController.signal,
+    isCurrent: () => BotState.hackEnabled && matchingSnapshot(site, identity, snapshot.fen)?.inputReady === true,
+  };
+
+  pendingConfirmation = { identity, requestController };
+  const confirmation = confirmSiteMove(moveRequest, site);
+  let observed: MoveConfirmation = { status: 'failed' };
+  try {
+    const initiated = await site.submitMove(moveRequest);
+    if (!initiated) {
+      requestController.abort();
+    } else {
+      observed = await confirmation;
+    }
+  } finally {
+    requestController.abort();
+    if (pendingConfirmation?.requestController === requestController) {
+      pendingConfirmation = null;
+      for (const listener of [...confirmationSettledListeners]) {
+        try {
+          listener();
+        } catch (error) {
+          console.error('Super Chess Bot: confirmation listener failed.', error);
+        }
+      }
+    }
+  }
+
+  if (observed.status !== 'failed') {
+    BotState.recoveryAction = null;
+    ui.log(`${formatMove(snapshot.fen, targetUci, snapshot.variant)} · manual`, 'move');
+    ui.updateDisplay();
+    return true;
+  }
+  return false;
 }

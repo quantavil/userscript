@@ -54,6 +54,7 @@ export interface PanelActions {
   recover?: () => void;
   generateReport?: () => void;
   cancelReport?: () => void;
+  playMove?: (uci?: string) => void;
 }
 
 /** Preferences without panel chrome, under the same key names the live state uses. */
@@ -482,6 +483,13 @@ function PanelGuide({ onClose }: { onClose?: () => void }) {
           </p>
         </div>
         <div class="panel-guide-item">
+          <strong>Manual Assist & Keyboard Shortcuts</strong>
+          <p>
+            Disable Auto Move to see arrows and play moves yourself without interruption. Click Play or any Multi-PV
+            line — or press Space (best move), 1 / 2 / 3 (PV line), Alt+A (Auto Move), or Alt+G (Ghost Mode).
+          </p>
+        </div>
+        <div class="panel-guide-item">
           <strong>Stream-Safe Ghost Mode</strong>
           <p>
             Hides all board arrows and panel controls for clean streaming and recording. Toggle via the userscript menu
@@ -736,9 +744,21 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
                 <output class="panel-move" aria-label="Suggested move">
                   {move}
                 </output>
-                <output class="panel-score" aria-label="Evaluation">
-                  {evaluation}
-                </output>
+                <div class="panel-move-meta">
+                  {settings.hackEnabled && !settings.autoMove && move !== '—' && actions.playMove && (
+                    <button
+                      type="button"
+                      class="panel-play-btn"
+                      title="Play suggested move now (Space)"
+                      onClick={() => actions.playMove?.()}
+                    >
+                      Play
+                    </button>
+                  )}
+                  <output class="panel-score" aria-label="Evaluation">
+                    {evaluation}
+                  </output>
+                </div>
               </div>
               {(!analysis.multiPvLines || analysis.multiPvLines.length <= 1) && (
                 <p class="panel-line" title={analysis.principalVariation}>
@@ -749,7 +769,22 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
                 <div class="panel-multipv-list">
                   {analysis.multiPvLines.slice(0, LIVE_MULTI_PV).map((pvLine) => {
                     const lineScore = scoreToDisplay(pvLine.evaluation);
-                    return (
+                    const clickable = settings.hackEnabled && !settings.autoMove && !!actions.playMove;
+                    return clickable ? (
+                      <button
+                        key={pvLine.multipv}
+                        type="button"
+                        class="panel-multipv-row is-clickable"
+                        data-rank={pvLine.multipv}
+                        title={`Play #${pvLine.multipv}: ${pvLine.san || pvLine.uci} (key ${pvLine.multipv})`}
+                        onClick={() => actions.playMove?.(pvLine.uci)}
+                      >
+                        <span class="panel-multipv-badge">#{pvLine.multipv}</span>
+                        <span class="panel-multipv-move">{pvLine.san || pvLine.uci}</span>
+                        <span class="panel-multipv-eval">{lineScore}</span>
+                        <span class="panel-multipv-pv">{pvLine.pv}</span>
+                      </button>
+                    ) : (
                       <div key={pvLine.multipv} class="panel-multipv-row" data-rank={pvLine.multipv}>
                         <span class="panel-multipv-badge">#{pvLine.multipv}</span>
                         <span class="panel-multipv-move">{pvLine.san || pvLine.uci}</span>

@@ -15,6 +15,7 @@ import {
   onMoveConfirmationSettled,
   resetRecovery,
   scheduleAnalysis,
+  submitSuggestedMove,
 } from './scheduler.js';
 import { BotState, clearRecommendation } from './state.js';
 
@@ -249,8 +250,13 @@ class BotController {
     this.site?.cancelInput();
   }
 
+  playSuggestedMove(uci?: string): Promise<boolean> {
+    return submitSuggestedMove(uci);
+  }
+
   private pauseForBoardInput(): void {
-    if (!this.isActive || !this.ready || !BotState.hackEnabled) return;
+    // Manual play (`autoMove: false`) interacts directly with the board; never treat it as an interruption.
+    if (!this.isActive || !this.ready || !BotState.hackEnabled || !BotState.autoMove) return;
     const read = readSite();
     this.interruptedFen = read.kind === 'game' ? read.snapshot.fen : '';
     this.cancelSiteWork();

@@ -11,7 +11,7 @@ export function formatTrendValue(value: number): string {
 }
 
 export function EvalTrendGraph({ history }: { history?: number[] }) {
-  if (!history || history.length < 2) return null;
+  if (!history || history.length === 0) return null;
 
   const width = 280;
   const height = 56;
@@ -22,19 +22,20 @@ export function EvalTrendGraph({ history }: { history?: number[] }) {
   const usableHalf = zeroY - 6;
 
   const coords = history.map((val, idx) => {
-    const x = startX + (idx / (history.length - 1)) * (chartWidth - 2);
+    const x =
+      history.length === 1 ? startX + (chartWidth - 2) * 0.5 : startX + (idx / (history.length - 1)) * (chartWidth - 2);
     const clamped = Math.max(-maxEval, Math.min(maxEval, val));
     const y = zeroY - (clamped / maxEval) * usableHalf;
     return { x, y };
   });
 
-  const pathD = coords.reduce(
-    (acc, pt, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)},${pt.y.toFixed(1)}`,
-    '',
-  );
+  const pathD =
+    coords.length > 1
+      ? coords.reduce((acc, pt, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)},${pt.y.toFixed(1)}`, '')
+      : '';
   const lastX = coords[coords.length - 1].x.toFixed(1);
   const firstX = coords[0].x.toFixed(1);
-  const areaD = `${pathD} L ${lastX},${zeroY} L ${firstX},${zeroY} Z`;
+  const areaD = pathD ? `${pathD} L ${lastX},${zeroY} L ${firstX},${zeroY} Z` : '';
   const latest = coords[coords.length - 1];
   const latestVal = history[history.length - 1];
   const latestFormatted = formatTrendValue(latestVal);
@@ -45,7 +46,10 @@ export function EvalTrendGraph({ history }: { history?: number[] }) {
       <div class="panel-trend-head">
         <div class="panel-trend-label-wrap">
           <span class="panel-trend-title">Eval Trend</span>
-          <span class="panel-trend-subtitle">{history.length} turns</span>
+          <span class="panel-trend-subtitle">
+            {history.length}
+            {history.length === 1 ? ' turn' : ' turns'}
+          </span>
         </div>
         <span class="panel-trend-val" data-tone={valTone}>
           {latestFormatted}
@@ -85,8 +89,8 @@ export function EvalTrendGraph({ history }: { history?: number[] }) {
           />
 
           {/* Shaded Area and Trend Line */}
-          <path d={areaD} fill="url(#scb-eval-fill)" />
-          <path d={pathD} fill="none" stroke="var(--brass)" stroke-width="1.75" stroke-linejoin="round" />
+          {areaD && <path d={areaD} fill="url(#scb-eval-fill)" />}
+          {pathD && <path d={pathD} fill="none" stroke="var(--brass)" stroke-width="1.75" stroke-linejoin="round" />}
 
           {/* Latest Point Indicator */}
           <circle

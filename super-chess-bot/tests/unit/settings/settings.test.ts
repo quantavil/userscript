@@ -295,4 +295,9 @@ describe('Settings.save', () => {
     expect(loadStoredSettings('{"reportEngine":"fairy"}')?.reportEngine).toBe('stockfish');
     expect(loadStoredSettings('{"reportEngine":"julia"}')?.reportEngine).toBe('julia');
   });
+
+  it('migrates legacy pre-v13 saved settings away from auto-starting game reports', () => {
+    expect(loadStoredSettings('{"botPower":30,"gameReport":true}')?.gameReport).toBe(false);
+    expect(loadStoredSettings('{"reportEngine":"stockfish","gameReport":true}')?.gameReport).toBe(true);
+  });
 });

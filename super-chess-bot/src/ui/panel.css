@@ -525,14 +525,53 @@
 
 .panel-multipv-row {
   display: grid;
+  width: 100%;
   grid-template-columns: 24px 44px 50px 1fr;
   align-items: center;
   gap: 6px;
   padding: 3px 6px;
+  border: 0;
   border-radius: 4px;
   background: var(--well);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.panel-multipv-row.is-clickable {
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    filter 0.14s ease;
+}
+
+.panel-multipv-row.is-clickable:hover {
+  background: var(--wood-raised);
+}
+
+.panel-move-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-play-btn {
+  padding: 3px 10px;
+  border: 1px solid var(--brass);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--brass);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.panel-play-btn:hover {
+  background: var(--brass);
+  color: var(--ink);
 }
 
 .panel-multipv-row[data-rank="1"] {

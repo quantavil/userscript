@@ -59,8 +59,9 @@ describe('buildPgn', () => {
     expect(pgn).toContain('[Black "Opponent"]');
     expect(pgn).toContain('[Result "*"]');
     expect(pgn).toContain('1. e4 { [%emt 0:00:01.2] } 1... e5 { [%emt 0:00:00.8] }');
-    expect(pgn).toContain('2. Nf3 { [%emt 0:00:02.1] } 2... Nc6 { [%emt 0:00:01] }');
-    expect(pgn).toContain('{ Warning: Move timings and evaluations are client-side browser telemetry estimates. } *');
+    expect(pgn).toContain(
+      '2. Nf3 { [%emt 0:00:02.1] } 2... Nc6 { [%emt 0:00:01] Warning: Move timings and evaluations are client-side browser telemetry estimates. } *',
+    );
 
     // Verify it is 100% compliant with chessops PGN parser
     const parsedGames = parsePgn(pgn);
@@ -77,7 +78,8 @@ describe('buildPgn', () => {
     ];
 
     const pgn = buildPgn(moves);
-    expect(pgn).toContain('1. d4 1... d5 2. c4 { [%emt 0:00:01.5] }');
+    expect(pgn).toContain('1. d4 1... d5 2. c4 { [%emt 0:00:01.5]');
+    expect(pgn).not.toMatch(/\}\s*\{/);
 
     const parsedGames = parsePgn(pgn);
     expect(parsedGames.length).toBe(1);
@@ -110,12 +112,18 @@ describe('buildPgn', () => {
     const pgn = buildPgn(moves, { result: '1-0' });
     expect(pgn).toContain('[Result "1-0"]');
     expect(
-      pgn.trim().endsWith('{ Warning: Move timings and evaluations are client-side browser telemetry estimates. } 1-0'),
+      pgn
+        .trim()
+        .endsWith(
+          '{ [%emt 0:00:00.5] Warning: Move timings and evaluations are client-side browser telemetry estimates. } 1-0',
+        ),
     ).toBe(true);
 
     const parsedGames = parsePgn(pgn);
     expect(parsedGames.length).toBe(1);
     expect(parsedGames[0]?.headers.get('Result')).toBe('1-0');
+    // Ensure strict PGN grammars never encounter back-to-back `{ ... } { ... }` blocks.
+    expect(pgn).not.toMatch(/\}\s*\{/);
   });
 });
 
