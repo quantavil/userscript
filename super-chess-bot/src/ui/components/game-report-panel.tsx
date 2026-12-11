@@ -76,6 +76,7 @@ export function GameReportPanel({
   onEngineChange,
   onGenerate,
   onCancel,
+  onOpenExternal,
   canGenerate,
 }: {
   reportDepth: number;
@@ -84,6 +85,7 @@ export function GameReportPanel({
   onEngineChange?: (engine: EngineKind) => void;
   onGenerate: () => void;
   onCancel: () => void;
+  onOpenExternal?: () => void;
   canGenerate: boolean;
 }) {
   const progress = gameReportSignal.value;
@@ -168,6 +170,19 @@ export function GameReportPanel({
           </button>
         )}
       </div>
+
+      {onOpenExternal && (
+        <button
+          type="button"
+          class="panel-report-external-btn"
+          disabled={movesCount === 0}
+          title="Open interactive move-by-move review (Brilliant/Blunder badges, eval chart, puzzles) in a new tab"
+          onClick={onOpenExternal}
+        >
+          <span>Open interactive review</span>
+          <span aria-hidden="true">↗</span>
+        </button>
+      )}
 
       {progress.error && (
         <p class="panel-report-error" role="alert">

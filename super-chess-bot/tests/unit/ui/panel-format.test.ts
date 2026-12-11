@@ -133,18 +133,20 @@ describe('settings actions', () => {
 });
 
 describe('game report header engine switcher', () => {
-  it('renders Stockfish 19 and Julia 1.0 report engine toggles', () => {
+  it('renders Stockfish 19, Julia 1.0 report engine toggles, and optional interactive review button', () => {
     const vnode = GameReportPanel({
       reportDepth: 18,
       reportEngine: 'julia',
       onDepthChange: () => {},
       onGenerate: () => {},
       onCancel: () => {},
+      onOpenExternal: () => {},
       canGenerate: true,
     });
     const json = JSON.stringify(vnode);
     expect(json).toContain('SF 19');
     expect(json).toContain('Julia 1.0');
+    expect(json).toContain('Open interactive review');
     expect(json).toContain('"aria-pressed":true');
   });
 });

@@ -1180,6 +1180,36 @@
   filter: brightness(1.1);
 }
 
+.panel-report-external-btn {
+  display: inline-flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--wood);
+  color: var(--paper);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.panel-report-external-btn:hover:not(:disabled) {
+  border-color: var(--brass);
+  background: var(--wood-raised);
+}
+
+.panel-report-external-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .panel-report-player {
   display: flex;
   flex-direction: column;
