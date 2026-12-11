@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ♟Super-chess-Bot
 // @namespace    https://github.com/quantavil/userscript
-// @version      13.1.0
+// @version      13.1.1
 // @author       quantavil
 // @description  Local Stockfish analysis and move automation for Chess.com and Lichess games
 // @license      GPL-3.0-or-later
@@ -2769,7 +2769,7 @@
 		const parts = fen.trim().split(/\s+/);
 		return parts.length >= 4 ? parts.slice(0, 4).join(" ") : fen.trim();
 	}
-	var TABLEBASE_API_URL = "https://tablebase.lichess.ovh/standard";
+	var TABLEBASE_API_URL = "https://tablebase.lichess.org/standard";
 	var TABLEBASE_DEFAULT_TIMEOUT_MS = 2e3;
 	var TABLEBASE_FAILURE_COOLDOWN_MS = 3e4;
 	var MAX_THROTTLED_ELO = 3200;
@@ -2935,9 +2935,6 @@
 			await this.ensureReady();
 		}
 		analyze(fen, depth, timeLimit, signal, history, slackMs, multiPv = 3, legalMoves, onDepthComplete, options) {
-			return this.analyzeReady(fen, depth, timeLimit, signal, history, slackMs, multiPv, legalMoves, onDepthComplete, options);
-		}
-		analyzeReady(fen, depth, timeLimit, signal, history, slackMs, multiPv = 3, legalMoves, onDepthComplete, options) {
 			if (this.disposed) return Promise.reject(new Error("Engine client is disposed"));
 			if (signal?.aborted) return Promise.reject(abortError());
 			if (!fen || /[\r\n]/.test(fen)) return Promise.reject(new Error("A valid position FEN is required"));
@@ -3044,9 +3041,6 @@
 			}
 		}
 		cancelAll(reason = abortError()) {
-			this.cancelSearches(reason);
-		}
-		cancelSearches(reason) {
 			const queued = this.queue.splice(0);
 			for (const job of queued) {
 				job.abortReason = reason;
@@ -5253,9 +5247,6 @@
 	}
 	var wrappedPrototypes = new WeakSet();
 	var hookedRegistries = new WeakSet();
-	function setCapturedChesscomController(controller) {
-		if (!isObject(controller)) return;
-	}
 	function installChesscomControllerBridge(page, onController) {
 		const notify = (controller) => {
 			if (!isObject(controller)) return;
@@ -5602,10 +5593,7 @@
 				reason: "Waiting for board"
 			};
 			const liveGame = board.game ?? null;
-			if (liveGame && typeof liveGame.getFEN === "function" && liveGame !== controller) {
-				controller = liveGame;
-				setCapturedChesscomController(liveGame);
-			}
+			if (liveGame && typeof liveGame.getFEN === "function" && liveGame !== controller) controller = liveGame;
 			const game = controller ?? liveGame;
 			if (!game || typeof game.getFEN !== "function") return {
 				kind: "waiting",
@@ -5862,16 +5850,16 @@
 				enumerable: true,
 				value(name, ...args) {
 					if (name !== "round") return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
-					const initElement = page.document.getElementById("page-init-data");
+					const [dataId] = args;
+					const initElement = typeof dataId === "string" ? page.document.getElementById(dataId) : null;
 					if (initElement) try {
-						const initOptions = JSON.parse(initElement.innerHTML);
+						const init = JSON.parse(initElement.innerHTML);
 						initElement.remove();
-						return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, { init: initOptions }]);
+						return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, { init }]);
 					} catch (error) {
-						console.warn("Super Chess Bot: Failed to parse Lichess page-init-data, delegating to original loader", error);
-						return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
+						console.warn("Super Chess Bot: Failed to parse Lichess init data, delegating to original loader", error);
 					}
-					return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, ...args]);
+					return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
 				}
 			});
 			hookedAssets.set(asset, wrappedAsset);
@@ -5928,6 +5916,7 @@
 		bishop: "bishop",
 		knight: "knight"
 	};
+	var ROUND_CAPTURE_GRACE_MS = 5e3;
 	var LICHESS_SUPPORTED_VARIANTS = new Set([
 		"standard",
 		"fromPosition",
@@ -6072,10 +6061,16 @@
 		let identity = {};
 		let previousFingerprint = "";
 		const readHistory = createHistoryReader();
+		let roundSeenAt = null;
+		const uncapturedReason = () => {
+			if (!currentPage.document.querySelector(".round__app")) return "Waiting for a Lichess game";
+			roundSeenAt ??= Date.now();
+			return Date.now() - roundSeenAt < ROUND_CAPTURE_GRACE_MS ? "Waiting for the Lichess round" : DEFAULT_BRIDGE_ERROR;
+		};
 		const capture = () => {
 			if (!round) return {
 				kind: "waiting",
-				reason: DEFAULT_BRIDGE_ERROR
+				reason: uncapturedReason()
 			};
 			try {
 				const data = round.data;
@@ -6593,6 +6588,7 @@
 		return "low";
 	}
 	function ReportPlayer({ label, report }) {
+		const accuracy = report.moveCount > 0 ? report.accuracy : null;
 		return a("div", {
 			class: "panel-report-player",
 			children: [a("div", {
@@ -6602,8 +6598,8 @@
 					children: label
 				}), a("span", {
 					class: "panel-report-accuracy",
-					"data-tone": accuracyTone(report.accuracy),
-					children: percent(report.accuracy)
+					"data-tone": accuracyTone(accuracy),
+					children: percent(accuracy)
 				})]
 			}), a("dl", {
 				class: "panel-report-stats",
@@ -6626,7 +6622,7 @@
 					a("div", {
 						class: "panel-report-stat",
 						"data-kind": "acpl",
-						children: [a("dt", { children: report.acpl.toFixed(0) }), a("dd", { children: "Avg centipawn loss" })]
+						children: [a("dt", { children: accuracy == null ? "—" : report.acpl.toFixed(0) }), a("dd", { children: "Avg centipawn loss" })]
 					})
 				]
 			})]
@@ -7179,7 +7175,7 @@
 		writeBotState(key, value);
 		Settings.save();
 		if (key === "hackEnabled") actions?.setEnabled?.(value);
-		else if (SEARCH_ALTERING_SETTINGS.has(key)) actions?.refreshSettings?.();
+		else if (SEARCH_ALTERING_SETTINGS.has(key) || key === "autoMove" && value) actions?.refreshSettings?.();
 	}
 	function toggleGhostMode(actions) {
 		const next = !settingsSignal.value.ghostMode;
@@ -10036,7 +10032,7 @@
 			}
 			const data = await response.json();
 			if (controller.signal.aborted || !data.moves || data.moves.length === 0) return null;
-			const best = data.moves[0] ?? pickBestTablebaseMove(data.moves);
+			const best = data.moves[0];
 			if (!best?.uci) return null;
 			const category = data.category ?? "unknown";
 			const dtz = data.dtz ?? null;
@@ -10090,47 +10086,6 @@
 			if (oldest === void 0) return;
 			cache.delete(oldest);
 		}
-	}
-	function moveOutcomeRank(move) {
-		if (move.checkmate) return 6;
-		const cat = move.category;
-		if (cat === "loss") return 5;
-		if (cat === "blessed-loss") return 4;
-		if (cat === "draw") return 3;
-		if (cat === "cursed-win") return 2;
-		if (cat === "win") return 1;
-		if (move.wdl === -2) return 5;
-		if (move.wdl === -1) return 4;
-		if (move.wdl === 0) return 3;
-		if (move.wdl === 1) return 2;
-		if (move.wdl === 2) return 1;
-		return 0;
-	}
-	function distancePair(a, b, fallback) {
-		if (a.dtm != null && b.dtm != null) return [Math.abs(a.dtm), Math.abs(b.dtm)];
-		if (a.dtz != null && b.dtz != null) return [Math.abs(a.dtz), Math.abs(b.dtz)];
-		return [fallback, fallback];
-	}
-	function pickBestTablebaseMove(moves) {
-		if (!moves || moves.length === 0) return null;
-		return [...moves].sort((a, b) => {
-			const rankA = moveOutcomeRank(a);
-			const rankB = moveOutcomeRank(b);
-			if (rankA !== rankB) {
-				if (rankA === 0) return 1;
-				if (rankB === 0) return -1;
-				return rankB - rankA;
-			}
-			if (rankA === 0) return 0;
-			if (rankA >= 4) {
-				if (a.dtm != null && b.dtm != null) return Math.abs(a.dtm) - Math.abs(b.dtm);
-				if (Boolean(a.zeroing) !== Boolean(b.zeroing)) return a.zeroing ? -1 : 1;
-				const [distA, distB] = distancePair(a, b, 999);
-				return distA - distB;
-			}
-			const [distA, distB] = distancePair(a, b, 0);
-			return distB - distA;
-		})[0] ?? null;
 	}
 	function selectThrottledMove(lines, options) {
 		if (!lines || lines.length === 0) return {
@@ -10348,6 +10303,7 @@
 	var retryIdentity = null;
 	var lastEvalRecord = null;
 	var retryCounts = new Map();
+	var suggestionFen = null;
 	function resetRecovery() {
 		if (retryTimer !== null) clearTimeout(retryTimer);
 		retryTimer = null;
@@ -10580,7 +10536,7 @@
 					ctrl.signal.addEventListener("abort", abortBranches, { once: true });
 					if (ctrl.signal.aborted) abortBranches();
 					const tbPromise = lookupTablebase(fen, lookupController.signal, tbTimeout).catch(() => null);
-					const analysisPromise = requestedMultiPv !== void 0 || legalMoves !== void 0 || onDepth !== void 0 ? getAnalysis(fen, BotState.botPower, primaryBudget, analysisController.signal, history, slackMs, snapshot.variant, requestedMultiPv, legalMoves, onDepth) : getAnalysis(fen, BotState.botPower, primaryBudget, analysisController.signal, history, slackMs, snapshot.variant);
+					const analysisPromise = getAnalysis(fen, BotState.botPower, primaryBudget, analysisController.signal, history, slackMs, snapshot.variant, requestedMultiPv, legalMoves, onDepth);
 					try {
 						const winner = await Promise.any([tbPromise.then((tb) => {
 							if (!tb?.success) throw new Error("Tablebase unavailable");
@@ -10617,7 +10573,7 @@
 						abortBranches();
 						ctrl.signal.removeEventListener("abort", abortBranches);
 					}
-				} else result = requestedMultiPv !== void 0 || legalMoves !== void 0 || onDepth !== void 0 ? await getAnalysis(fen, requestedDepth, primaryBudget, ctrl.signal, history, slackMs, snapshot.variant, requestedMultiPv, legalMoves, onDepth) : await getAnalysis(fen, requestedDepth, primaryBudget, ctrl.signal, history, slackMs, snapshot.variant);
+				} else result = await getAnalysis(fen, requestedDepth, primaryBudget, ctrl.signal, history, slackMs, snapshot.variant, requestedMultiPv, legalMoves, onDepth);
 				if (!current()) return;
 				if (tbResult?.success) {
 					isTablebase = true;
@@ -10723,12 +10679,14 @@
 					]
 				} } : {}
 			};
+			suggestionFen = fen;
 			BotState.bestMove = best.uci;
 			BotState.principalVariation = best.pv;
 			if (best.multiPv && best.multiPv.length > 0) BotState.multiPvLines = best.multiPv.map((line) => ({
 				...line,
 				evaluation: scoreForWhite(line.evaluation, snapshot.sideToMove)
 			}));
+			else if (!premoveHit) BotState.multiPvLines = [];
 			if (!premoveHit || madmanPremove) BotState.currentEvaluation = bookMove ? "Book" : isTablebase ? tbDisplay : scoreToDisplay(scoreForWhite(best.score, snapshot.sideToMove));
 			if (!bookMove && (typeof best.score.cp === "number" || typeof best.score.mate === "number")) {
 				const whiteScore = scoreForWhite(best.score, snapshot.sideToMove);
@@ -10895,6 +10853,7 @@
 		const snapshot = read.snapshot;
 		if (snapshot.phase !== "live" || snapshot.sideToMove !== snapshot.playerColor || !snapshot.inputReady) return false;
 		if (!snapshot.fen || snapshot.fen.split(" ")[1] !== snapshot.playerColor) return false;
+		if (snapshot.fen !== suggestionFen) return false;
 		const targetUci = (uci && uci !== "-" ? uci : null) ?? (BotState.bestMove !== "-" ? BotState.bestMove : null);
 		if (!targetUci) return false;
 		const nextFen = predictFen(snapshot.fen, targetUci, snapshot.variant);
@@ -11043,17 +11002,13 @@
 			if (this.board) attachToBoard(null);
 			this.board = null;
 			this.lastFenSeen = "";
-			this.identity = null;
 			this.waitingKey = null;
 			this.interruptedFen = null;
 			this.previousInputReady = null;
-			this.clearRecommendation();
+			clearRecommendation();
 			BotState.recoveryAction = null;
 			BotState.statusInfo = "Bot disabled";
 			ui.updateDisplay();
-		}
-		clearRecommendation() {
-			clearRecommendation();
 		}
 		refreshSettings() {
 			this.invalidateReport();
@@ -11097,7 +11052,7 @@
 		async generateReport(force = true) {
 			const read = readSite();
 			if (read.kind !== "game" || read.snapshot.phase !== "finished") return;
-			if (!force && this.automaticReportSuppressed) return;
+			if (!force && (this.automaticReportSuppressed || gameReportSignal.value.error)) return;
 			if (force) this.automaticReportSuppressed = false;
 			const snapshot = read.snapshot;
 			gameHistoryTracker.updateFromSnapshot(snapshot);
@@ -11125,7 +11080,7 @@
 			this.interruptedFen = read.kind === "game" ? read.snapshot.fen : "";
 			this.cancelSiteWork();
 			clearArrows();
-			this.clearRecommendation();
+			clearRecommendation();
 			BotState.recoveryAction = "resume";
 			BotState.statusInfo = "Paused after board interaction";
 			ui.updateDisplay();
@@ -11143,7 +11098,7 @@
 			this.lastFenSeen = "";
 			this.interruptedFen = null;
 			this.previousInputReady = null;
-			this.clearRecommendation();
+			clearRecommendation();
 			BotState.recoveryAction = null;
 			BotState.statusInfo = read.reason;
 			ui.updateDisplay();
@@ -11155,7 +11110,7 @@
 				this.waitingKey = phaseKey;
 				this.cancelSiteWork();
 				clearArrows();
-				this.clearRecommendation();
+				clearRecommendation();
 				this.lastFenSeen = "";
 				this.interruptedFen = null;
 				this.previousInputReady = snapshot.inputReady;
@@ -11187,12 +11142,12 @@
 				this.waitingKey = null;
 				this.interruptedFen = null;
 				this.previousInputReady = null;
-				this.clearRecommendation();
+				clearRecommendation();
 				BotState.recoveryAction = null;
 				ui.clearConsole();
 				gameHistoryTracker.reset(snapshot.gameId, snapshot.history?.startFen, performance.now(), snapshot.variant);
 			}
-			gameHistoryTracker.updateFromSnapshot(snapshot);
+			if (snapshot.phase !== "replay") gameHistoryTracker.updateFromSnapshot(snapshot);
 			if (this.handlePhase(snapshot)) return;
 			if (!this.isActive || !this.ready || !BotState.hackEnabled) {
 				ui.updateDisplay();
@@ -11316,6 +11271,7 @@
 				return;
 			}
 			if (event.altKey || event.shiftKey || !BotState.hackEnabled || BotState.autoMove) return;
+			if (target && isBotOwnedNode(target)) return;
 			if (event.code === "Space") {
 				event.preventDefault();
 				actions.playMove();

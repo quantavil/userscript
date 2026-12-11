@@ -10,7 +10,7 @@ import {
   type SiteAdapter,
   type SiteRead,
 } from '../types.js';
-import { installChesscomControllerBridge, setCapturedChesscomController } from './bridge.js';
+import { installChesscomControllerBridge } from './bridge.js';
 import {
   type ChessGame,
   CLOCK_SELECTOR,
@@ -201,7 +201,6 @@ export function createChesscomAdapter(page: () => Window = pageWindow): SiteAdap
     const liveGame = (board.game ?? null) as ChessGame | null;
     if (liveGame && typeof liveGame.getFEN === 'function' && liveGame !== controller) {
       controller = liveGame;
-      setCapturedChesscomController(liveGame);
     }
     const game = controller ?? liveGame;
     if (!game || typeof game.getFEN !== 'function') return { kind: 'waiting', reason: DEFAULT_BRIDGE_ERROR };

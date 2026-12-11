@@ -48,22 +48,20 @@ export function installLichessControllerBridge(
       value(name: string, ...args: unknown[]) {
         if (name !== 'round') return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
 
-        const initElement = page.document.getElementById('page-init-data');
+        // Lichess passes the id of the <script type="application/json"> holding the round's init data.
+        const [dataId] = args;
+        const initElement = typeof dataId === 'string' ? page.document.getElementById(dataId) : null;
         if (initElement) {
           try {
-            const initOptions = JSON.parse(initElement.innerHTML);
+            const init = JSON.parse(initElement.innerHTML);
             initElement.remove();
-            return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, { init: initOptions }]);
+            return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, { init }]);
           } catch (error) {
-            console.warn(
-              'Super Chess Bot: Failed to parse Lichess page-init-data, delegating to original loader',
-              error,
-            );
-            return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
+            console.warn('Super Chess Bot: Failed to parse Lichess init data, delegating to original loader', error);
           }
         }
 
-        return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, ...args]);
+        return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
       },
     });
     hookedAssets.set(asset, wrappedAsset);

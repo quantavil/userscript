@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { createChesscomAdapter } from '../../../src/sites/chesscom/adapter.js';
-import { resetCapturedChesscomController } from '../../../src/sites/chesscom/bridge.js';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
@@ -11,9 +10,7 @@ type TestMutationObserver = new (
   disconnect(): void;
 };
 
-afterEach(() => {
-  resetCapturedChesscomController();
-});
+afterEach(() => {});
 
 describe('Chess.com adapter events', () => {
   it('ignores bot overlays and unrelated body mutations', async () => {

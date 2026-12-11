@@ -2,7 +2,6 @@ import stockfishPackage from 'stockfish/package.json' with { type: 'json' };
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import pkg from '../../../package.json' with { type: 'json' };
 import { createChesscomAdapter } from '../../../src/sites/chesscom/adapter.js';
-import { resetCapturedChesscomController } from '../../../src/sites/chesscom/bridge.js';
 import { selectSite as selectChesscomOnlySite } from '../../../src/sites/entries/chesscom-only.js';
 import { selectSite } from '../../../src/sites/registry.js';
 import {
@@ -18,9 +17,7 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
 const PROMO_FEN = '7k/P7/8/8/8/8/8/K7 w - - 0 1';
 
-afterEach(() => {
-  resetCapturedChesscomController();
-});
+afterEach(() => {});
 
 describe('site adapter selection', () => {
   it('selects only exact Chess.com hostnames', () => {

@@ -6,27 +6,8 @@ type BoardElement = HTMLElement & { game?: unknown };
 
 type BoardMethod = (this: BoardElement, ...args: unknown[]) => unknown;
 
-/** Stable module reference to the last captured Chess.com game controller. */
-let capturedController: unknown = null;
-
 const wrappedPrototypes = new WeakSet<object>();
 const hookedRegistries = new WeakSet<object>();
-
-/** Read the captured Chess.com game controller, if one has been intercepted. */
-export function getCapturedChesscomController<T = unknown>(): T | null {
-  return (capturedController ?? null) as T | null;
-}
-
-/** Replace the captured controller, adopting a live board replacement. */
-export function setCapturedChesscomController(controller: unknown): void {
-  if (!isObject(controller)) return;
-  capturedController = controller;
-}
-
-/** Clear the captured controller. Primarily for tests. */
-export function resetCapturedChesscomController(): void {
-  capturedController = null;
-}
 
 /** Capture the controller returned by Chess.com's own board initializer. */
 export function installChesscomControllerBridge(
@@ -35,7 +16,6 @@ export function installChesscomControllerBridge(
 ): boolean {
   const notify = (controller: unknown): void => {
     if (!isObject(controller)) return;
-    capturedController = controller;
     try {
       onController(controller);
     } catch {

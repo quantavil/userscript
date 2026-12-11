@@ -326,32 +326,6 @@ export class UciClient {
     onDepthComplete?: (depth: number, lines: MultiPvLine[]) => void,
     options?: SearchOptions,
   ): Promise<AnalysisResult> {
-    return this.analyzeReady(
-      fen,
-      depth,
-      timeLimit,
-      signal,
-      history,
-      slackMs,
-      multiPv,
-      legalMoves,
-      onDepthComplete,
-      options,
-    );
-  }
-
-  private analyzeReady(
-    fen: string,
-    depth: number,
-    timeLimit: number,
-    signal?: AbortSignal,
-    history?: PositionHistory,
-    slackMs?: number,
-    multiPv: number = LIVE_MULTI_PV,
-    legalMoves?: number,
-    onDepthComplete?: (depth: number, lines: MultiPvLine[]) => void,
-    options?: SearchOptions,
-  ): Promise<AnalysisResult> {
     if (this.disposed) return Promise.reject(new Error('Engine client is disposed'));
     if (signal?.aborted) return Promise.reject(abortError());
     if (!fen || /[\r\n]/.test(fen)) return Promise.reject(new Error('A valid position FEN is required'));
@@ -510,10 +484,6 @@ export class UciClient {
 
   /** Reject current/queued callers while letting an active search drain safely. */
   cancelAll(reason: unknown = abortError()): void {
-    this.cancelSearches(reason);
-  }
-
-  private cancelSearches(reason: unknown): void {
     const queued = this.queue.splice(0);
     for (const job of queued) {
       job.abortReason = reason;

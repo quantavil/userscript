@@ -37,7 +37,6 @@ vi.mock('../../../src/sites/registry.js', () => ({ readSite: () => site.read }))
 
 import { BotState } from '../../../src/app/state.js';
 import { gameHistoryTracker } from '../../../src/game/history.js';
-import { invalidateGameCache } from '../../../src/sites/chesscom/snapshot.js';
 import { ui } from '../../../src/ui/mount.js';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -57,14 +56,12 @@ beforeEach(() => {
     statusInfo: 'Ready',
     recoveryAction: null,
   });
-  invalidateGameCache();
   ui.clearConsole();
   vi.clearAllMocks();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  invalidateGameCache();
 });
 
 describe('panel view state', () => {

@@ -1,5 +1,6 @@
 import { controller } from './app/controller.js';
 import { BotState } from './app/state.js';
+import { isBotOwnedNode } from './board/ownership.js';
 import { warmEngine } from './engine/service.js';
 import { engineLabel } from './settings/schema.js';
 import { flushSettingsOnUnload, Settings } from './settings/storage.js';
@@ -105,6 +106,8 @@ function registerHotkeys(actions: { refreshSettings: () => void; playMove: (uci?
       return;
     }
     if (event.altKey || event.shiftKey || !BotState.hackEnabled || BotState.autoMove) return;
+    // The closed shadow root retargets panel keystrokes to its host, which the selector above cannot match.
+    if (target && isBotOwnedNode(target as Node)) return;
 
     if (event.code === 'Space') {
       event.preventDefault();

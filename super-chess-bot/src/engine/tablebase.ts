@@ -4,7 +4,7 @@ import { mateToDisplay } from '../shared/utils.js';
 
 /**
  * Asynchronous Syzygy 7-piece Tablebase client.
- * Queries https://tablebase.lichess.ovh/standard?fen=... for instant endgame WDL/DTZ lookups
+ * Queries https://tablebase.lichess.org/standard?fen=... for instant endgame WDL/DTZ lookups
  * when pieces on board <= 7.
  */
 
@@ -119,7 +119,8 @@ export async function lookupTablebase(
 
     if (controller.signal.aborted || !data.moves || data.moves.length === 0) return null;
 
-    const best = data.moves[0] ?? pickBestTablebaseMove(data.moves);
+    // The API returns moves sorted best first.
+    const best = data.moves[0];
     if (!best?.uci) return null;
 
     const category = data.category ?? 'unknown';
@@ -186,81 +187,4 @@ function trim(cache: Map<string, TablebaseResponse>): void {
     if (oldest === undefined) return;
     cache.delete(oldest);
   }
-}
-
-/**
- * In Lichess Syzygy API, move category reflects the opponent's outcome in the resulting position:
- * - checkmate: true -> Mate in 1 for player (Rank 6)
- * - 'loss' -> Opponent is in a loss, so PLAYER WINS (Rank 5)
- * - 'blessed-loss' -> Opponent has blessed loss, PLAYER has cursed win (Rank 4)
- * - 'draw' -> Position is drawn (Rank 3)
- * - 'cursed-win' -> Opponent has cursed win, PLAYER has blessed loss (Rank 2)
- * - 'win' -> Opponent wins, PLAYER LOSES (Rank 1)
- * - unknown -> Rank 0, ranked below every known outcome rather than beside a loss.
- */
-function moveOutcomeRank(move: TablebaseMove): number {
-  if (move.checkmate) return 6;
-  const cat = move.category;
-  if (cat === 'loss') return 5;
-  if (cat === 'blessed-loss') return 4;
-  if (cat === 'draw') return 3;
-  if (cat === 'cursed-win') return 2;
-  if (cat === 'win') return 1;
-
-  if (move.wdl === -2) return 5;
-  if (move.wdl === -1) return 4;
-  if (move.wdl === 0) return 3;
-  if (move.wdl === 1) return 2;
-  if (move.wdl === 2) return 1;
-
-  return 0;
-}
-
-/**
- * Comparable distance-to-resolution for a pair of moves.
- *
- * DTM counts full moves and DTZ counts plies, so the two are never compared against each other:
- * a pair is only ordered on DTM when both moves actually have one.
- */
-function distancePair(a: TablebaseMove, b: TablebaseMove, fallback: number): [number, number] {
-  if (a.dtm != null && b.dtm != null) return [Math.abs(a.dtm), Math.abs(b.dtm)];
-  if (a.dtz != null && b.dtz != null) return [Math.abs(a.dtz), Math.abs(b.dtz)];
-  return [fallback, fallback];
-}
-
-/** Selects the optimal move from the tablebase candidate moves. */
-export function pickBestTablebaseMove(moves: TablebaseMove[]): TablebaseMove | null {
-  if (!moves || moves.length === 0) return null;
-
-  return (
-    [...moves].sort((a, b) => {
-      const rankA = moveOutcomeRank(a);
-      const rankB = moveOutcomeRank(b);
-
-      if (rankA !== rankB) {
-        // An unclassified move must never outrank a known outcome, in either direction.
-        if (rankA === 0) return 1;
-        if (rankB === 0) return -1;
-        return rankB - rankA;
-      }
-      // Two unclassified moves carry no usable information, so keep input order.
-      if (rankA === 0) return 0;
-
-      // If both winning: prefer fastest conversion (smallest distance to mate/zeroing)
-      if (rankA >= 4) {
-        if (a.dtm != null && b.dtm != null) {
-          return Math.abs(a.dtm) - Math.abs(b.dtm);
-        }
-        if (Boolean(a.zeroing) !== Boolean(b.zeroing)) {
-          return a.zeroing ? -1 : 1;
-        }
-        const [distA, distB] = distancePair(a, b, 999);
-        return distA - distB;
-      }
-
-      // If both losing: prefer stubborn defense (longest distance to mate/zeroing)
-      const [distA, distB] = distancePair(a, b, 0);
-      return distB - distA;
-    })[0] ?? null
-  );
 }

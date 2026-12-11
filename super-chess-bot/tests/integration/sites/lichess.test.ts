@@ -15,12 +15,21 @@ const EP_FEN = '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1';
 const AFTER_EP = '4k3/8/3P4/8/8/8/8/4K3 b - - 0 1';
 
 describe('Lichess player-round adapter', () => {
-  it('explains the synchronous page injection requirement before the round controller is captured', () => {
+  it('waits quietly on Lichess pages that have no game round', () => {
     const fixture = makeFixture();
+    expect(fixture.adapter.read()).toEqual({ kind: 'waiting', reason: 'Waiting for a Lichess game' });
+  });
+
+  it('reports a capture failure only when a round page never yields its controller', () => {
+    vi.useFakeTimers();
+    const fixture = makeFixture();
+    fixture.page.document.querySelector = (() => ({})) as unknown as typeof fixture.page.document.querySelector;
+    expect(fixture.adapter.read()).toEqual({ kind: 'waiting', reason: 'Waiting for the Lichess round' });
+    vi.advanceTimersByTime(5000);
     expect(fixture.adapter.read()).toMatchObject({
-      kind: 'waiting',
       reason: expect.stringContaining('synchronous page-context injection'),
     });
+    vi.useRealTimers();
   });
 
   it('reads the accepted player-round position, clock, and move history', async () => {
@@ -373,7 +382,7 @@ function makeFixture(
     location: { pathname: '/game-id/white' },
     document: {
       body: {},
-      getElementById: () => null,
+      getElementById: (id: string) => (id === 'init-id' ? { innerHTML: '{}', remove: () => {} } : null),
       querySelector: (selector: string) => (selector.includes('.cg-wrap') ? board : null),
     },
   } as unknown as Window & { site?: Record<string, unknown> };
@@ -383,7 +392,10 @@ function makeFixture(
   const captureRound = async () => {
     page.site = {};
     page.site.asset = Object.freeze({ loadEsmPage, loadEsm });
-    await (page.site.asset as { loadEsmPage: (name: string) => Promise<unknown> }).loadEsmPage('round');
+    await (page.site.asset as { loadEsmPage: (name: string, dataId: string) => Promise<unknown> }).loadEsmPage(
+      'round',
+      'init-id',
+    );
   };
   return { adapter, round, page, captureRound, handlers };
 }
