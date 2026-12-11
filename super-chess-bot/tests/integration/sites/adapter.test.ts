@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { invalidateGameCache, isBoardFlipped } from '../../../src/sites/chesscom/snapshot.js';
+import { getOrientation } from '../../../src/sites/chesscom/snapshot.js';
 import { observeBoard } from '../../../src/sites/chesscom/watcher.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  invalidateGameCache();
 });
 
 describe('Chess.com board settling observer', () => {
@@ -51,31 +50,13 @@ describe('Chess.com board settling observer', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('reads board orientation from the captured controller options', () => {
+  it('reads board orientation from the controller options', () => {
     let flipped = false;
-    const game = {
-      getFEN: () => 'position',
-      getPlayingAs: () => 1,
-      getOptions: () => ({ flipped }),
-    };
-    vi.stubGlobal('document', boardDocument([visibleBoard(game)]));
-    vi.spyOn(Date, 'now').mockReturnValue(10_000);
+    const game = { getPlayingAs: () => 1, getOptions: () => ({ flipped }) };
 
-    expect(isBoardFlipped()).toBe(false);
+    expect(getOrientation(game)).toBe('white');
     flipped = true;
-    expect(isBoardFlipped()).toBe(true);
-  });
-
-  it('ignores DOM orientation attributes without controller options', () => {
-    const board = {
-      game: { getFEN: () => 'position', getPlayingAs: () => 1 },
-      getAttribute: (name: string) => (name === 'orientation' ? 'black' : null),
-      classList: { contains: () => true },
-    };
-    vi.stubGlobal('document', boardDocument([board]));
-    vi.spyOn(Date, 'now').mockReturnValue(10_000);
-
-    expect(isBoardFlipped()).toBe(false);
+    expect(getOrientation(game)).toBe('black');
   });
 });
 
@@ -120,21 +101,4 @@ function fakeElement(botOwned = false): Element {
     closest: (selector: string) => (botOwned && selector.includes('data-scb-overlay') ? element : null),
   };
   return element as unknown as Element;
-}
-
-function visibleBoard(game: unknown) {
-  return {
-    game,
-    getClientRects: () => [{ width: 400, height: 400 }],
-    getBoundingClientRect: () => ({ width: 400, height: 400 }),
-    getAttribute: (name: string) => (name === 'orientation' ? 'white' : null),
-    classList: { contains: () => false },
-  };
-}
-
-function boardDocument(boards: unknown[]) {
-  return {
-    querySelector: () => boards[0] ?? null,
-    querySelectorAll: () => boards,
-  };
 }

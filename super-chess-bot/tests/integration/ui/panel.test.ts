@@ -90,6 +90,12 @@ describe('panel settings and state management', () => {
     expect(refreshSettingsMock).toHaveBeenCalledOnce();
   });
 
+  it('restarts analysis when Auto move is switched on so the shown suggestion gets played', () => {
+    BotState.autoMove = false;
+    updatePanelSetting('autoMove', true, { refreshSettings: refreshSettingsMock });
+    expect(refreshSettingsMock).toHaveBeenCalledOnce();
+  });
+
   it('toggles ghost mode and persists setting', () => {
     updatePanelSetting('ghostMode', false);
     expect(BotState.ghostMode).toBe(false);

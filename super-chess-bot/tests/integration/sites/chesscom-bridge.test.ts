@@ -1,14 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import {
-  getCapturedChesscomController,
-  installChesscomControllerBridge,
-  resetCapturedChesscomController,
-  setCapturedChesscomController,
-} from '../../../src/sites/chesscom/bridge.js';
-
-afterEach(() => {
-  resetCapturedChesscomController();
-});
+import { describe, expect, it, vi } from 'vite-plus/test';
+import { installChesscomControllerBridge } from '../../../src/sites/chesscom/bridge.js';
 
 function boardPrototype() {
   return {
@@ -54,7 +45,6 @@ describe('Chess.com board controller bridge', () => {
 
     expect(result).toBe(controller);
     expect(captured).toHaveBeenCalledWith(controller);
-    expect(getCapturedChesscomController()).toBe(controller);
   });
 
   it('captures the game installed by createGame', () => {
@@ -67,7 +57,6 @@ describe('Chess.com board controller bridge', () => {
     (proto as { createGame: (this: { game?: unknown }) => void }).createGame.call(owner);
 
     expect(captured).toHaveBeenCalledWith({ marker: 'created-controller' });
-    expect(getCapturedChesscomController()).toEqual({ marker: 'created-controller' });
   });
 
   it('intercepts later wc-chess-board definitions', () => {
@@ -110,15 +99,5 @@ describe('Chess.com board controller bridge', () => {
     expect(installChesscomControllerBridge(page, captured)).toBe(true);
 
     expect(captured).toHaveBeenCalledWith(controller);
-  });
-
-  it('stores and replaces the stable module reference', () => {
-    expect(getCapturedChesscomController()).toBeNull();
-    setCapturedChesscomController({ marker: 'one' });
-    expect(getCapturedChesscomController()).toEqual({ marker: 'one' });
-    setCapturedChesscomController({ marker: 'two' });
-    expect(getCapturedChesscomController()).toEqual({ marker: 'two' });
-    resetCapturedChesscomController();
-    expect(getCapturedChesscomController()).toBeNull();
   });
 });

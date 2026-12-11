@@ -5,7 +5,6 @@ import {
   createChesscomAdapter,
   readChesscomHistory,
 } from '../../../src/sites/chesscom/adapter.js';
-import { resetCapturedChesscomController } from '../../../src/sites/chesscom/bridge.js';
 
 // The real wc-chess-board controller, as measured on a live guest game:
 // - getHistoryFENS() holds only the CURRENT position, so its length never grows past 1.
@@ -19,7 +18,6 @@ const EP_FEN = '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1';
 const AFTER_EP = '4k3/8/3P4/8/8/8/8/4K3 b - - 0 1';
 
 afterEach(() => {
-  resetCapturedChesscomController();
   clearChesscomHistoryCache();
 });
 

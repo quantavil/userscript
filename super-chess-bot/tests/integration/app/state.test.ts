@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { BotState, clearRecommendation, isBoardFlipped } from '../../../src/app/state.js';
 import { setActiveSite } from '../../../src/sites/active.js';
-import { getBoard, getGame, invalidateGameCache } from '../../../src/sites/chesscom/snapshot.js';
+import { getBoard } from '../../../src/sites/chesscom/snapshot.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  invalidateGameCache();
   setActiveSite(null);
 });
 
@@ -38,7 +37,6 @@ describe('active Chess.com board selection', () => {
     vi.stubGlobal('document', boardDocument([hidden, active]));
 
     expect(getBoard()).toBe(active);
-    expect(getGame()).toBe(activeGame);
   });
 
   it('prefers a visible board with a game API over an earlier display board', () => {
@@ -48,7 +46,6 @@ describe('active Chess.com board selection', () => {
     vi.stubGlobal('document', boardDocument([displayBoard, active]));
 
     expect(getBoard()).toBe(active);
-    expect(getGame()).toBe(game);
   });
 });
 

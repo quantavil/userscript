@@ -1,8 +1,5 @@
 import { isVisibleBoard } from '../common.js';
 import { pageDocument } from '../types.js';
-import { getCapturedChesscomController } from './bridge.js';
-
-const GAME_CACHE_TTL = 100;
 
 /** Internal Chess.com game controller surface used by the adapter. */
 export interface ChessGame {
@@ -37,9 +34,6 @@ interface BoardElement extends HTMLElement {
 const PROMOTION_CHOOSER_STATE = 'PomotionAreaShowing';
 
 const BOARD_SELECTOR = 'wc-chess-board, chess-board, .board';
-let cachedGame: ChessGame | null = null;
-let cachedGameTimestamp = 0;
-
 function hasGameApi(board: BoardElement): boolean {
   return typeof board.game?.getFEN === 'function';
 }
@@ -61,18 +55,6 @@ export function getBoard(doc = pageDocument()): HTMLElement | null {
       Number(hasGameApi(b as BoardElement)) - Number(hasGameApi(a as BoardElement)) || boardArea(b) - boardArea(a),
   );
   return visible[0] ?? null;
-}
-
-/** Prefer the captured board controller; fall back to the live board binding. */
-export function getGame(): ChessGame | null {
-  const captured = getCapturedChesscomController<ChessGame>();
-  if (captured && typeof captured.getFEN === 'function') return captured;
-  const now = Date.now();
-  if (cachedGame && now - cachedGameTimestamp < GAME_CACHE_TTL) return cachedGame;
-  const board = getBoard(pageDocument()) as BoardElement | null;
-  cachedGame = board?.game || null;
-  cachedGameTimestamp = now;
-  return cachedGame;
 }
 
 export const getFen = (game: ChessGame | null | undefined): string | null => {
@@ -171,10 +153,6 @@ export const getOrientation = (game: ChessGame | null | undefined): 'white' | 'b
   }
 };
 
-export function isBoardFlipped(): boolean {
-  return getOrientation(getGame()) === 'black';
-}
-
 /** Validate a candidate move through the controller before submission. */
 export function isLegalChesscomMove(
   game: ChessGame | null | undefined,
@@ -199,9 +177,4 @@ export function resetStuckPromotionWindow(game: ChessGame | null | undefined): v
   } catch {
     // A missing renderer must not block move submission.
   }
-}
-
-export function invalidateGameCache(): void {
-  cachedGame = null;
-  cachedGameTimestamp = 0;
 }

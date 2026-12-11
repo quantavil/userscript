@@ -56,6 +56,8 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryIdentity: object | null = null;
 let lastEvalRecord: { identity: object; plyKey: string } | null = null;
 const retryCounts = new Map<string, number>();
+/** Position the visible suggestion and candidate lines were computed for. */
+let suggestionFen: string | null = null;
 
 export function resetRecovery(): void {
   if (retryTimer !== null) clearTimeout(retryTimer);
@@ -353,29 +355,18 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
         ctrl.signal.addEventListener('abort', abortBranches, { once: true });
         if (ctrl.signal.aborted) abortBranches();
         const tbPromise = lookupTablebase(fen, lookupController.signal, tbTimeout).catch(() => null);
-        const analysisPromise =
-          requestedMultiPv !== undefined || legalMoves !== undefined || onDepth !== undefined
-            ? getAnalysis(
-                fen,
-                BotState.botPower,
-                primaryBudget,
-                analysisController.signal,
-                history,
-                slackMs,
-                snapshot.variant,
-                requestedMultiPv,
-                legalMoves,
-                onDepth,
-              )
-            : getAnalysis(
-                fen,
-                BotState.botPower,
-                primaryBudget,
-                analysisController.signal,
-                history,
-                slackMs,
-                snapshot.variant,
-              );
+        const analysisPromise = getAnalysis(
+          fen,
+          BotState.botPower,
+          primaryBudget,
+          analysisController.signal,
+          history,
+          slackMs,
+          snapshot.variant,
+          requestedMultiPv,
+          legalMoves,
+          onDepth,
+        );
         try {
           const winner = await Promise.any([
             tbPromise.then((tb) => {
@@ -409,21 +400,18 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
           ctrl.signal.removeEventListener('abort', abortBranches);
         }
       } else {
-        result =
-          requestedMultiPv !== undefined || legalMoves !== undefined || onDepth !== undefined
-            ? await getAnalysis(
-                fen,
-                requestedDepth,
-                primaryBudget,
-                ctrl.signal,
-                history,
-                slackMs,
-                snapshot.variant,
-                requestedMultiPv,
-                legalMoves,
-                onDepth,
-              )
-            : await getAnalysis(fen, requestedDepth, primaryBudget, ctrl.signal, history, slackMs, snapshot.variant);
+        result = await getAnalysis(
+          fen,
+          requestedDepth,
+          primaryBudget,
+          ctrl.signal,
+          history,
+          slackMs,
+          snapshot.variant,
+          requestedMultiPv,
+          legalMoves,
+          onDepth,
+        );
       }
 
       if (!current()) return;
@@ -559,6 +547,7 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
       };
     }
 
+    suggestionFen = fen;
     BotState.bestMove = best.uci;
     BotState.principalVariation = best.pv;
     if (best.multiPv && best.multiPv.length > 0) {
@@ -566,6 +555,9 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
         ...line,
         evaluation: scoreForWhite(line.evaluation, snapshot.sideToMove),
       }));
+    } else if (!premoveHit) {
+      // Premove hits keep the previous lines to avoid flicker; any other result without lines replaces them.
+      BotState.multiPvLines = [];
     }
     if (!premoveHit || madmanPremove) {
       BotState.currentEvaluation = bookMove
@@ -787,6 +779,7 @@ export async function submitSuggestedMove(uci?: string): Promise<boolean> {
   const snapshot = read.snapshot;
   if (snapshot.phase !== 'live' || snapshot.sideToMove !== snapshot.playerColor || !snapshot.inputReady) return false;
   if (!snapshot.fen || snapshot.fen.split(' ')[1] !== snapshot.playerColor) return false;
+  if (snapshot.fen !== suggestionFen) return false;
 
   const targetUci = (uci && uci !== '-' ? uci : null) ?? (BotState.bestMove !== '-' ? BotState.bestMove : null);
   if (!targetUci) return false;

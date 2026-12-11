@@ -48,6 +48,7 @@ const deps = vi.hoisted(() => {
     setBoardOrientation: vi.fn(),
     resetEngine: vi.fn(),
     report: vi.fn(async (..._args: Parameters<typeof runGameReport>) => {}),
+    reportProgress: { value: { error: null as string | null } },
     cancelReport: vi.fn(),
     resetReport: vi.fn(),
     log: vi.fn(),
@@ -125,6 +126,7 @@ vi.mock('../../../src/game/report/analyzer.js', () => ({
   runGameReport: deps.report,
   cancelGameReport: deps.cancelReport,
   resetGameReport: deps.resetReport,
+  gameReportSignal: deps.reportProgress,
 }));
 vi.mock('../../../src/ui/mount.js', () => ({
   ui: { updateDisplay: deps.update, clearConsole: deps.clearConsole, log: deps.log },
@@ -189,6 +191,9 @@ beforeEach(() => {
   deps.pendingIdentity = null;
   deps.confirmationListeners.clear();
   controller.stop();
+  // The singleton keeps its game identity across stop(); each test starts without one.
+  Object.assign(controller, { identity: null });
+  deps.reportProgress.value.error = null;
   vi.clearAllMocks();
   deps.warm.mockResolvedValue(undefined);
   deps.cancel.mockImplementation(() => deps.cancelPending());
@@ -541,4 +546,41 @@ it('keeps suggestions active without pausing on board clicks when autoMove is di
   expect(BotState.recoveryAction).toBeNull();
   expect(BotState.bestMove).toBe('e2e4');
   expect(BotState.statusInfo).toBe('Ready · D12 · 45 ms · Stockfish');
+});
+
+describe('audit regressions', () => {
+  it('keeps the activity log and move history when the bot is toggled off during a game', async () => {
+    await startReadyController();
+    controller.tick();
+    deps.clearConsole.mockClear();
+
+    controller.setEnabled(false);
+    controller.tick();
+
+    expect(deps.clearConsole).not.toHaveBeenCalled();
+  });
+
+  it('does not restart a failed automatic report on every tick', async () => {
+    BotState.gameReport = true;
+    await startReadyController();
+    setRead({ phase: 'finished' });
+    deps.reportProgress.value.error = 'Report analysis failed: engine crashed';
+
+    controller.tick();
+    expect(deps.report).not.toHaveBeenCalled();
+
+    await controller.generateReport();
+    expect(deps.report).toHaveBeenCalledOnce();
+  });
+
+  it('does not rewrite recorded moves from a scrolled-back replay position', async () => {
+    await startReadyController();
+    const update = vi.spyOn(gameHistoryTracker, 'updateFromSnapshot');
+    setRead({ phase: 'replay' });
+
+    controller.tick();
+
+    expect(update).not.toHaveBeenCalled();
+    update.mockRestore();
+  });
 });

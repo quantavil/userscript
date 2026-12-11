@@ -75,6 +75,8 @@ const PROMOTION_ROLE: Record<string, string> = {
   knight: 'knight',
 };
 /** Supported Lichess variant keys. */
+/** A round page that has still not produced its controller after this long has failed to hook. */
+const ROUND_CAPTURE_GRACE_MS = 5000;
 const LICHESS_SUPPORTED_VARIANTS = new Set(['standard', 'fromPosition', 'chess960']);
 const DEFAULT_BRIDGE_ERROR =
   'Lichess round controller not captured. Enable synchronous page-context injection in your userscript manager, then reload.';
@@ -249,9 +251,16 @@ export function createLichessAdapter(page: () => Window = pageWindow): SiteAdapt
   let identity: object = {};
   let previousFingerprint = '';
   const readHistory = createHistoryReader();
+  let roundSeenAt: number | null = null;
+
+  const uncapturedReason = (): string => {
+    if (!currentPage.document.querySelector('.round__app')) return 'Waiting for a Lichess game';
+    roundSeenAt ??= Date.now();
+    return Date.now() - roundSeenAt < ROUND_CAPTURE_GRACE_MS ? 'Waiting for the Lichess round' : DEFAULT_BRIDGE_ERROR;
+  };
 
   const capture = (): SiteRead => {
-    if (!round) return { kind: 'waiting', reason: DEFAULT_BRIDGE_ERROR };
+    if (!round) return { kind: 'waiting', reason: uncapturedReason() };
     try {
       const data = round.data;
       const game = data?.game;

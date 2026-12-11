@@ -13,7 +13,7 @@ describe('Lichess round controller bridge', () => {
     const roundData = { innerHTML: JSON.stringify({ game: 'round-init' }), remove: vi.fn() };
     const page = {
       document: {
-        getElementById: (id: string) => (id === 'page-init-data' ? roundData : null),
+        getElementById: (id: string) => (id === 'g8LJsOfh' ? roundData : null),
       },
     } as unknown as Window & { site?: Record<string, unknown> };
     const captured = vi.fn();
@@ -23,11 +23,11 @@ describe('Lichess round controller bridge', () => {
     page.site.asset = Object.freeze({ loadEsm, loadEsmPage, marker: 'preserved' });
 
     const asset = page.site.asset as {
-      loadEsmPage: (name: string) => Promise<unknown>;
+      loadEsmPage: (name: string, dataId: string) => Promise<unknown>;
       marker: string;
     };
     expect(asset.marker).toBe('preserved');
-    await asset.loadEsmPage('round');
+    await asset.loadEsmPage('round', 'g8LJsOfh');
 
     expect(loadEsm).toHaveBeenCalledOnce();
     expect(loadEsmPage).not.toHaveBeenCalled();
@@ -75,14 +75,14 @@ describe('Lichess round controller bridge', () => {
     expect(captured).toHaveBeenCalledWith(controller);
   });
 
-  it('falls back to original loadEsmPage if page-init-data parsing throws', async () => {
+  it('falls back to original loadEsmPage if init data parsing throws', async () => {
     const originalResult = { fallback: 'round-original' };
     const loadEsm = vi.fn();
     const loadEsmPage = vi.fn(async () => originalResult);
     const brokenData = { innerHTML: '{invalid json', remove: vi.fn() };
     const page = {
       document: {
-        getElementById: (id: string) => (id === 'page-init-data' ? brokenData : null),
+        getElementById: (id: string) => (id === 'g8LJsOfh' ? brokenData : null),
       },
     } as unknown as Window & { site?: Record<string, unknown> };
     const captured = vi.fn();
@@ -91,9 +91,10 @@ describe('Lichess round controller bridge', () => {
     page.site = {};
     page.site.asset = Object.freeze({ loadEsm, loadEsmPage });
 
-    const asset = page.site.asset as { loadEsmPage: (name: string) => Promise<unknown> };
-    await expect(asset.loadEsmPage('round')).resolves.toBe(originalResult);
-    expect(loadEsmPage).toHaveBeenCalledWith('round');
+    const asset = page.site.asset as { loadEsmPage: (name: string, dataId: string) => Promise<unknown> };
+    await expect(asset.loadEsmPage('round', 'g8LJsOfh')).resolves.toBe(originalResult);
+    expect(loadEsmPage).toHaveBeenCalledWith('round', 'g8LJsOfh');
+    expect(brokenData.remove).not.toHaveBeenCalled();
     expect(captured).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { cancelAnalysis, scheduleAnalysis } from '../../../src/app/scheduler.js';
+import { cancelAnalysis, scheduleAnalysis, submitSuggestedMove } from '../../../src/app/scheduler.js';
 import { BotState } from '../../../src/app/state.js';
 import { predictFen } from '../../../src/chess/position.js';
 import type { MoveConfirmation } from '../../../src/game/confirmation.js';
@@ -789,5 +789,49 @@ describe('FEN-keyed ponder table and 0ms premove execution', () => {
 
     await scheduleAnalysis('main', fen);
     expect(BotState.bestMove).toBe('d2d4');
+  });
+});
+
+describe('audit regressions', () => {
+  beforeEach(() => {
+    cancelAnalysis();
+    vi.clearAllMocks();
+    Object.assign(mocks.snapshot, {
+      identity: {},
+      fen: START_FEN,
+      sideToMove: 'w',
+      history: { startFen: START_FEN, moves: [] },
+      confirmedFens: [START_FEN],
+    });
+    BotState.hackEnabled = true;
+    BotState.autoMove = false;
+    BotState.autoRetry = false;
+    BotState.premove = false;
+    BotState.madmanMode = false;
+    BotState.openingBook = false;
+    BotState.ponderEnabled = false;
+    BotState.targetElo = 0;
+    BotState.multiPvLines = [];
+    mocks.analyze.mockResolvedValue({ success: true, bestmove: 'a2a3', pv: 'a2a3', evaluation: { cp: 0 }, depth: 10 });
+  });
+
+  it('refuses to play a suggestion that was computed for an earlier position', async () => {
+    await scheduleAnalysis('main', START_FEN);
+    const later = predictFen(predictFen(START_FEN, 'e2e4') ?? '', 'e7e5') ?? '';
+    mocks.snapshot.fen = later;
+
+    expect(await submitSuggestedMove()).toBe(false);
+    expect(await submitSuggestedMove('a2a3')).toBe(false);
+    expect(mocks.site.submitMove).not.toHaveBeenCalled();
+  });
+
+  it('drops the previous position candidate lines when a book move is suggested', async () => {
+    BotState.openingBook = true;
+    BotState.multiPvLines = [{ multipv: 1, depth: 9, uci: 'h2h4', pv: 'h2h4', evaluation: { cp: 5 } }];
+
+    await scheduleAnalysis('main', START_FEN);
+
+    expect(BotState.currentEvaluation).toBe('Book');
+    expect(BotState.multiPvLines).toEqual([]);
   });
 });

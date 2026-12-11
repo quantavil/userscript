@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import {
-  countPiecesOnBoard,
-  isTablebaseEligible,
-  pickBestTablebaseMove,
-  type TablebaseMove,
-} from '../../../src/engine/tablebase.js';
+import { countPiecesOnBoard, isTablebaseEligible } from '../../../src/engine/tablebase.js';
 
 let lookupTablebase: typeof import('../../../src/engine/tablebase.js').lookupTablebase;
 
@@ -40,113 +35,6 @@ describe('syzygy tablebase client', () => {
       expect(isTablebaseEligible('8/8/8/8/8/8/4K3/4Q3 w - - 0 1')).toBe(false);
       // Malformed FEN without 7 slashes -> false
       expect(isTablebaseEligible('invalid fen string')).toBe(false);
-    });
-  });
-
-  describe('pickBestTablebaseMove', () => {
-    it('returns null for empty moves', () => {
-      expect(pickBestTablebaseMove([])).toBeNull();
-    });
-
-    it('picks the winning move (opponent loss) over draw or losing blunder', () => {
-      const moves: TablebaseMove[] = [
-        { uci: 'e2e3', wdl: 0, category: 'draw', dtz: 0 },
-        { uci: 'e2e4', wdl: -2, category: 'loss', dtz: -4 }, // opponent in loss = player win
-        { uci: 'e2d1', wdl: 2, category: 'win', dtz: 5 }, // opponent in win = player loss
-      ];
-      const best = pickBestTablebaseMove(moves);
-      expect(best?.uci).toBe('e2e4');
-    });
-
-    it('prefers a winning zeroing move over a waiting move with smaller |dtz|', () => {
-      const moves: TablebaseMove[] = [
-        { uci: 'e2e3', wdl: -2, category: 'loss', dtz: -2, zeroing: false }, // waiting move: |dtz| = 2
-        { uci: 'e2d4', wdl: -2, category: 'loss', dtz: -10, zeroing: true }, // zeroing move: |dtz| = 10
-      ];
-      const best = pickBestTablebaseMove(moves);
-      expect(best?.uci).toBe('e2d4');
-    });
-
-    it('when immediate checkmate exists, prioritizes it over longer winning moves', () => {
-      const moves: TablebaseMove[] = [
-        { uci: 'e1a5', wdl: -2, category: 'loss', dtz: -12, dtm: -12 },
-        { uci: 'e1g1', wdl: -2, category: 'loss', dtz: -1, dtm: -1, checkmate: true },
-      ];
-      const best = pickBestTablebaseMove(moves);
-      expect(best?.uci).toBe('e1g1');
-    });
-
-    it('when multiple winning moves exist, picks fastest win (smallest distance)', () => {
-      const moves: TablebaseMove[] = [
-        { uci: 'e2e3', wdl: -2, category: 'loss', dtz: -12, dtm: -12 },
-        { uci: 'e2e4', wdl: -2, category: 'loss', dtz: -4, dtm: -4 },
-        { uci: 'e2d2', wdl: -2, category: 'loss', dtz: -8, dtm: -8 },
-      ];
-      const best = pickBestTablebaseMove(moves);
-      expect(best?.uci).toBe('e2e4');
-    });
-
-    it('when forced losing, picks most stubborn defense (largest distance)', () => {
-      const moves: TablebaseMove[] = [
-        { uci: 'e2e3', wdl: 2, category: 'win', dtz: 3, dtm: 3 },
-        { uci: 'e2e4', wdl: 2, category: 'win', dtz: 11, dtm: 11 },
-        { uci: 'e2d2', wdl: 2, category: 'win', dtz: 5, dtm: 5 },
-      ];
-      const best = pickBestTablebaseMove(moves);
-      expect(best?.uci).toBe('e2e4');
-    });
-
-    it('never compares one move DTM against another move DTZ', () => {
-      // DTM counts full moves and DTZ counts plies. Here the only usable comparison is DTZ,
-      // and the smaller DTZ (e2e4, dtz 1) is the faster win even though its opponent move
-      // carries the smaller DTM.
-      const mixed: TablebaseMove[] = [
-        { uci: 'e2e3', wdl: -2, category: 'loss', dtz: 20, dtm: 1 },
-        { uci: 'e2e4', wdl: -2, category: 'loss', dtz: 1 },
-      ];
-      expect(pickBestTablebaseMove(mixed)?.uci).toBe('e2e4');
-
-      const onlyDtm: TablebaseMove[] = [
-        { uci: 'e2e3', wdl: -2, category: 'loss', dtz: 20, dtm: 1 },
-        { uci: 'e2e4', wdl: -2, category: 'loss', dtz: 1, dtm: 3 },
-      ];
-      expect(pickBestTablebaseMove(onlyDtm)?.uci).toBe('e2e3');
-    });
-
-    it('ranks known outcomes above an unclassified one and cursed below blessed', () => {
-      // Syzygy categories describe the opponent's outcome, so a higher rank is better for us:
-      // loss (opponent loses) > blessed-loss > draw > cursed-win > win (opponent wins).
-      const every: TablebaseMove[] = [
-        { uci: 'a1a1', category: 'win', dtz: 1 },
-        { uci: 'b1b1', category: 'cursed-win', dtz: 1 },
-        { uci: 'c1c1', category: 'draw', dtz: 0 },
-        { uci: 'd1d1', category: 'blessed-loss', dtz: 1 },
-        { uci: 'e1e1', category: 'loss', dtz: 1 },
-        { uci: 'f1f1', category: 'unknown', dtz: 1 },
-      ];
-      const ranked: string[] = [];
-      let pool = [...every];
-      while (pool.length > 0) {
-        const best = pickBestTablebaseMove(pool);
-        ranked.push(best?.uci ?? '');
-        pool = pool.filter((move) => move.uci !== best?.uci);
-      }
-      expect(ranked).toEqual(['e1e1', 'd1d1', 'c1c1', 'b1b1', 'a1a1', 'f1f1']);
-    });
-
-    it('prefers a known outcome over an unclassified move in both directions', () => {
-      expect(
-        pickBestTablebaseMove([
-          { uci: 'a1a1', category: 'unknown', dtz: 1 },
-          { uci: 'b1b1', category: 'win', dtz: 1 },
-        ])?.uci,
-      ).toBe('b1b1');
-      expect(
-        pickBestTablebaseMove([
-          { uci: 'b1b1', category: 'loss', dtz: 1 },
-          { uci: 'a1a1', category: 'unknown', dtz: 1 },
-        ])?.uci,
-      ).toBe('b1b1');
     });
   });
 

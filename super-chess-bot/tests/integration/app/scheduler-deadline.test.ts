@@ -234,6 +234,9 @@ describe('site-backed search and execution', () => {
       },
       undefined,
       undefined,
+      undefined,
+      undefined,
+      undefined,
     );
     expect(dependencies.confirmMove.mock.invocationCallOrder[0]).toBeLessThan(
       dependencies.site.submitMove.mock.invocationCallOrder[0],

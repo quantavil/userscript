@@ -3,7 +3,7 @@ import { attachToBoard, clearArrows, setBoardOrientation } from '../board/overla
 import type { EngineKind } from '../chess/types.js';
 import { resetEngine, warmEngine } from '../engine/service.js';
 import { gameHistoryTracker } from '../game/history.js';
-import { cancelGameReport, resetGameReport, runGameReport } from '../game/report/analyzer.js';
+import { cancelGameReport, gameReportSignal, resetGameReport, runGameReport } from '../game/report/analyzer.js';
 import { engineDisplayName, engineLabel } from '../settings/schema.js';
 import { Settings } from '../settings/storage.js';
 import { getSite, readSite } from '../sites/registry.js';
@@ -157,18 +157,13 @@ class BotController {
     if (this.board) attachToBoard(null);
     this.board = null;
     this.lastFenSeen = '';
-    this.identity = null;
     this.waitingKey = null;
     this.interruptedFen = null;
     this.previousInputReady = null;
-    this.clearRecommendation();
+    clearRecommendation();
     BotState.recoveryAction = null;
     BotState.statusInfo = 'Bot disabled';
     ui.updateDisplay();
-  }
-
-  private clearRecommendation(): void {
-    clearRecommendation();
   }
 
   refreshSettings(): void {
@@ -221,7 +216,8 @@ class BotController {
   async generateReport(force = true): Promise<void> {
     const read = readSite();
     if (read.kind !== 'game' || read.snapshot.phase !== 'finished') return;
-    if (!force && this.automaticReportSuppressed) return;
+    // The finished-game tick calls this every second; a failed pass waits for a manual retry.
+    if (!force && (this.automaticReportSuppressed || gameReportSignal.value.error)) return;
     if (force) this.automaticReportSuppressed = false;
     const snapshot = read.snapshot;
     gameHistoryTracker.updateFromSnapshot(snapshot);
@@ -261,7 +257,7 @@ class BotController {
     this.interruptedFen = read.kind === 'game' ? read.snapshot.fen : '';
     this.cancelSiteWork();
     clearArrows();
-    this.clearRecommendation();
+    clearRecommendation();
     BotState.recoveryAction = 'resume';
     BotState.statusInfo = 'Paused after board interaction';
     ui.updateDisplay();
@@ -280,7 +276,7 @@ class BotController {
     this.lastFenSeen = '';
     this.interruptedFen = null;
     this.previousInputReady = null;
-    this.clearRecommendation();
+    clearRecommendation();
     BotState.recoveryAction = null;
     BotState.statusInfo = read.reason;
     ui.updateDisplay();
@@ -293,7 +289,7 @@ class BotController {
       this.waitingKey = phaseKey;
       this.cancelSiteWork();
       clearArrows();
-      this.clearRecommendation();
+      clearRecommendation();
       this.lastFenSeen = '';
       this.interruptedFen = null;
       this.previousInputReady = snapshot.inputReady;
@@ -328,12 +324,13 @@ class BotController {
       this.waitingKey = null;
       this.interruptedFen = null;
       this.previousInputReady = null;
-      this.clearRecommendation();
+      clearRecommendation();
       BotState.recoveryAction = null;
       ui.clearConsole();
       gameHistoryTracker.reset(snapshot.gameId, snapshot.history?.startFen, performance.now(), snapshot.variant);
     }
-    gameHistoryTracker.updateFromSnapshot(snapshot);
+    // A scrolled-back position is not game progress; recording it would drop the later move times.
+    if (snapshot.phase !== 'replay') gameHistoryTracker.updateFromSnapshot(snapshot);
     if (this.handlePhase(snapshot)) return;
 
     if (!this.isActive || !this.ready || !BotState.hackEnabled) {

@@ -1,6 +1,6 @@
 # Super Chess Bot
 
-Version **13.1.0** — adds manual play assist (`Play` button, clickable Multi-PV rows, hotkeys), compressed PGN redirect to [`quantavil.github.io/chess-review/`](https://quantavil.github.io/chess-review/), selectable **Julia 1.0 WASM** (`401 KB`) dual-engine support alongside **Stockfish 19 Lite**.
+Version **13.1.1** — adds manual play assist (`Play` button, clickable Multi-PV rows, hotkeys), compressed PGN redirect to [`quantavil.github.io/chess-review/`](https://quantavil.github.io/chess-review/), selectable **Julia 1.0 WASM** (`401 KB`) dual-engine support alongside **Stockfish 19 Lite**.
 
 A GPL-3.0-or-later browser userscript for local chess analysis and move automation in standard player games on Chess.com and Lichess.
 

@@ -28,12 +28,13 @@ function accuracyTone(value: number | null): string {
 }
 
 function ReportPlayer({ label, report }: { label: string; report: PlayerReport }) {
+  const accuracy = report.moveCount > 0 ? report.accuracy : null;
   return (
     <div class="panel-report-player">
       <div class="panel-report-head">
         <span class="panel-report-name">{label}</span>
-        <span class="panel-report-accuracy" data-tone={accuracyTone(report.accuracy)}>
-          {percent(report.accuracy)}
+        <span class="panel-report-accuracy" data-tone={accuracyTone(accuracy)}>
+          {percent(accuracy)}
         </span>
       </div>
       <dl class="panel-report-stats">
@@ -50,7 +51,7 @@ function ReportPlayer({ label, report }: { label: string; report: PlayerReport }
           <dd>Blunders</dd>
         </div>
         <div class="panel-report-stat" data-kind="acpl">
-          <dt>{report.acpl.toFixed(0)}</dt>
+          <dt>{accuracy == null ? '—' : report.acpl.toFixed(0)}</dt>
           <dd>Avg centipawn loss</dd>
         </div>
       </dl>

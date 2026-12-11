@@ -39,7 +39,7 @@ export const UCI_DEPTH_ONLY_TIMEOUT_MS = 120_000;
 // --- Syzygy Tablebase (Lichess) ---
 
 /** Public API endpoint for Syzygy tablebase lookups. */
-export const TABLEBASE_API_URL = 'https://tablebase.lichess.ovh/standard';
+export const TABLEBASE_API_URL = 'https://tablebase.lichess.org/standard';
 
 /** Timeout in milliseconds for Syzygy tablebase HTTP requests. */
 export const TABLEBASE_DEFAULT_TIMEOUT_MS = 2_000;

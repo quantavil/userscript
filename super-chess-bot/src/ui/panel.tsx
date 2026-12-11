@@ -182,7 +182,8 @@ export function updatePanelSetting<K extends keyof PanelSettings>(
   writeBotState(key, value);
   Settings.save();
   if (key === 'hackEnabled') actions?.setEnabled?.(value as boolean);
-  else if (SEARCH_ALTERING_SETTINGS.has(key)) actions?.refreshSettings?.();
+  // Switching Auto move on must replay the current turn; switching it off has nothing to redo.
+  else if (SEARCH_ALTERING_SETTINGS.has(key) || (key === 'autoMove' && value)) actions?.refreshSettings?.();
 }
 
 export function toggleGhostMode(actions?: PanelActions): boolean {
