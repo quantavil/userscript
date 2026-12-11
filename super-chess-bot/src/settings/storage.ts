@@ -4,7 +4,7 @@ import { debounce } from '../shared/utils.js';
 import { type PersistedSettingKey, persistedSettingKeys, settingsModel } from './model.js';
 import { DEFAULT_SETTINGS, loadSettings } from './schema.js';
 
-const STORAGE_KEY = 'scb_settings';
+const STORAGE_KEY = 'scb_settings_v2';
 
 let menuPositionGetter: (() => PanelPosition | null) | null = null;
 

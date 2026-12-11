@@ -41,7 +41,6 @@
 
 User approved the aggression-first design and requested implementation. Work stays in the current workspace; the original untracked proposal is intentionally replaced. No unrelated files were dirty. Values are experimental tuning.
 
-
 - Tasks 1–4: completed with test-first policy, UCI command/provenance/deadline, bounded-search and scheduler/settings/panel coverage.
 - Final independent review: three Important findings, no Critical/Minor findings. Fixed incomplete/mixed baseline authorization, inherited bound/unscored PV scores, and newer mate versus older snapshot selection. Regression tests failed first, then passed.
 - Additional smoke-driven fix: shallow complete snapshots retain the authoritative engine move. Initialization/queue expiration prevents starting an already-expired optional search. Added legal orthodox/Chess960 castling and four-promotion discovery coverage.

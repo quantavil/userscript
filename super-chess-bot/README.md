@@ -1,6 +1,6 @@
 # Super Chess Bot
 
-Version **13.0.0** — adds selectable **Julia 1.0 WASM** (`401 KB`) dual-engine support alongside **Stockfish 19 Lite**.
+Version **13.1.0** — adds manual play assist (`Play` button, clickable Multi-PV rows, hotkeys), compressed PGN redirect to [`quantavil.github.io/chess-review/`](https://quantavil.github.io/chess-review/), selectable **Julia 1.0 WASM** (`401 KB`) dual-engine support alongside **Stockfish 19 Lite**.
 
 A GPL-3.0-or-later browser userscript for local chess analysis and move automation in standard player games on Chess.com and Lichess.
 
@@ -17,7 +17,7 @@ A GPL-3.0-or-later browser userscript for local chess analysis and move automati
 - Reads and submits standard moves through each site's controller integration (or assists manual play when `Auto move` is off, with clickable **Play** / Multi-PV lines and `Space` / `1`–`3` / `Alt+A` / `Alt+G` hotkeys). Automation starts disabled.
 - FEN-keyed premoves with no intentional delay: normal mode combines recapture chains, book replies and six opponent branches; Madman prepares early attacks and up to four additional captures of offered pieces.
 - Shows up to three Multi-PV engine lines with colored arrows, persistent across plies, optional opening-book choices, and a local scoresheet with PGN export.
-- Offers an on-demand post-game report (`Auto game report` defaults off) with an independent engine toggle (**SF 19** / **Julia 1.0**) in the report card header, plus an **Open interactive review ↗** button that redirects with the current game's compressed PGN in a URL hash (`#/import?z=...`) to [`quantavil.github.io/chess-review/`](https://quantavil.github.io/chess-review/) for a full move-by-move review (*Brilliant / Great / Mistake / Blunder*, eval graph, tactics, and mistake puzzles). Its local search runs to depth — depth 18 by default, settable from 10 to 26 — and only starts when requested or when auto-report is enabled on a finished game.
+- Offers an on-demand post-game report (`Auto game report` defaults off) with an independent engine toggle (**SF 19** / **Julia 1.0**) in the report card header, plus an **Open interactive review ↗** button that redirects with the current game's compressed PGN in a URL hash (`#/import?z=...`) to [`quantavil.github.io/chess-review/`](https://quantavil.github.io/chess-review/) for a full move-by-move review (_Brilliant / Great / Mistake / Blunder_, eval graph, tactics, and mistake puzzles). Its local search runs to depth — depth 18 by default, settable from 10 to 26 — and only starts when requested or when auto-report is enabled on a finished game.
 - Queries the Lichess Syzygy service for eligible standard positions with up to seven pieces. Lookups race local search, use a 256-entry in-memory cache keyed by full FEN, and keep DTZ (distance to zeroing) separate from DTM (distance to mate). The first usable result wins; a valid local search result returns without tablebase grace time.
 - Provides Ghost Mode for streaming. It hides the panel and board overlays; the closed Shadow DOM only encapsulates panel UI and does not promise undetectability.
 
@@ -34,7 +34,7 @@ See the [support matrix](docs/support-matrix.md) for site scope and move-observa
 For Lichess, configure the userscript manager to inject into the page context. In Violentmonkey, enable **Settings → Advanced → Synchronous page mode** and reload the page.
 
 > [!WARNING]
-> **Mobile Firefox & Lichess CSP**: Firefox for Android does not support synchronous `webRequestBlocking`, preventing userscript managers from patching CSP headers or nonces. Because Lichess enforces a strict nonce-based `<meta>` Content Security Policy, userscript managers on Firefox for Android cannot inject into the required page context and will report *"Could not inject script"* (or fail to capture the round controller).
+> **Mobile Firefox & Lichess CSP**: Firefox for Android does not support synchronous `webRequestBlocking`, preventing userscript managers from patching CSP headers or nonces. Because Lichess enforces a strict nonce-based `<meta>` Content Security Policy, userscript managers on Firefox for Android cannot inject into the required page context and will report _"Could not inject script"_ (or fail to capture the round controller).
 >
 > **Mobile recommendations:**
 > - **Chromium-based mobile browsers**: Use a browser with extension support like Kiwi Browser, Lemur, or Cromite, where Violentmonkey or Tampermonkey can inject normally.
@@ -52,20 +52,20 @@ Super Chess Bot supports **two single-threaded WASM engines** selectable from th
 
 ### Side-by-Side Comparison (`1T` Single-Threaded WASM, `Hash=16MB`, Node 26 V8)
 
-| Metric / Feature | Stockfish 19 Lite (`stockfish-19-lite-single`, default) | Julia 1.0 (`anandh8x/julia` WASM `+simd128`) |
-| --- | --- | --- |
-| **WASM / Payload Size** | `~1.8 MB` `.wasm` + `28 KB` `.js` | **`400 KB`** `.wasm` (`wasm32-unknown-unknown`) + inline worker |
-| **Neural Model** | Embedded `nn-61e7af4bb97d.nnue` (~1 MB) + incremental accumulator | **984 B** (`julia_984b.jnet`) fractal net + WASM SIMD128 (`i32x4_dot_i16x8`) |
-| **Cold Startup (`uci` → `readyok`)** | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`) | **`73.3–86.8 ms`** (`13.1 ms` in-process; ~3× faster) |
-| **Search Throughput (10-pos avg)** | `511–513 kN/s` (`MPV=1`) / `477–503 kN/s` (`MPV=3`) | **`875–911 kN/s`** (`+simd128` kernel; up from `297–359 kN/s` scalar) |
-| **Avg Time to `depth 12` (10 pos)** | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`) | `167.8 ms` (`MPV=1`) / `280.5 ms` (`MPV=3`) |
-| **Avg Depth @ `500 ms` (10 pos)** | **`17.0`** (`MPV=1`) / **`14.0`** (`MPV=3`) | `14.4` (`MPV=1`) / `13.0` (`MPV=3`) |
-| **Depth @ `100 ms` (10 pos)** | **`12–16`** (`MPV=1`) / `9–11` (`MPV=3`) | `9–15` (`MPV=1`) / `8–14` (`MPV=3`) |
-| **Playing Strength (`100 ms/mv`)** | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`) | **`2866 ± 67`** (`120`g @ `2800–3100`; +178 Elo over `2688` scalar) |
-| **Head-to-Head (`100 ms/mv`)** | **8–2–0** (`MPV=1`) & **10–0–0** (`MPV=3`) | **0–2–8** (`MPV=1`) & **0–0–10** (`MPV=3`) |
-| **`MultiPV` / `UCI_Chess960` / `searchmoves`** | Native support (`MultiPV` `1..256`) | Added in [`engine/julia/`](engine/julia) (`MultiPV` `1..256`) |
-| **Cooperative mid-search `stop`** | Emscripten Asyncify | `MessageChannel` depth & Multi-PV leg stepping ([`julia-worker.ts`](src/engine/julia-worker.ts)) |
-| **License** | GPL-3.0 | MIT (engine crate) / GPL-3.0-or-later (userscript) |
+| Metric / Feature                               | Stockfish 19 Lite (`stockfish-19-lite-single`, default)           | Julia 1.0 (`anandh8x/julia` WASM `+simd128`)                                                     |
+| ---------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **WASM / Payload Size**                        | `~1.8 MB` `.wasm` + `28 KB` `.js`                                 | **`400 KB`** `.wasm` (`wasm32-unknown-unknown`) + inline worker                                  |
+| **Neural Model**                               | Embedded `nn-61e7af4bb97d.nnue` (~1 MB) + incremental accumulator | **984 B** (`julia_984b.jnet`) fractal net + WASM SIMD128 (`i32x4_dot_i16x8`)                     |
+| **Cold Startup (`uci` → `readyok`)**           | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`)                       | **`73.3–86.8 ms`** (`13.1 ms` in-process; ~3× faster)                                            |
+| **Search Throughput (10-pos avg)**             | `511–513 kN/s` (`MPV=1`) / `477–503 kN/s` (`MPV=3`)               | **`875–911 kN/s`** (`+simd128` kernel; up from `297–359 kN/s` scalar)                            |
+| **Avg Time to `depth 12` (10 pos)**            | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`)                    | `167.8 ms` (`MPV=1`) / `280.5 ms` (`MPV=3`)                                                      |
+| **Avg Depth @ `500 ms` (10 pos)**              | **`17.0`** (`MPV=1`) / **`14.0`** (`MPV=3`)                       | `14.4` (`MPV=1`) / `13.0` (`MPV=3`)                                                              |
+| **Depth @ `100 ms` (10 pos)**                  | **`12–16`** (`MPV=1`) / `9–11` (`MPV=3`)                          | `9–15` (`MPV=1`) / `8–14` (`MPV=3`)                                                              |
+| **Playing Strength (`100 ms/mv`)**             | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`)       | **`2866 ± 67`** (`120`g @ `2800–3100`; +178 Elo over `2688` scalar)                              |
+| **Head-to-Head (`100 ms/mv`)**                 | **8–2–0** (`MPV=1`) & **10–0–0** (`MPV=3`)                        | **0–2–8** (`MPV=1`) & **0–0–10** (`MPV=3`)                                                       |
+| **`MultiPV` / `UCI_Chess960` / `searchmoves`** | Native support (`MultiPV` `1..256`)                               | Added in [`engine/julia/`](engine/julia) (`MultiPV` `1..256`)                                    |
+| **Cooperative mid-search `stop`**              | Emscripten Asyncify                                               | `MessageChannel` depth & Multi-PV leg stepping ([`julia-worker.ts`](src/engine/julia-worker.ts)) |
+| **License**                                    | GPL-3.0                                                           | MIT (engine crate) / GPL-3.0-or-later (userscript)                                               |
 
 - **Choose Stockfish 19 Lite (default)** for maximum strength (~500+ Elo stronger at `100 ms/move`), deeper tactical search, and incremental NNUE eval.
 - **Choose Julia 1.0 WASM** for a ~4.5× smaller WASM download (`400 KB` vs `1.8 MB`), ~3× faster cold startup, ~2866 UCI_Elo strength at `~890 kN/s` (`+simd128`), or experimenting with a 984-byte fractal neural evaluator while keeping Multi-PV, Chess960, and Madman compatibility.
@@ -87,14 +87,14 @@ The 120 cp limit and style weights are experimental tuning, not guarantees of so
 
 ### Interaction with other controls
 
-| Control | While Madman is enabled |
-| --- | --- |
-| Target Elo | Deliberate weaker-move sampling is bypassed; Madman owns final selection. |
-| Blunder shield | The Elo shield is bypassed; Madman's own risk and mate rules apply. |
-| Opening book | Hyper-aggressive book suggestions require engine evaluation; instant book dispatch is suspended. |
-| Premove | Enables early attacking replies, six predicted branches plus up to four offered-piece capture branches, and deeper upgrades. Valid cache hits dispatch without another search or intentional delay. |
-| Background ponder | Madman premove preparation runs on the opponent's clock when Premove is on, even if Background ponder is off. With Premove off, background analysis can still run. |
-| Tablebases | A tablebase result that wins the existing race remains authoritative. |
+| Control           | While Madman is enabled                                                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Target Elo        | Deliberate weaker-move sampling is bypassed; Madman owns final selection.                                                                                                                           |
+| Blunder shield    | The Elo shield is bypassed; Madman's own risk and mate rules apply.                                                                                                                                 |
+| Opening book      | Hyper-aggressive book suggestions require engine evaluation; instant book dispatch is suspended.                                                                                                    |
+| Premove           | Enables early attacking replies, six predicted branches plus up to four offered-piece capture branches, and deeper upgrades. Valid cache hits dispatch without another search or intentional delay. |
+| Background ponder | Madman premove preparation runs on the opponent's clock when Premove is on, even if Background ponder is off. With Premove off, background analysis can still run.                                  |
+| Tablebases        | A tablebase result that wins the existing race remains authoritative.                                                                                                                               |
 
 ### Madman premoves
 

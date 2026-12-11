@@ -631,57 +631,25 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
       }
     }
 
-    const requestController = new AbortController();
-    const abortRequest = () => requestController.abort();
-    ctrl.signal.addEventListener('abort', abortRequest, { once: true });
-    const moveRequest: MoveRequest = {
+    const execution = await executeConfirmedMove({
+      site,
+      snapshot,
       identity,
-      fromFen: fen,
+      fen,
       uci: best.uci,
-      expectedFen: nextFen ?? fen,
-      expectedPly: requestPly(snapshot),
-      variant: snapshot.variant,
+      nextFen,
+      madman:
+        madman && BotState.premove && retryIdentity === identity && madmanSettingsKey() === madmanContext.settings
+          ? { best, context: madmanContext }
+          : undefined,
+      parentSignal: ctrl.signal,
       onDispatch: () => {
         moveDispatched = true;
       },
-      signal: requestController.signal,
       isCurrent: () => current() && matchingSnapshot(site, identity, fen)?.inputReady === true,
-    };
-    pendingConfirmation = { identity, requestController };
-    const confirmation = confirmSiteMove(moveRequest, site);
-    let initiated = false;
-    let observed: MoveConfirmation = { status: 'failed' };
-    try {
-      initiated = await site.submitMove(moveRequest);
-      if (!initiated) {
-        requestController.abort();
-        observed = { status: 'failed' };
-      } else {
-        observed = await confirmation;
-        if (
-          observed.status !== 'failed' &&
-          madman &&
-          BotState.premove &&
-          retryIdentity === identity &&
-          madmanSettingsKey() === madmanContext.settings
-        ) {
-          madmanPremoves.seed(fen, best, madmanContext);
-        }
-      }
-    } finally {
-      ctrl.signal.removeEventListener('abort', abortRequest);
-      requestController.abort();
-      if (pendingConfirmation?.requestController === requestController) {
-        pendingConfirmation = null;
-        for (const listener of [...confirmationSettledListeners]) {
-          try {
-            listener();
-          } catch (error) {
-            console.error('Super Chess Bot: confirmation listener failed.', error);
-          }
-        }
-      }
-    }
+    });
+    const initiated = execution.initiated;
+    const observed = execution.observed;
     if (observed.status !== 'failed') {
       BotState.recoveryAction = null;
       const premoveTag = isInstant ? ' · premove' : '';
@@ -746,6 +714,69 @@ function triggerAutoRetry(failedFen: string, identity: object, key: string, fail
   );
 }
 
+/** Runs site move submission + confirmation teardown cleanly across both auto and manual dispatches. */
+async function executeConfirmedMove(params: {
+  site: SiteAdapter;
+  snapshot: GameSnapshot;
+  identity: object;
+  fen: string;
+  uci: string;
+  nextFen: string | null;
+  madman?: {
+    best: BestLine;
+    context: Parameters<MadmanPremoveCache['seed']>[2];
+  };
+  parentSignal?: AbortSignal;
+  onDispatch?: () => void;
+  isCurrent: () => boolean;
+}): Promise<{ initiated: boolean; observed: MoveConfirmation }> {
+  const requestController = new AbortController();
+  const abortRequest = () => requestController.abort();
+  params.parentSignal?.addEventListener('abort', abortRequest, { once: true });
+
+  const moveRequest: MoveRequest = {
+    identity: params.identity,
+    fromFen: params.fen,
+    uci: params.uci,
+    expectedFen: params.nextFen ?? params.fen,
+    expectedPly: requestPly(params.snapshot),
+    variant: params.snapshot.variant,
+    onDispatch: params.onDispatch,
+    signal: requestController.signal,
+    isCurrent: params.isCurrent,
+  };
+
+  pendingConfirmation = { identity: params.identity, requestController };
+  const confirmation = confirmSiteMove(moveRequest, params.site);
+  let initiated = false;
+  let observed: MoveConfirmation = { status: 'failed' };
+  try {
+    initiated = await params.site.submitMove(moveRequest);
+    if (!initiated) {
+      requestController.abort();
+    } else {
+      observed = await confirmation;
+      if (observed.status !== 'failed' && params.madman) {
+        madmanPremoves.seed(params.fen, params.madman.best, params.madman.context);
+      }
+    }
+  } finally {
+    params.parentSignal?.removeEventListener('abort', abortRequest);
+    requestController.abort();
+    if (pendingConfirmation?.requestController === requestController) {
+      pendingConfirmation = null;
+      for (const listener of [...confirmationSettledListeners]) {
+        try {
+          listener();
+        } catch (error) {
+          console.error('Super Chess Bot: confirmation listener failed.', error);
+        }
+      }
+    }
+  }
+  return { initiated, observed };
+}
+
 /** Dispatches a single recommended or selected candidate move on demand (manual assist mode). */
 export async function submitSuggestedMove(uci?: string): Promise<boolean> {
   if (!BotState.hackEnabled || pendingConfirmation) return false;
@@ -763,41 +794,15 @@ export async function submitSuggestedMove(uci?: string): Promise<boolean> {
   if (!nextFen && !snapshot.variant) return false;
 
   const identity = snapshot.identity;
-  const requestController = new AbortController();
-  const moveRequest: MoveRequest = {
+  const { observed } = await executeConfirmedMove({
+    site,
+    snapshot,
     identity,
-    fromFen: snapshot.fen,
+    fen: snapshot.fen,
     uci: targetUci,
-    expectedFen: nextFen ?? snapshot.fen,
-    expectedPly: requestPly(snapshot),
-    variant: snapshot.variant,
-    signal: requestController.signal,
+    nextFen,
     isCurrent: () => BotState.hackEnabled && matchingSnapshot(site, identity, snapshot.fen)?.inputReady === true,
-  };
-
-  pendingConfirmation = { identity, requestController };
-  const confirmation = confirmSiteMove(moveRequest, site);
-  let observed: MoveConfirmation = { status: 'failed' };
-  try {
-    const initiated = await site.submitMove(moveRequest);
-    if (!initiated) {
-      requestController.abort();
-    } else {
-      observed = await confirmation;
-    }
-  } finally {
-    requestController.abort();
-    if (pendingConfirmation?.requestController === requestController) {
-      pendingConfirmation = null;
-      for (const listener of [...confirmationSettledListeners]) {
-        try {
-          listener();
-        } catch (error) {
-          console.error('Super Chess Bot: confirmation listener failed.', error);
-        }
-      }
-    }
-  }
+  });
 
   if (observed.status !== 'failed') {
     BotState.recoveryAction = null;

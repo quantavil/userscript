@@ -6,16 +6,16 @@
 
 The packaged `stockfish@19.0.1/bin/stockfish-19-lite-single.js` ran under Node, driven by the real UciClient through a Bun subprocess adapter. The worker was prewarmed. Each turn used six baseline lines at 65% of its configured budget, then the real Madman policy and restricted-search helper with the remaining deadline. One worker was reused across cases; hash/history effects make these illustrative observations rather than repeatable performance bounds.
 
-| Position | Budget ms | Engine move | Selected move | Estimated loss cp | Total wall time ms |
-| --- | ---: | --- | --- | ---: | ---: |
-| Initial position | 100 | d2d4 | d2d4 | 0 | 93 |
-| White attacking setup | 100 | f3e5 | c4b3 | 53 | 116 |
-| Black attacking setup | 100 | d7d5 | f6e4 | 39 | 97 |
-| Queen versus pawns | 100 | d2d8 | d2d8 | 0 | 72 |
-| Initial position | 400 | e2e4 | e2e4 | 0 | 382 |
-| White attacking setup | 400 | d2d3 | f3e5 | 56 | 371 |
-| Black attacking setup | 400 | f6e4 | f6e4 | 0 | 375 |
-| Queen versus pawns | 400 | d2d8 | d2d8 | 0 | 263 |
+| Position              | Budget ms | Engine move | Selected move | Estimated loss cp | Total wall time ms |
+| --------------------- | --------: | ----------- | ------------- | ----------------: | -----------------: |
+| Initial position      |       100 | d2d4        | d2d4          |                 0 |                 93 |
+| White attacking setup |       100 | f3e5        | c4b3          |                53 |                116 |
+| Black attacking setup |       100 | d7d5        | f6e4          |                39 |                 97 |
+| Queen versus pawns    |       100 | d2d8        | d2d8          |                 0 |                 72 |
+| Initial position      |       400 | e2e4        | e2e4          |                 0 |                382 |
+| White attacking setup |       400 | d2d3        | f3e5          |                56 |                371 |
+| Black attacking setup |       400 | f6e4        | f6e4          |                 0 |                375 |
+| Queen versus pawns    |       400 | d2d8        | d2d8          |                 0 |                263 |
 
 FEN fixtures:
 
@@ -45,7 +45,6 @@ The user approved implementing the follow-up proposal and reiterated maximum agg
 Verification: `bun run check` passed with 486 tests across 37 suites, Biome, strict TypeScript, Knip, and both production builds. New regressions cover early publication before interrupted searches, 120 cp depth-three aggression, short-PV capture hints, incompatible history/FEN, prediction failure with known captures, cache evidence/mate priority, both-color en passant, and scheduler dispatch of a prepared capture branch without a foreground search. Independent review identified the en-passant omission; a failing regression reproduced it, the helper was corrected, and the reviewer confirmed both colors and no remaining important findings. `git diff --check` passed.
 
 Native smoke of the integrated implementation: Dragon-11 diagnostic selection `...Bg4`, using real UciClient + installed Stockfish Lite, supplied the scoped omitted `Qxg4` branch. The cache published its `...Nxg4` reply at depth 3 in 108 ms, depth 4 in 164 ms, and depth 9 in 446 ms. Six ordinary prediction continuations were published in 63–82 ms; the full preparation call finished in 993 ms. These times include actual cache publication, unlike the earlier event-only research prototypes. They are one native observation, not browser latency, guaranteed timing or a live premove coverage measurement. No attack-weight changes, additional preferences, cooldown or 50 cp rule were introduced. The implementation and both rebuilt outputs are included in release 12.1.0.
-
 
 ## Post-game report terminal-score correction — 12.1.1
 

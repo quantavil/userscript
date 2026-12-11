@@ -57,7 +57,7 @@ Behaviour:
 - A failed report pass publishes `error` and the panel renders it, instead of only `console.warn`.
 - Verdicts and per-move accuracy are both derived from the win percentage surrendered, and
   accuracy is clamped into 0–100, so the two can no longer disagree.
-- Report eligibility requires a finished game *and* an adapter; the "no site means eligible"
+- Report eligibility requires a finished game _and_ an adapter; the "no site means eligible"
   test seam is gone from production code.
 - PGN: `[Variant "..."]` for non-standard variants, newlines stripped from header values, and a
   local calendar date. The result stays `*` because no game result is observed — that is the
@@ -130,7 +130,7 @@ when no capture exists. The assignment restores the raw field, which is what the
 expect. Removing it drops the target square from every double-push prediction.
 
 En passant captures were supported on both sites but had no test that played one. Existing
-coverage only exercised the en passant *field* in a double push, never the capture itself, so a
+coverage only exercised the en passant _field_ in a double push, never the capture itself, so a
 `chessops` change to `toSetup` would have started rejecting en passant moves at runtime unnoticed.
 Added:
 

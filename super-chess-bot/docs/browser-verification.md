@@ -67,16 +67,16 @@ The browser log showed engine evaluation/PV output followed by accepted SAN prog
 
 After the promotion input fix and optimization refactor, I tested the production bundle in isolated Chromium with guest White, auto move enabled, depth cap 30, 100 ms move budget, and a 1+0 clock. The clock columns show the value at game end; the bot's used time is the sum of Chess.com's displayed White move times.
 
-| Computer | Result | Plies | Bot clock | Opponent clock | Bot move time |
-| --- | --- | ---: | --- | --- | ---: |
-| Master (2400) | 1–0, `79.Rc2#` | 157 | 1:00 → 0:41 | 0:22 | 19.1 s |
-| Master (2400) | 1–0, `75.Qa1#` | 149 | 1:00 → 0:43 | 0:19 | 17.0 s |
-| Grandmaster (2700) | 1–0, `70.Qh5#` | 139 | 1:00 → 0:43 | 0:23 | 17.1 s |
-| Super Grandmaster (2900) | 0–1, `38...Qh3#` | 76 | 1:00 → 0:48 | 0:29 | 12.1 s |
-| Super Grandmaster (2900) | 1–0, `61.Bf5#` | 121 | 1:00 → 0:46 | 0:25 | 13.4 s |
-| Maximum (3200) | 1–0, `77.Qfh7#` | 153 | 1:00 → 0:41 | 0:21 | 19.3 s |
-| Maximum (3200) | 1–0, `71.g8=Q#` | 141 | 1:00 → 0:44 | 0:23 | 16.0 s |
-| Super Grandmaster (2900) | 1–0, `73.b8=Q#` | 145 | 1:00 → 0:23 | 0:44 | 36.3 s |
+| Computer                 | Result           | Plies | Bot clock   | Opponent clock | Bot move time |
+| ------------------------ | ---------------- | ----: | ----------- | -------------- | ------------: |
+| Master (2400)            | 1–0, `79.Rc2#`   |   157 | 1:00 → 0:41 | 0:22           |        19.1 s |
+| Master (2400)            | 1–0, `75.Qa1#`   |   149 | 1:00 → 0:43 | 0:19           |        17.0 s |
+| Grandmaster (2700)       | 1–0, `70.Qh5#`   |   139 | 1:00 → 0:43 | 0:23           |        17.1 s |
+| Super Grandmaster (2900) | 0–1, `38...Qh3#` |    76 | 1:00 → 0:48 | 0:29           |        12.1 s |
+| Super Grandmaster (2900) | 1–0, `61.Bf5#`   |   121 | 1:00 → 0:46 | 0:25           |        13.4 s |
+| Maximum (3200)           | 1–0, `77.Qfh7#`  |   153 | 1:00 → 0:41 | 0:21           |        19.3 s |
+| Maximum (3200)           | 1–0, `71.g8=Q#`  |   141 | 1:00 → 0:44 | 0:23           |        16.0 s |
+| Super Grandmaster (2900) | 1–0, `73.b8=Q#`  |   145 | 1:00 → 0:23 | 0:44           |        36.3 s |
 
 One warmed 2900 run began after the panel reached `Ready`, with background pondering on. Across its 60 recorded White move stamps, Chess.com showed 13.4 seconds total, 0.2 seconds median, 0.3 seconds p95, and 1.6 seconds maximum; the first White move had no separate timestamp. Its 0:46 finish clock is consistent with about 14 seconds used after Chess.com's rounding. The two 3200 games both completed, and both included a successful pawn promotion. An earlier warm 3200 sample before the promotion fix was a loss by `43...c1=Q#`, with 0:49 left on our clock and 0:28 on Maximum's. The highest observed win is 3200; the mixed 2900 results and small sample size mean these results do not establish a stable Elo rating or expected win rate. The recorded move budget is the configured cap; actual search, browser scheduling, and accepted-input time can differ.
 

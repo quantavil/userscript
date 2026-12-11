@@ -25,7 +25,7 @@
 
 ## Review Focus
 
-1. **Post-Trigger FEN Matching:** On `scheduleAnalysis('main', fen)`, `snapshot.fen` is already our turn. Matching `fenKey(snapshot.fen)` against `byExpectedFen` must match the FEN *after* the opponent's trigger move.
+1. **Post-Trigger FEN Matching:** On `scheduleAnalysis('main', fen)`, `snapshot.fen` is already our turn. Matching `fenKey(snapshot.fen)` against `byExpectedFen` must match the FEN _after_ the opponent's trigger move.
 2. **Own-Turn Simulation:** Arming on our turn starts from `snapshot.fen` (our turn), applies `pv[0]`, then `pv[1]`, and records `fenKey` after `pv[1]` with `reply = pv[2]`.
 3. **Multi-Branch Pondering:** When opponent has 4 legal moves within 150cp, all 4 valid `(expectedFen -> reply)` pairs are armed in `byExpectedFen`.
 4. **Fewer Than 4 Legal Moves:** In check evasions or endgames with $< 4$ legal moves, `uci-client` reads depth snapshots based on `Math.min(requestedMultiPv, legalMovesCount)` so forced evasions are never dropped.
@@ -36,10 +36,12 @@
 ### Task 1: Core FEN-Keyed Premove Module (`src/engine/premove.ts`)
 
 **Files:**
+
 - Create: `src/engine/premove.ts`
 - Test: `tests/unit/engine/premove.test.ts`
 
 **Interfaces:**
+
 ```ts
 export interface ArmedPremoveMap {
   /** Maps normalized 4-field post-trigger FEN -> validated UCI reply */
@@ -75,6 +77,7 @@ export function selectOpponentTurnPremove(
 - [x] **Step 1: Write unit tests for FEN keying, chain arming, and multi-branch ponder table**
 
 In `tests/unit/engine/premove.test.ts`, test:
+
 - `fenKey`: strips 4th, 5th, and 6th fields (en-passant, halfmove clock, and fullmove counter) to use canonical 3-field pieces/turn/castling key.
 - `resolveArmedTriggerFen`: applies move sequence on `startFen` using `chessops`. Returns normalized 3-field FEN after trigger if all moves are legal; returns `null` if any move is illegal.
 - `selectOwnTurnChainPremove`:
@@ -93,6 +96,7 @@ Expected: FAIL (module not found).
 - [x] **Step 3: Implement `src/engine/premove.ts`**
 
 Implement:
+
 - `fenKey(fen: string): string`: `fen.trim().split(/\s+/).slice(0, 3).join(' ')`.
 - `dest(uci)` and `orig(uci)`.
 - `isRecaptureChain(pv)`: `pv.length >= 3 && dest(pv[0]) === dest(pv[1]) && dest(pv[2]) === dest(pv[1])`.
@@ -130,12 +134,14 @@ git commit -m "feat(engine): implement FEN-keyed ponder cache and own-turn trade
 ### Task 2: MultiPV Snapshot Management & Legal Move Bounds (`src/engine/uci-client.ts`)
 
 **Files:**
+
 - Modify: `src/engine/uci-client.ts`
 - Modify: `src/engine/worker-client.ts`
 - Modify: `src/engine/service.ts`
 - Test: `tests/integration/engine/stockfish.test.ts`
 
 **Interfaces:**
+
 - Support `multiPv` option up to 6.
 - Track MultiPV depth snapshots and progressive depth callbacks (`onDepthComplete`).
 - Read lines from highest depth matching `Math.min(requestedMultiPv, legalMovesCount)` to support forced evasions and endgames with $< 4$ legal moves.
@@ -171,6 +177,7 @@ git commit -m "feat(engine): support MultiPV 6 with legal move bounds and progre
 ### Task 3: Settings Schema & UI Toggle (`src/settings/schema.ts`, `src/ui/panel.tsx`)
 
 **Files:**
+
 - Modify: `src/settings/schema.ts`
 - Modify: `src/chess/types.ts`
 - Modify: `src/app/state.ts`
@@ -179,6 +186,7 @@ git commit -m "feat(engine): support MultiPV 6 with legal move bounds and progre
 - Test: `tests/unit/ui/panel-format.test.ts`
 
 **Interfaces:**
+
 - Preference key: `premove: boolean` (default `true`) in `SETTING_SPECS`.
 - UI Toggle: `<Toggle label="Premove" checked={settings.premove} onChange={(next) => updateSetting('premove', next)} />`.
 
@@ -215,11 +223,13 @@ git commit -m "feat(settings): add premove preference toggle to schema and UI"
 ### Task 4: Scheduler Zero-Delay Execution & FEN-Keyed Ponder Cache (`src/app/scheduler.ts`)
 
 **Files:**
+
 - Modify: `src/app/scheduler.ts`
 - Test: `tests/integration/app/scheduler.test.ts`
 - Test: `tests/integration/app/scheduler-deadline.test.ts`
 
 **Interfaces:**
+
 - Module state: `let armedPremove: ArmedPremoveMap | null = null;`
 - In `scheduleAnalysis('main', fen)`:
   - If `BotState.premove && armedPremove`:
@@ -242,6 +252,7 @@ git commit -m "feat(settings): add premove preference toggle to schema and UI"
 - [x] **Step 1: Write integration tests for FEN-keyed instant dispatch**
 
 In `tests/integration/app/scheduler.test.ts`, verify:
+
 1. When incoming `snapshot.fen` matches an entry in `armedPremove.byExpectedFen`, it dispatches immediately without running search.
 2. When the opponent plays a move not in the map, `armedPremove` is cleared and normal search runs.
 3. Activity log shows `· premove`.
@@ -274,12 +285,14 @@ git commit -m "feat(scheduler): dispatch FEN-keyed premoves at 0ms and arm multi
 ### Task 5: Full Verification & Dual Production Builds
 
 **Files:**
+
 - Output bundles: `dist/bundle.user.js`, `dist/chesscom.user.js`
 
 - [x] **Step 1: Run full verification suite**
 
 Run: `bun run check`
 Expected:
+
 - Biome check: 0 errors
 - TypeScript strict check: 0 errors
 - Knip unused export check: 0 issues

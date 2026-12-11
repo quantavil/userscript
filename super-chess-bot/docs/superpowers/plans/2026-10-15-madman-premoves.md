@@ -69,7 +69,6 @@ User explicitly approved the concrete 32-position research recommendation and cl
 
 Changes remain uncommitted; no push or external game was performed.
 
-
 ## Release 12.1.0
 
 The user subsequently requested cleanup, version bump, rebuild, commit and push, superseding the earlier uncommitted-work scope. Consolidated overlapping premove research into docs/madman-improvement-research.md; removed disposable experiment scripts/raw observations and retained the two compact result tables. Updated README and AGENTS release guidance. Preserve source tests, design/verification history, and both generated userscripts.

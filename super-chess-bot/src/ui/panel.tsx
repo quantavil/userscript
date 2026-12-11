@@ -621,16 +621,16 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
     }
   };
 
+  const exportCurrentGamePgn = () => {
+    const siteName =
+      typeof window !== 'undefined' && window.location?.hostname?.includes('lichess') ? 'Lichess' : 'Chess.com';
+    const result = gameHistoryTracker.getResult() ?? undefined;
+    return gameHistoryTracker.exportPgn(siteName, result);
+  };
+
   const copyLogs = async () => {
-    let text = '';
-    if (gameMoves.length > 0) {
-      const siteName =
-        typeof window !== 'undefined' && window.location?.hostname?.includes('lichess') ? 'Lichess' : 'Chess.com';
-      const result = gameHistoryTracker.getResult() ?? undefined;
-      text = gameHistoryTracker.exportPgn(siteName, result);
-    } else {
-      text = logs.map((entry) => `[${entry.time}] ${entry.text}`).join('\n');
-    }
+    const text =
+      gameMoves.length > 0 ? exportCurrentGamePgn() : logs.map((entry) => `[${entry.time}] ${entry.text}`).join('\n');
     if (!text || !navigator.clipboard?.writeText) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -646,13 +646,9 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
   };
 
   const openExternalReview = async () => {
-    const moves = gameHistoryTracker.getMoves();
-    if (moves.length === 0) return;
+    if (gameHistoryTracker.getMoves().length === 0) return;
 
-    const siteName =
-      typeof window !== 'undefined' && window.location?.hostname?.includes('lichess') ? 'Lichess' : 'Chess.com';
-    const result = gameHistoryTracker.getResult() ?? undefined;
-    const pgn = gameHistoryTracker.exportPgn(siteName, result);
+    const pgn = exportCurrentGamePgn();
     const side = isBoardFlipped() ? 'Black' : 'White';
 
     // Open synchronously on the click gesture so async compression never triggers popup blockers.

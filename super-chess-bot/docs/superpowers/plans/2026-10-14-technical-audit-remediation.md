@@ -31,6 +31,7 @@
 ### Task 1: Engine & Tablebase Core Fixes (Algorithmic & Math)
 
 **Files:**
+
 - Modify: `src/engine/throttle.ts:25-36, 40-120`
 - Modify: `src/engine/tablebase.ts:220-265`
 - Modify: `src/shared/chess.ts`
@@ -38,6 +39,7 @@
 - Test: `tests/unit/engine/tablebase.test.ts`
 
 **Interfaces:**
+
 - `evaluationToCentipawns(evaluation: Evaluation, mateCap?: number): number`: converts an `Evaluation` (`cp` or `mate`) to clamped centipawns without sign inversion.
 - `pickBestTablebaseMove(moves: TablebaseMove[]): TablebaseMove | null`: returns optimal tablebase move preserving API zeroing priority.
 
@@ -54,6 +56,7 @@ Expected: FAIL on mate clamping and tablebase sort order.
 - [ ] **Step 3: Implement math fixes and tablebase ordering**
 
 In `src/shared/chess.ts`, implement `evaluationToCentipawns(evaluation: Evaluation, mateCap = 10_000): number` with proper mate distance damping:
+
 ```ts
 if (typeof evaluation.mate === 'number') {
   const penalty = Math.min(1000, Math.abs(evaluation.mate) * 10);
@@ -81,11 +84,13 @@ git commit -m "fix(engine): clamp deep mate math and preserve Syzygy tablebase m
 ### Task 2: Pondering Lifecycle & FEN Equality
 
 **Files:**
+
 - Modify: `src/engine/uci-client.ts:320-330, 525-535`
 - Modify: `src/engine/worker-client.ts:115-140`
 - Test: `tests/integration/engine/stockfish.test.ts`
 
 **Interfaces:**
+
 - `cancelPonder(preserveFen?: string): void`: normalizes `preserveFen` and `job.fen` with `canonicalFen` before aborting.
 - `drain()`: does not immediately set `this.ponderJob = null` upon receiving `bestmove` if the search completed successfully, allowing late promotion.
 
@@ -101,9 +106,10 @@ Expected: FAIL because completed `ponderJob` is wiped on search completion.
 - [ ] **Step 3: Implement ponder retention and canonical FEN comparison**
 
 In `src/engine/uci-client.ts`:
+
 1. In `cancelPonder(preserveFen)`: compare `job.fen` and `preserveFen` using `canonicalFen(job.fen) === canonicalFen(preserveFen)` so differences in legal en-passant square emission between sites do not falsely abort pondering.
 2. In `drain()`: keep `this.ponderJob` populated with the completed result until a new position arrives or it is explicitly canceled/promoted.
-In `src/engine/worker-client.ts`: remove duplicate `ponderFen` state tracking and rely on `UciClient`.
+   In `src/engine/worker-client.ts`: remove duplicate `ponderFen` state tracking and rely on `UciClient`.
 
 - [ ] **Step 4: Run tests to verify pass**
 
@@ -122,6 +128,7 @@ git commit -m "fix(engine): retain completed ponder search results and canonical
 ### Task 3: Game Observation Decoupling & Clock Timing
 
 **Files:**
+
 - Modify: `src/app/controller.ts:275-305`
 - Modify: `src/sites/chesscom/snapshot.ts:124-141`
 - Modify: `src/sites/chesscom/adapter.ts:175-198`
@@ -133,6 +140,7 @@ git commit -m "fix(engine): retain completed ponder search results and canonical
 - Test: `tests/unit/sites/chesscom-snapshot.test.ts`
 
 **Interfaces:**
+
 - `controller.tick()`: passive game tracking runs regardless of `BotState.hackEnabled`.
 - `parseClockText(text)`: parses `H:MM:SS` in addition to `MM:SS` and seconds.
 - `exportPgn(siteName, result)`: receives game result from controller/snapshot.
@@ -172,17 +180,20 @@ git commit -m "fix(app): decouple passive game observation from bot automation a
 ### Task 4: Scheduler State Consistency & Multi-PV / Elo Throttling
 
 **Files:**
+
 - Modify: `src/app/scheduler.ts:215-260, 295-360, 430-460`
 - Modify: `src/ui/components/eval-trend-graph.tsx:45-55`
 - Test: `tests/integration/app/scheduler.test.ts` or `tests/unit/engine/throttle.test.ts`
 
 **Interfaces:**
+
 - `selectThrottledMove`: when choosing candidate #2 or #3, update `best.uci`, `best.pv`, and `best.score` consistently.
 - `clearRecommendation()`: shared helper clearing all 4 recommendation fields including `multiPvLines = []`.
 
 - [ ] **Step 1: Write failing tests for throttled PV replacement and Multi-PV cleanup**
 
 Add test verifying that when Elo throttling chooses a secondary candidate:
+
 1. `best.pv` matches the secondary candidate's PV.
 2. `anticipatedPonder` correctly uses the secondary candidate's reply move.
 3. Failure in search or move dispatch clears `multiPvLines`.
@@ -220,6 +231,7 @@ git commit -m "fix(scheduler): align throttled PV and arrows, clear stale multi-
 ### Task 5: Adapter Performance & Caching
 
 **Files:**
+
 - Modify: `src/sites/chesscom/adapter.ts:95-110`
 - Modify: `src/sites/lichess/adapter.ts:145-170`
 - Modify: `src/chess/position.ts:110-130`
@@ -228,6 +240,7 @@ git commit -m "fix(scheduler): align throttled PV and arrows, clear stale multi-
 - Test: `tests/unit/chess/position.test.ts`
 
 **Interfaces:**
+
 - `readChesscomHistory`: memoized by `(startingFen, sans.length, sans[sans.length - 1])`.
 - `replaySanLine`: avoids redundant `canonicalFen` parsing on already validated positions.
 - `createHistoryReader`: checks cache by step reference, ply, and length without unconditional `JSON.stringify`.
@@ -264,6 +277,7 @@ git commit -m "perf(sites): cache Chess.com history replay and optimize Lichess 
 ### Task 6: UI / UX, Accessibility, and Canvas HiDPI
 
 **Files:**
+
 - Modify: `src/ui/panel.css:1070-1085`
 - Modify: `src/ui/panel.tsx:250-315, 650-750, 890-910`
 - Modify: `src/ui/mount.ts:70-95`
@@ -272,6 +286,7 @@ git commit -m "perf(sites): cache Chess.com history replay and optimize Lichess 
 - Test: `tests/integration/ui/ui.test.ts`
 
 **Interfaces:**
+
 - Board canvas: scales drawing buffer by `window.devicePixelRatio` and redraws active arrows on resize.
 - Coordinate math: computes canvas-relative `(x, y)` directly without double `getBoundingClientRect()`.
 - Settings UI: renders `<Toggle>` for `gameReport` and keeps quick enable button accessible.
@@ -315,12 +330,14 @@ git commit -m "fix(ui): HiDPI canvas scaling, gameReport toggle, SAN PV display,
 ### Task 7: Stealth Cleanup & Full Repository Verification
 
 **Files:**
+
 - Modify: `src/main.ts:10-15`
 - Modify: `src/userscript/menu.ts:20-28`
 - Modify: `src/ui/status.ts`
 - Test: Full verification check
 
 **Interfaces:**
+
 - No global `window.__SCB_*` pollution in page scope.
 - `bun run check` passes completely.
 
