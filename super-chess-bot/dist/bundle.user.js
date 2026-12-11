@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ♟Super-chess-Bot
 // @namespace    https://github.com/quantavil/userscript
-// @version      12.1.1
+// @version      13.0.0
 // @author       quantavil
 // @description  Local Stockfish analysis and move automation for Chess.com and Lichess games
 // @license      GPL-3.0-or-later

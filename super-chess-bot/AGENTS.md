@@ -2,7 +2,7 @@
 
 ## Current release
 
-- Version 12.1.1 preserves terminal UCI evaluations even without a PV, fixing checkmate/stalemate report failures. Version 12.1.0 adds early Madman attacking replies and offered-piece capture punishments, including en passant. Keep package.json and both generated userscript headers aligned.
+- Version 13.0.0 adds dual-engine support (`Stockfish 19` default + patched `Julia 1.0 WASM` via `engine/julia.wasm` with `MultiPV`, `UCI_Chess960`, `searchmoves`, `ponder`/`ponderhit`, and `MessageChannel` cooperative `stop`). Version 12.1.1 preserves terminal UCI evaluations even without a PV, fixing checkmate/stalemate report failures. Version 12.1.0 adds early Madman attacking replies and offered-piece capture punishments, including en passant. Keep package.json and both generated userscript headers aligned.
 - Release verification: 489 tests across 37 suites, Biome, strict TypeScript, Knip and both production builds. Research timings are native observations, not calibrated live premove coverage.
 
 ## Stack, builds, and license

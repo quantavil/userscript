@@ -1,6 +1,6 @@
 # Super Chess Bot
 
-Version **12.1.1** — fixes post-game reports ending in checkmate or stalemate.
+Version **13.0.0** — adds selectable **Julia 1.0 WASM** (`401 KB`) dual-engine support alongside **Stockfish 19 Lite**.
 
 A GPL-3.0-or-later browser userscript for local chess analysis and move automation in standard player games on Chess.com and Lichess.
 
