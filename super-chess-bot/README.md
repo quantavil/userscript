@@ -5,7 +5,9 @@ Version **13.0.0** — adds selectable **Julia 1.0 WASM** (`401 KB`) dual-engine
 A GPL-3.0-or-later browser userscript for local chess analysis and move automation in standard player games on Chess.com and Lichess.
 
 [![Multi-site install](https://img.shields.io/badge/Install-bundle.user.js-success?logo=tampermonkey)](dist/bundle.user.js)
+[![Multi-site minified](https://img.shields.io/badge/Install-bundle.min.user.js-brightgreen?logo=tampermonkey)](dist/bundle.min.user.js)
 [![Chess.com install](https://img.shields.io/badge/Install-chesscom.user.js-orange?logo=chess.com)](dist/chesscom.user.js)
+[![Chess.com minified](https://img.shields.io/badge/Install-chesscom.min.user.js-yellow?logo=chess.com)](dist/chesscom.min.user.js)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 ## What it does
@@ -26,7 +28,7 @@ See the [support matrix](docs/support-matrix.md) for site scope and move-observa
 ## Install
 
 1. Install Tampermonkey or Violentmonkey.
-2. Install [the multi-site bundle](dist/bundle.user.js) for Chess.com and Lichess, or [the Chess.com build](dist/chesscom.user.js) for Chess.com only.
+2. Install [the multi-site bundle](dist/bundle.user.js) ([minified](dist/bundle.min.user.js)) for Chess.com and Lichess, or [the Chess.com build](dist/chesscom.user.js) ([minified](dist/chesscom.min.user.js)) for Chess.com only.
 3. Open a standard player game, wait for **Ready**, then enable automation.
 
 For Lichess, configure the userscript manager to inject into the page context. In Violentmonkey, enable **Settings → Advanced → Synchronous page mode** and reload the page.

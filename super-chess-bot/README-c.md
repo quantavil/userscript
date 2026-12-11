@@ -3,12 +3,13 @@
 The standalone `dist/chesscom.user.js` build provides local Stockfish analysis and move automation for standard Chess.com player games. It uses the same controller integration and reliability limits described in the [support matrix](docs/support-matrix.md).
 
 [![Install](https://img.shields.io/badge/Install-chesscom.user.js-success?logo=tampermonkey)](dist/chesscom.user.js)
+[![Install minified](https://img.shields.io/badge/Install-chesscom.min.user.js-brightgreen?logo=tampermonkey)](dist/chesscom.min.user.js)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 ## Install
 
 1. Install Tampermonkey or Violentmonkey.
-2. Install [the Chess.com userscript](dist/chesscom.user.js).
+2. Install [the Chess.com userscript](dist/chesscom.user.js) (or [the minified build](dist/chesscom.min.user.js)).
 3. Open a standard player game, wait for **Ready**, then enable automation.
 
 The standalone build includes Stockfish resources for standard chess. It does not claim Chess.com variant move support. For the multi-site build and Lichess notes, see the [main README](README.md).

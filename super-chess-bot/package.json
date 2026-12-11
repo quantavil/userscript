@@ -8,7 +8,9 @@
   "scripts": {
     "build:all": "BUILD_TARGET=all vp build",
     "build:chesscom": "BUILD_TARGET=chesscom vp build",
-    "build": "bun run build:all && bun run build:chesscom",
+    "build:all:min": "BUILD_TARGET=all BUILD_MINIFY=1 vp build",
+    "build:chesscom:min": "BUILD_TARGET=chesscom BUILD_MINIFY=1 vp build",
+    "build": "bun run build:all && bun run build:chesscom && bun run build:all:min && bun run build:chesscom:min",
     "dev": "vp dev",
     "test": "vp test run",
     "lint": "biome check",

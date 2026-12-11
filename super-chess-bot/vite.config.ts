@@ -4,6 +4,12 @@ import { defineConfig, lazyPlugins, type Plugin } from 'vite-plus';
 import { type BuildTarget, getUserscriptMetadata } from './src/userscript/metadata.js';
 
 const target: BuildTarget = process.env.BUILD_TARGET === 'chesscom' ? 'chesscom' : 'all';
+const minify = process.env.BUILD_MINIFY === '1';
+
+function outputFileName(): string {
+  if (target === 'chesscom') return minify ? 'chesscom.min.user.js' : 'chesscom.user.js';
+  return minify ? 'bundle.min.user.js' : 'bundle.user.js';
+}
 
 function chesscomOnlyResolver(): Plugin {
   const chesscomOnlyFile = fileURLToPath(new URL('./src/sites/entries/chesscom-only.ts', import.meta.url));
@@ -27,6 +33,7 @@ export default defineConfig({
   },
   build: {
     emptyOutDir: false,
+    minify,
   },
   plugins: lazyPlugins(() => [
     ...(target === 'chesscom' ? [chesscomOnlyResolver()] : []),
@@ -34,7 +41,7 @@ export default defineConfig({
       entry: 'src/main.ts',
       userscript: getUserscriptMetadata(target),
       build: {
-        fileName: target === 'chesscom' ? 'chesscom.user.js' : 'bundle.user.js',
+        fileName: outputFileName(),
       },
     }),
   ]),
