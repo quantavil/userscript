@@ -8,7 +8,7 @@
 ## Stack, builds, and license
 
 - Use Bun for package installation, scripts, and tests. Run `bun install --frozen-lockfile` and `bun run check` from this directory.
-- Keep both production outputs: `dist/bundle.user.js` for Chess.com and Lichess, and `dist/chesscom.user.js` for Chess.com alone.
+- Keep the production outputs: `dist/bundle.user.js` + `dist/bundle.min.user.js` for Chess.com and Lichess, and `dist/chesscom.user.js` + `dist/chesscom.min.user.js` for Chess.com alone.
 - Keep package metadata, userscript headers, and `LICENSE` at GPL-3.0-or-later. Preserve version-pinned Stockfish and Julia (`engine/julia.wasm`) resource URLs and SHA-256 hashes when changing engine resources. `engine/julia/` contains the MIT-licensed Rust source for the optional Julia 1.0 WASM engine (patched for `MultiPV`, `UCI_Chess960`, `searchmoves`, `ponder`/`ponderhit`, terminal `mate 0`/`cp 0`, and cooperative `MessageChannel` depth stepping).
 - There is no hosted CI for this project. `.github/workflows/super-chess-bot.yml` was removed on 2026-10-13 after both of its runs failed; `bun run check` must be run locally before committing.
 
