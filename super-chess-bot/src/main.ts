@@ -1,6 +1,7 @@
 import { controller } from './app/controller.js';
 import { BotState } from './app/state.js';
 import { warmEngine } from './engine/service.js';
+import { engineLabel } from './settings/schema.js';
 import { flushSettingsOnUnload } from './settings/storage.js';
 import { getSite } from './sites/registry.js';
 import { buildUI, ui } from './ui/mount.js';
@@ -39,8 +40,9 @@ async function init(): Promise<void> {
       ui.updateDisplay();
       return;
     }
+    const engineName = engineLabel(BotState.engine);
     if (!BotState.hackEnabled) {
-      BotState.statusInfo = 'Preparing Stockfish...';
+      BotState.statusInfo = `Preparing ${engineName}...`;
       ui.updateDisplay();
     }
     // Pay the WASM download and compilation cost before the game clock starts.
@@ -53,7 +55,7 @@ async function init(): Promise<void> {
       (error: unknown) => {
         if (BotState.hackEnabled) return;
         BotState.statusInfo =
-          error instanceof Error ? `Stockfish warmup failed: ${error.message}` : 'Stockfish warmup failed';
+          error instanceof Error ? `${engineName} warmup failed: ${error.message}` : `${engineName} warmup failed`;
         ui.updateDisplay();
       },
     );

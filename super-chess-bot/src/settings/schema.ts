@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import type { OpeningStyle, SettingsData, TimingMode } from '../chess/types.js';
+import type { EngineKind, OpeningStyle, SettingsData, TimingMode } from '../chess/types.js';
 
 export const MIN_MOVE_TIME = 25;
 export const MAX_MOVE_TIME = 5000;
@@ -20,6 +20,12 @@ export const OPENING_STYLES: readonly OpeningStyle[] = [
 ];
 
 export const TIMING_MODES: readonly TimingMode[] = ['dynamic', 'fixed'];
+
+export const ENGINE_KINDS: readonly EngineKind[] = ['stockfish', 'julia'];
+
+export function engineLabel(kind: EngineKind): string {
+  return kind === 'julia' ? 'Julia' : 'Stockfish';
+}
 
 const panelPositionSchema = v.object({
   top: v.pipe(v.string(), v.maxLength(32)),
@@ -43,6 +49,7 @@ type SpecEntry = SettingSpec & { readonly key: PreferenceKey; readonly persisted
 export const SETTING_SPECS = [
   { key: 'hackEnabled', kind: 'flag', default: false, persisted: false },
   { key: 'botPower', kind: 'number', default: 30, persisted: true, min: MIN_BOT_POWER, max: MAX_BOT_POWER },
+  { key: 'engine', kind: 'enum', default: 'stockfish', persisted: true, choices: ENGINE_KINDS },
   { key: 'moveTime', kind: 'number', default: 100, persisted: true, min: MIN_MOVE_TIME, max: MAX_MOVE_TIME },
   { key: 'timingMode', kind: 'enum', default: 'dynamic', persisted: true, choices: TIMING_MODES },
   { key: 'autoMove', kind: 'flag', default: true, persisted: true },

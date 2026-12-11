@@ -7,6 +7,9 @@ const stockfishResourceUrl = `https://unpkg.com/stockfish@${stockfishPkg.version
 
 export const STOCKFISH_JS_HASH = 'ccb130d7ff29408531c47d859a49f91d59d4f482d05a53eb1a3231a4f624c91a';
 export const STOCKFISH_WASM_HASH = 'ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de';
+export const JULIA_WASM_HASH = 'c71b22b9cc3e6cdc290531e17d59a5b720afee2ee5958ab6cb2aa601faa0d735';
+export const JULIA_WASM_RESOURCE_URL =
+  'https://raw.githubusercontent.com/quantavil/userscript/main/super-chess-bot/engine/julia.wasm';
 
 export type BuildTarget = 'all' | 'chesscom';
 
@@ -29,6 +32,7 @@ export function getUserscriptMetadata(target: BuildTarget = 'all'): MonkeyUserSc
     resource: {
       'stockfish.js': `${stockfishResourceUrl}.js#sha256=${STOCKFISH_JS_HASH}`,
       'stockfish.wasm': `${stockfishResourceUrl}.wasm#sha256=${STOCKFISH_WASM_HASH}`,
+      'julia.wasm': `${JULIA_WASM_RESOURCE_URL}#sha256=${JULIA_WASM_HASH}`,
     },
     license: 'GPL-3.0-or-later',
     icon: 'https://www.google.com/s2/favicons?sz=64&domain=chess.com',

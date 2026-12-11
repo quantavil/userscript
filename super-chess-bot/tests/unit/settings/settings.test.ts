@@ -121,6 +121,8 @@ describe('Settings.load', () => {
     expect(loadStoredSettings('{"openingStyle":"berserk"}')?.openingStyle).toBe(DEFAULT_SETTINGS.openingStyle);
     expect(loadStoredSettings('{"timingMode":"whenever"}')?.timingMode).toBe(DEFAULT_SETTINGS.timingMode);
     expect(loadStoredSettings('{"timingMode":"fixed"}')?.timingMode).toBe('fixed');
+    expect(loadStoredSettings('{"engine":"minimax"}')?.engine).toBe(DEFAULT_SETTINGS.engine);
+    expect(loadStoredSettings('{"engine":"julia"}')?.engine).toBe('julia');
   });
 
   it('falls back individual invalid fields to defaults while preserving valid settings', () => {

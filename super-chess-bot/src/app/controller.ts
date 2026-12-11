@@ -3,6 +3,7 @@ import { attachToBoard, clearArrows, setBoardOrientation } from '../board/overla
 import { resetEngine, warmEngine } from '../engine/service.js';
 import { gameHistoryTracker } from '../game/history.js';
 import { cancelGameReport, resetGameReport, runGameReport } from '../game/report/analyzer.js';
+import { engineLabel } from '../settings/schema.js';
 import { Settings } from '../settings/storage.js';
 import { getSite, readSite } from '../sites/registry.js';
 import type { GameSnapshot, SiteAdapter, SiteRead } from '../sites/types.js';
@@ -96,7 +97,8 @@ class BotController {
     resetRecovery();
     this.isActive = true;
     const generation = ++this.generation;
-    BotState.statusInfo = 'Loading Stockfish...';
+    const engineName = engineLabel(BotState.engine);
+    BotState.statusInfo = `Loading ${engineName}...`;
     ui.updateDisplay();
     try {
       await warmEngine();
@@ -109,7 +111,7 @@ class BotController {
       if (generation !== this.generation) return;
       this.stop();
       BotState.hackEnabled = false;
-      BotState.statusInfo = error instanceof Error ? error.message : 'Could not initialize Stockfish';
+      BotState.statusInfo = error instanceof Error ? error.message : `Could not initialize ${engineName}`;
       BotState.recoveryAction = 'retry';
       ui.updateDisplay();
     }
@@ -155,6 +157,11 @@ class BotController {
     cancelAnalysis();
     if (BotState.recoveryAction === 'retry') BotState.recoveryAction = null;
     this.lastFenSeen = '';
+    if (!this.isActive) {
+      void warmEngine().catch(() => {
+        // Warmup errors are surfaced when the bot is enabled.
+      });
+    }
     this.tick();
   }
 

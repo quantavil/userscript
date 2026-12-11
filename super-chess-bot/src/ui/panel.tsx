@@ -5,10 +5,18 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { BotState } from '../app/state.js';
 import { setGhostMode } from '../board/overlays.js';
-import type { CandidateLine, OpeningStyle, RecoveryAction, SettingsData, TimingMode } from '../chess/types.js';
+import type {
+  CandidateLine,
+  EngineKind,
+  OpeningStyle,
+  RecoveryAction,
+  SettingsData,
+  TimingMode,
+} from '../chess/types.js';
 import { LIVE_MULTI_PV } from '../engine/uci-client.js';
 import { gameHistoryTracker, gameMovesSignal } from '../game/history.js';
 import {
+  ENGINE_KINDS,
   MAX_BOT_POWER,
   MAX_MOVE_TIME,
   MAX_TARGET_ELO,
@@ -151,6 +159,7 @@ function writeBotState<K extends keyof PanelSettings>(key: K, value: PanelSettin
 // moved the report depth stepper is pointless and visible to the opponent.
 const SEARCH_ALTERING_SETTINGS = new Set<keyof PanelSettings>([
   'botPower',
+  'engine',
   'moveTime',
   'timingMode',
   'targetElo',
@@ -346,6 +355,17 @@ function Slider({
   );
 }
 
+const ENGINE_PRESENTATION: Record<EngineKind, { label: string; tooltip: string }> = {
+  stockfish: {
+    label: 'Stockfish 19',
+    tooltip: 'Stockfish 19 Lite WASM (~1.8 MB): strongest overall strength (>3190 UCI_Elo)',
+  },
+  julia: {
+    label: 'Julia 1.0',
+    tooltip: 'Julia 1.0 WASM (~401 KB): 984 B fractal neural eval, ~3x faster startup (~2690-2740 UCI_Elo)',
+  },
+};
+
 const TIMING_MODE_PRESENTATION: Record<TimingMode, { label: string; tooltip: string }> = {
   dynamic: {
     label: 'Dynamic',
@@ -438,6 +458,13 @@ function PanelGuide({ onClose }: { onClose?: () => void }) {
 
       <div class="panel-guide-section">
         <span class="panel-guide-heading">Move Pacing</span>
+        <div class="panel-guide-item">
+          <strong>Engine (Stockfish 19 vs Julia 1.0)</strong>
+          <p>
+            Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (401 KB, fast startup, 984 B
+            fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop.
+          </p>
+        </div>
         <div class="panel-guide-item">
           <strong>Dynamic vs Fixed Timing</strong>
           <p>
@@ -786,6 +813,25 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
               </div>
 
               <hr class="panel-section-divider" />
+
+              <div class="panel-timing-row">
+                <span class="panel-timing-label">Engine</span>
+                <div class="panel-segmented panel-timing-segmented">
+                  {ENGINE_KINDS.map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      class="panel-segment panel-timing-segment"
+                      aria-pressed={settings.engine === kind}
+                      aria-label={ENGINE_PRESENTATION[kind].label}
+                      title={ENGINE_PRESENTATION[kind].tooltip}
+                      onClick={() => updateSetting('engine', kind)}
+                    >
+                      <span>{ENGINE_PRESENTATION[kind].label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div class="panel-timing-row">
                 <span class="panel-timing-label">Timing mode</span>

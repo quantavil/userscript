@@ -10,6 +10,7 @@
 // @match        https://www.lichess.org/*
 // @match        https://chess.com/*
 // @match        https://www.chess.com/*
+// @resource     julia.wasm      https://raw.githubusercontent.com/quantavil/userscript/main/super-chess-bot/engine/julia.wasm#sha256=c71b22b9cc3e6cdc290531e17d59a5b720afee2ee5958ab6cb2aa601faa0d735
 // @resource     stockfish.js    https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js#sha256=ccb130d7ff29408531c47d859a49f91d59d4f482d05a53eb1a3231a4f624c91a
 // @resource     stockfish.wasm  https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.wasm#sha256=ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de
 // @grant        GM_getResourceText
@@ -357,6 +358,10 @@
 		"hyper-aggressive"
 	];
 	var TIMING_MODES = ["dynamic", "fixed"];
+	var ENGINE_KINDS = ["stockfish", "julia"];
+	function engineLabel(kind) {
+		return kind === "julia" ? "Julia" : "Stockfish";
+	}
 	var panelPositionSchema = object({
 		top: pipe(string(), maxLength(32)),
 		left: pipe(string(), maxLength(32))
@@ -375,6 +380,13 @@
 			persisted: true,
 			min: 1,
 			max: 30
+		},
+		{
+			key: "engine",
+			kind: "enum",
+			default: "stockfish",
+			persisted: true,
+			choices: ENGINE_KINDS
 		},
 		{
 			key: "moveTime",
@@ -2890,6 +2902,7 @@
 		pumping = false;
 		resetRequested = false;
 		chess960;
+		engineName;
 		initTimeoutMs;
 		searchTimeoutSlackMs;
 		stopTimeoutMs;
@@ -2901,6 +2914,7 @@
 			this.stopTimeoutMs = options.stopTimeoutMs ?? 2e3;
 			this.depthOnlyTimeoutMs = options.depthOnlyTimeoutMs ?? 12e4;
 			this.chess960 = options.chess960 ?? false;
+			this.engineName = options.engineName ?? "Stockfish";
 		}
 		get busy() {
 			return this.pumping || this.queue.length > 0 || this.active !== null;
@@ -3152,7 +3166,7 @@
 			try {
 				this.send("ucinewgame");
 				this.send("isready");
-				await withTimeout(waiter.promise, this.initTimeoutMs, "Stockfish reset");
+				await withTimeout(waiter.promise, this.initTimeoutMs, `${this.engineName} reset`);
 				this.resetRequested = false;
 			} catch (error) {
 				this.destroyWorker();
@@ -3191,7 +3205,7 @@
 				}).catch((error) => setup.reject(error));
 				let worker;
 				try {
-					worker = await withTimeout(setup.promise, this.initTimeoutMs, "Stockfish worker setup");
+					worker = await withTimeout(setup.promise, this.initTimeoutMs, `${this.engineName} worker setup`);
 					if (this.disposed || setupController.signal.aborted) {
 						worker.terminate();
 						throw new Error("Engine client is disposed");
@@ -3204,14 +3218,14 @@
 					if (this.setupWaiter === setup) this.setupWaiter = null;
 				}
 				worker.onmessage = (event) => this.handleMessage(String(event.data));
-				worker.onerror = (event) => this.handleError(event.error ?? new Error(event.message || "Stockfish worker error"));
+				worker.onerror = (event) => this.handleError(event.error ?? new Error(event.message || `${this.engineName} worker error`));
 				this.worker = worker;
 			}
 			const uci = deferred();
 			this.uciWaiter = uci;
 			this.send("uci");
 			try {
-				await withTimeout(uci.promise, this.initTimeoutMs, "Stockfish UCI initialization");
+				await withTimeout(uci.promise, this.initTimeoutMs, `${this.engineName} UCI initialization`);
 				if (this.disposed) throw new Error("Engine client is disposed");
 			} catch (error) {
 				this.destroyWorker();
@@ -3226,7 +3240,7 @@
 			this.send(`setoption name MultiPV value ${this.appliedMultiPv}`);
 			this.send("isready");
 			try {
-				await withTimeout(ready.promise, this.initTimeoutMs, "Stockfish readiness");
+				await withTimeout(ready.promise, this.initTimeoutMs, `${this.engineName} readiness`);
 				if (this.disposed) throw new Error("Engine client is disposed");
 				this.ready = true;
 			} catch (error) {
@@ -3261,7 +3275,7 @@
 			const untilDeadline = job.options?.deadline === void 0 ? Infinity : Math.max(0, job.options.deadline - performance.now());
 			const gracefulDeadline = untilDeadline <= budget + slack;
 			job.searchTimer = setTimeout(() => {
-				if (!gracefulDeadline) job.timeoutReason = new Error(`Stockfish search exceeded ${budget + slack} ms`);
+				if (!gracefulDeadline) job.timeoutReason = new Error(`${this.engineName} search exceeded ${budget + slack} ms`);
 				this.stopActiveSearch(job);
 			}, Math.min(budget + slack, untilDeadline));
 			const restriction = job.options?.searchMoves ? ` searchmoves ${job.options.searchMoves.join(" ")}` : "";
@@ -3286,7 +3300,7 @@
 			}
 			job.stopTimer = setTimeout(() => {
 				if (this.active !== job) return;
-				const reason = job.abortReason ?? job.timeoutReason ?? new Error("Stockfish did not return bestmove after stop");
+				const reason = job.abortReason ?? job.timeoutReason ?? new Error(`${this.engineName} did not return bestmove after stop`);
 				job.result?.reject(reason);
 				this.destroyWorker();
 			}, this.stopTimeoutMs);
@@ -3354,7 +3368,7 @@
 			this.destroyWorker();
 		}
 		send(command) {
-			if (!this.worker) throw new Error("Stockfish worker is unavailable");
+			if (!this.worker) throw new Error(`${this.engineName} worker is unavailable`);
 			this.worker.postMessage(command);
 		}
 		destroyWorker() {
@@ -3370,6 +3384,112 @@
 			} catch {}
 		}
 	};
+	function createJuliaWorkerSource() {
+		return `'use strict';
+(function() {
+  var wasmUrl = decodeURIComponent((self.location.hash || '').slice(1));
+  var exports = null;
+  var memory = null;
+  var queue = [];
+  var searching = false;
+  var channel = new MessageChannel();
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder();
+
+  function writeUtf8(str) {
+    var bytes = encoder.encode(str);
+    var ptr = exports.julia_alloc(bytes.length);
+    new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
+    return { ptr: ptr, len: bytes.length };
+  }
+
+  function callString(fn, str) {
+    var buf = writeUtf8(str);
+    try {
+      return fn(buf.ptr, buf.len);
+    } finally {
+      exports.julia_free(buf.ptr, buf.len);
+    }
+  }
+
+  function drainQueue() {
+    while (!searching && queue.length > 0 && exports) {
+      var cmd = queue.shift();
+      if (!cmd) continue;
+      if (cmd === 'quit') {
+        try { self.close(); } catch (_) {}
+        return;
+      }
+      if (cmd === 'go' || cmd.indexOf('go ') === 0) {
+        searching = true;
+        var more = callString(exports.julia_go_start, cmd);
+        if (more) {
+          channel.port2.postMessage(null);
+        } else {
+          searching = false;
+        }
+      } else {
+        callString(exports.julia_cmd, cmd);
+      }
+    }
+  }
+
+  channel.port1.onmessage = function() {
+    if (!searching || !exports) return;
+    var more = exports.julia_go_step();
+    if (more) {
+      channel.port2.postMessage(null);
+    } else {
+      searching = false;
+      drainQueue();
+    }
+  };
+
+  self.onmessage = function(event) {
+    var cmd = String(event.data || '').trim();
+    if (!cmd) return;
+    if (cmd === 'stop' || cmd === 'ponderhit') {
+      if (exports) callString(exports.julia_cmd, cmd);
+      return;
+    }
+    if (cmd === 'quit') {
+      if (exports && searching) callString(exports.julia_cmd, 'stop');
+      queue.length = 0;
+      queue.push('quit');
+      if (!searching) drainQueue();
+      return;
+    }
+    queue.push(cmd);
+    if (!searching && exports) drainQueue();
+  };
+
+  var imports = {
+    env: {
+      js_now_ms: function() { return performance.now(); },
+      js_emit: function(ptr, len) {
+        var line = decoder.decode(new Uint8Array(memory.buffer, ptr, len));
+        self.postMessage(line);
+      }
+    }
+  };
+
+  fetch(wasmUrl)
+    .then(function(res) {
+      if (!res.ok) throw new Error('Julia WASM fetch failed: ' + res.status);
+      return res.arrayBuffer();
+    })
+    .then(function(bytes) { return WebAssembly.instantiate(bytes, imports); })
+    .then(function(result) {
+      exports = result.instance.exports;
+      memory = exports.memory;
+      exports.julia_init();
+      drainQueue();
+    })
+    .catch(function(err) {
+      setTimeout(function() { throw err; }, 0);
+    });
+})();`;
+	}
 	var ResourceWorker = class {
 		worker;
 		objectUrls;
@@ -3397,13 +3517,13 @@
 			for (const objectUrl of this.objectUrls) URL.revokeObjectURL(objectUrl);
 		}
 	};
-	async function createStockfishWorker(signal) {
-		if (typeof Worker === "undefined") throw new Error("Stockfish requires browser Web Worker support");
-		if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") throw new Error("Stockfish worker resources are unavailable in this browser");
-		if (typeof GM_getResourceText !== "function" || typeof GM_getResourceURL !== "function") throw new Error("Stockfish resources are missing; check userscript @resource permissions");
-		const source = GM_getResourceText("stockfish.js");
-		const wasmUrl = GM_getResourceURL("stockfish.wasm");
-		if (typeof source !== "string" || source.length === 0 || typeof wasmUrl !== "string" || wasmUrl.length === 0) throw new Error("Stockfish JavaScript or WASM resource could not be loaded");
+	async function createResourceWorker(label, resolveJsSource, wasmResourceName, signal) {
+		if (typeof Worker === "undefined") throw new Error(`${label} requires browser Web Worker support`);
+		if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") throw new Error(`${label} worker resources are unavailable in this browser`);
+		if (typeof GM_getResourceURL !== "function") throw new Error(`${label} resources are missing; check userscript @resource permissions`);
+		const source = resolveJsSource();
+		const wasmUrl = GM_getResourceURL(wasmResourceName);
+		if (typeof source !== "string" || source.length === 0 || typeof wasmUrl !== "string" || wasmUrl.length === 0) throw new Error(`${label} JavaScript or WASM resource could not be loaded`);
 		let wasmObjectUrl;
 		let workerObjectUrl;
 		try {
@@ -3419,35 +3539,51 @@
 			if (workerObjectUrl) URL.revokeObjectURL(workerObjectUrl);
 			if (wasmObjectUrl) URL.revokeObjectURL(wasmObjectUrl);
 			const detail = error instanceof Error ? `: ${error.message}` : "";
-			throw new Error(`Stockfish worker could not start${detail}`);
+			throw new Error(`${label} worker could not start${detail}`);
 		}
+	}
+	function createStockfishWorker(signal) {
+		if (typeof Worker === "undefined") return Promise.reject(new Error("Stockfish requires browser Web Worker support"));
+		if (typeof GM_getResourceText !== "function") return Promise.reject(new Error("Stockfish resources are missing; check userscript @resource permissions"));
+		return createResourceWorker("Stockfish", () => GM_getResourceText("stockfish.js"), "stockfish.wasm", signal);
+	}
+	function createJuliaWorker(signal) {
+		return createResourceWorker("Julia", createJuliaWorkerSource, "julia.wasm", signal);
+	}
+	function workerFactoryFor(kind) {
+		return kind === "julia" ? createJuliaWorker : createStockfishWorker;
 	}
 	var EngineWorkerClient = class {
 		currentChess960 = false;
-		client = new UciClient(createStockfishWorker);
-		async ensureEngine(chess960 = false) {
-			if (this.currentChess960 !== chess960) {
+		currentEngine = settingsModel.engine;
+		client = new UciClient(workerFactoryFor(this.currentEngine), { engineName: engineLabel(this.currentEngine) });
+		async ensureEngine(chess960 = false, engineKind = settingsModel.engine) {
+			if (this.currentChess960 !== chess960 || this.currentEngine !== engineKind) {
 				this.cancelPonder();
 				this.client.dispose();
 				this.currentChess960 = chess960;
-				this.client = new UciClient(createStockfishWorker, { chess960 });
+				this.currentEngine = engineKind;
+				this.client = new UciClient(workerFactoryFor(engineKind), {
+					chess960,
+					engineName: engineLabel(engineKind)
+				});
 			}
 			const client = this.client;
 			await client.warm();
 			if (client !== this.client) throw new Error("Engine request was replaced");
 			return client;
 		}
-		warm() {
-			return this.client.warm();
+		async warm(engineKind = settingsModel.engine) {
+			await this.ensureEngine(this.currentChess960, engineKind);
 		}
 		async analyze(fen, depth, timeLimit, signal, history, slackMs, variant, multiPv, legalMoves, onDepthComplete, options) {
 			if (signal?.aborted) throw new DOMException("Search aborted", "AbortError");
 			const definition = getVariantDefinition(variant);
 			if (!definition) throw new Error(`Unknown variant: ${variant}`);
-			return (await this.ensureEngine(definition.chess960)).analyze(fen, depth, timeLimit, signal, history, slackMs, multiPv, legalMoves, onDepthComplete, options);
+			return (await this.ensureEngine(definition.chess960, settingsModel.engine)).analyze(fen, depth, timeLimit, signal, history, slackMs, multiPv, legalMoves, onDepthComplete, options);
 		}
 		ponder(fen, depth, history) {
-			if (!fen || this.client.busy) return false;
+			if (!fen || this.client.busy || this.currentEngine !== settingsModel.engine) return false;
 			const promise = this.client.ponder(fen, depth, void 0, history);
 			if (!promise) return false;
 			promise.catch(() => {});
@@ -6824,7 +6960,7 @@
 			]
 		});
 	}
-	var ROUTINE_STATUS = /^(?:Bot disabled|Preparing Stockfish|Loading Stockfish|Analyzing|Pondering|Submitting move|Move confirmed|Waiting for opponent|Waiting for board|Ready ·|Resuming\.\.\.)/;
+	var ROUTINE_STATUS = /^(?:Bot disabled|Preparing (?:Stockfish|Julia)|Loading (?:Stockfish|Julia)|Analyzing|Pondering|Submitting move|Move confirmed|Waiting for opponent|Waiting for board|Ready ·|Resuming\.\.\.)/;
 	var ERROR_STATUS = /error|failed|unavailable|not confirmed|crashed/i;
 	var WORKING_STATUS = /loading|analyz|ponder|submitting|resuming/i;
 	function isRoutineStatus(status) {
@@ -6917,6 +7053,7 @@
 	}
 	var SEARCH_ALTERING_SETTINGS = new Set([
 		"botPower",
+		"engine",
 		"moveTime",
 		"timingMode",
 		"targetElo",
@@ -7068,6 +7205,16 @@
 			]
 		});
 	}
+	var ENGINE_PRESENTATION = {
+		stockfish: {
+			label: "Stockfish 19",
+			tooltip: "Stockfish 19 Lite WASM (~1.8 MB): strongest overall strength (>3190 UCI_Elo)"
+		},
+		julia: {
+			label: "Julia 1.0",
+			tooltip: "Julia 1.0 WASM (~401 KB): 984 B fractal neural eval, ~3x faster startup (~2690-2740 UCI_Elo)"
+		}
+	};
 	var TIMING_MODE_PRESENTATION = {
 		dynamic: {
 			label: "Dynamic",
@@ -7164,6 +7311,10 @@
 						u("span", {
 							class: "panel-guide-heading",
 							children: "Move Pacing"
+						}),
+						u("div", {
+							class: "panel-guide-item",
+							children: [u("strong", { children: "Engine (Stockfish 19 vs Julia 1.0)" }), u("p", { children: "Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (401 KB, fast startup, 984 B fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop." })]
 						}),
 						u("div", {
 							class: "panel-guide-item",
@@ -7510,6 +7661,24 @@
 								]
 							}),
 							u("hr", { class: "panel-section-divider" }),
+							u("div", {
+								class: "panel-timing-row",
+								children: [u("span", {
+									class: "panel-timing-label",
+									children: "Engine"
+								}), u("div", {
+									class: "panel-segmented panel-timing-segmented",
+									children: ENGINE_KINDS.map((kind) => u("button", {
+										type: "button",
+										class: "panel-segment panel-timing-segment",
+										"aria-pressed": settings.engine === kind,
+										"aria-label": ENGINE_PRESENTATION[kind].label,
+										title: ENGINE_PRESENTATION[kind].tooltip,
+										onClick: () => updateSetting("engine", kind),
+										children: u("span", { children: ENGINE_PRESENTATION[kind].label })
+									}, kind))
+								})]
+							}),
 							u("div", {
 								class: "panel-timing-row",
 								children: [u("span", {
@@ -10599,7 +10768,8 @@
 			resetRecovery();
 			this.isActive = true;
 			const generation = ++this.generation;
-			BotState.statusInfo = "Loading Stockfish...";
+			const engineName = engineLabel(BotState.engine);
+			BotState.statusInfo = `Loading ${engineName}...`;
 			ui.updateDisplay();
 			try {
 				await warmEngine();
@@ -10612,7 +10782,7 @@
 				if (generation !== this.generation) return;
 				this.stop();
 				BotState.hackEnabled = false;
-				BotState.statusInfo = error instanceof Error ? error.message : "Could not initialize Stockfish";
+				BotState.statusInfo = error instanceof Error ? error.message : `Could not initialize ${engineName}`;
 				BotState.recoveryAction = "retry";
 				ui.updateDisplay();
 			}
@@ -10655,6 +10825,7 @@
 			cancelAnalysis();
 			if (BotState.recoveryAction === "retry") BotState.recoveryAction = null;
 			this.lastFenSeen = "";
+			if (!this.isActive) warmEngine().catch(() => {});
 			this.tick();
 		}
 		recover() {
@@ -10853,8 +11024,9 @@
 				ui.updateDisplay();
 				return;
 			}
+			const engineName = engineLabel(BotState.engine);
 			if (!BotState.hackEnabled) {
-				BotState.statusInfo = "Preparing Stockfish...";
+				BotState.statusInfo = `Preparing ${engineName}...`;
 				ui.updateDisplay();
 			}
 			warmEngine().then(() => {
@@ -10863,7 +11035,7 @@
 				ui.updateDisplay();
 			}, (error) => {
 				if (BotState.hackEnabled) return;
-				BotState.statusInfo = error instanceof Error ? `Stockfish warmup failed: ${error.message}` : "Stockfish warmup failed";
+				BotState.statusInfo = error instanceof Error ? `${engineName} warmup failed: ${error.message}` : `${engineName} warmup failed`;
 				ui.updateDisplay();
 			});
 		} catch (error) {

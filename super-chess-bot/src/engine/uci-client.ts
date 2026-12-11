@@ -32,6 +32,7 @@ interface UciClientOptions {
   /** Wall-clock ceiling for a depth-driven search, which carries no `movetime`. */
   depthOnlyTimeoutMs?: number;
   chess960?: boolean;
+  engineName?: string;
 }
 
 interface Deferred<T> {
@@ -284,6 +285,7 @@ export class UciClient {
   private pumping = false;
   private resetRequested = false;
   private readonly chess960: boolean;
+  private readonly engineName: string;
 
   private readonly initTimeoutMs: number;
   private readonly searchTimeoutSlackMs: number;
@@ -299,6 +301,7 @@ export class UciClient {
     this.stopTimeoutMs = options.stopTimeoutMs ?? UCI_STOP_TIMEOUT_MS;
     this.depthOnlyTimeoutMs = options.depthOnlyTimeoutMs ?? UCI_DEPTH_ONLY_TIMEOUT_MS;
     this.chess960 = options.chess960 ?? false;
+    this.engineName = options.engineName ?? 'Stockfish';
   }
 
   get busy(): boolean {
@@ -652,7 +655,7 @@ export class UciClient {
     try {
       this.send('ucinewgame');
       this.send('isready');
-      await withTimeout(waiter.promise, this.initTimeoutMs, 'Stockfish reset');
+      await withTimeout(waiter.promise, this.initTimeoutMs, `${this.engineName} reset`);
       this.resetRequested = false;
     } catch (error) {
       this.destroyWorker();
@@ -699,7 +702,7 @@ export class UciClient {
         .catch((error: unknown) => setup.reject(error));
       let worker: UciWorkerLike;
       try {
-        worker = await withTimeout(setup.promise, this.initTimeoutMs, 'Stockfish worker setup');
+        worker = await withTimeout(setup.promise, this.initTimeoutMs, `${this.engineName} worker setup`);
         if (this.disposed || setupController.signal.aborted) {
           worker.terminate();
           throw new Error('Engine client is disposed');
@@ -712,7 +715,8 @@ export class UciClient {
         if (this.setupWaiter === setup) this.setupWaiter = null;
       }
       worker.onmessage = (event) => this.handleMessage(String(event.data));
-      worker.onerror = (event) => this.handleError(event.error ?? new Error(event.message || 'Stockfish worker error'));
+      worker.onerror = (event) =>
+        this.handleError(event.error ?? new Error(event.message || `${this.engineName} worker error`));
       this.worker = worker;
     }
 
@@ -720,7 +724,7 @@ export class UciClient {
     this.uciWaiter = uci;
     this.send('uci');
     try {
-      await withTimeout(uci.promise, this.initTimeoutMs, 'Stockfish UCI initialization');
+      await withTimeout(uci.promise, this.initTimeoutMs, `${this.engineName} UCI initialization`);
       if (this.disposed) throw new Error('Engine client is disposed');
     } catch (error) {
       this.destroyWorker();
@@ -736,7 +740,7 @@ export class UciClient {
     this.send(`setoption name MultiPV value ${this.appliedMultiPv}`);
     this.send('isready');
     try {
-      await withTimeout(ready.promise, this.initTimeoutMs, 'Stockfish readiness');
+      await withTimeout(ready.promise, this.initTimeoutMs, `${this.engineName} readiness`);
       if (this.disposed) throw new Error('Engine client is disposed');
       this.ready = true;
     } catch (error) {
@@ -781,7 +785,7 @@ export class UciClient {
     const gracefulDeadline = untilDeadline <= budget + slack;
     job.searchTimer = setTimeout(
       () => {
-        if (!gracefulDeadline) job.timeoutReason = new Error(`Stockfish search exceeded ${budget + slack} ms`);
+        if (!gracefulDeadline) job.timeoutReason = new Error(`${this.engineName} search exceeded ${budget + slack} ms`);
         this.stopActiveSearch(job);
       },
       Math.min(budget + slack, untilDeadline),
@@ -810,7 +814,8 @@ export class UciClient {
     }
     job.stopTimer = setTimeout(() => {
       if (this.active !== job) return;
-      const reason = job.abortReason ?? job.timeoutReason ?? new Error('Stockfish did not return bestmove after stop');
+      const reason =
+        job.abortReason ?? job.timeoutReason ?? new Error(`${this.engineName} did not return bestmove after stop`);
       job.result?.reject(reason);
       this.destroyWorker();
     }, this.stopTimeoutMs);
@@ -879,7 +884,7 @@ export class UciClient {
   }
 
   private send(command: string): void {
-    if (!this.worker) throw new Error('Stockfish worker is unavailable');
+    if (!this.worker) throw new Error(`${this.engineName} worker is unavailable`);
     this.worker.postMessage(command);
   }
 

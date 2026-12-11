@@ -1,5 +1,8 @@
-import type { MultiPvLine } from '../chess/types.js';
+import type { EngineKind, MultiPvLine } from '../chess/types.js';
 import { getVariantDefinition } from '../chess/variants.js';
+import { settingsModel } from '../settings/model.js';
+import { engineLabel } from '../settings/schema.js';
+import { createJuliaWorkerSource } from './julia-worker.js';
 import {
   type AnalysisResult,
   type PositionHistory,
@@ -40,22 +43,26 @@ class ResourceWorker implements UciWorkerLike {
   }
 }
 
-async function createStockfishWorker(signal: AbortSignal): Promise<UciWorkerLike> {
+async function createResourceWorker(
+  label: string,
+  resolveJsSource: () => string,
+  wasmResourceName: string,
+  signal: AbortSignal,
+): Promise<UciWorkerLike> {
   if (typeof Worker === 'undefined') {
-    throw new Error('Stockfish requires browser Web Worker support');
+    throw new Error(`${label} requires browser Web Worker support`);
   }
   if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-    throw new Error('Stockfish worker resources are unavailable in this browser');
+    throw new Error(`${label} worker resources are unavailable in this browser`);
+  }
+  if (typeof GM_getResourceURL !== 'function') {
+    throw new Error(`${label} resources are missing; check userscript @resource permissions`);
   }
 
-  if (typeof GM_getResourceText !== 'function' || typeof GM_getResourceURL !== 'function') {
-    throw new Error('Stockfish resources are missing; check userscript @resource permissions');
-  }
-
-  const source = GM_getResourceText('stockfish.js');
-  const wasmUrl = GM_getResourceURL('stockfish.wasm');
+  const source = resolveJsSource();
+  const wasmUrl = GM_getResourceURL(wasmResourceName);
   if (typeof source !== 'string' || source.length === 0 || typeof wasmUrl !== 'string' || wasmUrl.length === 0) {
-    throw new Error('Stockfish JavaScript or WASM resource could not be loaded');
+    throw new Error(`${label} JavaScript or WASM resource could not be loaded`);
   }
 
   let wasmObjectUrl: string | undefined;
@@ -74,20 +81,45 @@ async function createStockfishWorker(signal: AbortSignal): Promise<UciWorkerLike
     if (workerObjectUrl) URL.revokeObjectURL(workerObjectUrl);
     if (wasmObjectUrl) URL.revokeObjectURL(wasmObjectUrl);
     const detail = error instanceof Error ? `: ${error.message}` : '';
-    throw new Error(`Stockfish worker could not start${detail}`);
+    throw new Error(`${label} worker could not start${detail}`);
   }
+}
+
+function createStockfishWorker(signal: AbortSignal): Promise<UciWorkerLike> {
+  if (typeof Worker === 'undefined') {
+    return Promise.reject(new Error('Stockfish requires browser Web Worker support'));
+  }
+  if (typeof GM_getResourceText !== 'function') {
+    return Promise.reject(new Error('Stockfish resources are missing; check userscript @resource permissions'));
+  }
+  return createResourceWorker('Stockfish', () => GM_getResourceText('stockfish.js'), 'stockfish.wasm', signal);
+}
+
+function createJuliaWorker(signal: AbortSignal): Promise<UciWorkerLike> {
+  return createResourceWorker('Julia', createJuliaWorkerSource, 'julia.wasm', signal);
+}
+
+function workerFactoryFor(kind: EngineKind): (signal: AbortSignal) => Promise<UciWorkerLike> {
+  return kind === 'julia' ? createJuliaWorker : createStockfishWorker;
 }
 
 class EngineWorkerClient {
   private currentChess960 = false;
-  private client = new UciClient(createStockfishWorker);
+  private currentEngine: EngineKind = settingsModel.engine;
+  private client = new UciClient(workerFactoryFor(this.currentEngine), {
+    engineName: engineLabel(this.currentEngine),
+  });
 
-  async ensureEngine(chess960 = false): Promise<UciClient> {
-    if (this.currentChess960 !== chess960) {
+  async ensureEngine(chess960 = false, engineKind: EngineKind = settingsModel.engine): Promise<UciClient> {
+    if (this.currentChess960 !== chess960 || this.currentEngine !== engineKind) {
       this.cancelPonder();
       this.client.dispose();
       this.currentChess960 = chess960;
-      this.client = new UciClient(createStockfishWorker, { chess960 });
+      this.currentEngine = engineKind;
+      this.client = new UciClient(workerFactoryFor(engineKind), {
+        chess960,
+        engineName: engineLabel(engineKind),
+      });
     }
     const client = this.client;
     await client.warm();
@@ -97,8 +129,8 @@ class EngineWorkerClient {
     return client;
   }
 
-  warm(): Promise<void> {
-    return this.client.warm();
+  async warm(engineKind: EngineKind = settingsModel.engine): Promise<void> {
+    await this.ensureEngine(this.currentChess960, engineKind);
   }
 
   async analyze(
@@ -118,7 +150,7 @@ class EngineWorkerClient {
     const definition = getVariantDefinition(variant);
     if (!definition) throw new Error(`Unknown variant: ${variant}`);
     // UciClient promotes an exact match or cancels a miss before queuing search.
-    const client = await this.ensureEngine(definition.chess960);
+    const client = await this.ensureEngine(definition.chess960, settingsModel.engine);
     return client.analyze(
       fen,
       depth,
@@ -134,7 +166,7 @@ class EngineWorkerClient {
   }
 
   ponder(fen: string, depth: number, history?: PositionHistory): boolean {
-    if (!fen || this.client.busy) return false;
+    if (!fen || this.client.busy || this.currentEngine !== settingsModel.engine) return false;
     const promise = this.client.ponder(fen, depth, undefined, history);
     if (!promise) return false;
     void promise.catch(() => {

@@ -10,7 +10,7 @@ export type StatusTone = 'error' | 'working' | 'ready' | 'idle';
 
 /** Routine progress statuses that should not be written to the activity log. */
 const ROUTINE_STATUS =
-  /^(?:Bot disabled|Preparing Stockfish|Loading Stockfish|Analyzing|Pondering|Submitting move|Move confirmed|Waiting for opponent|Waiting for board|Ready ·|Resuming\.\.\.)/;
+  /^(?:Bot disabled|Preparing (?:Stockfish|Julia)|Loading (?:Stockfish|Julia)|Analyzing|Pondering|Submitting move|Move confirmed|Waiting for opponent|Waiting for board|Ready ·|Resuming\.\.\.)/;
 
 const ERROR_STATUS = /error|failed|unavailable|not confirmed|crashed/i;
 
