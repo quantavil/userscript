@@ -390,3 +390,16 @@ it('finishes the supplied 52-ply game when the final engine response has no PV',
     warn.mockRestore();
   }
 });
+
+it('forwards the requested report engine and separates cache entries per engine', async () => {
+  analyze.mockResolvedValue({ evaluation: { cp: 0 } });
+  const moves = [move(1, 'w', 'e2e4', 'e4', AFTER_E4)];
+
+  await runGameReport(moves, START_FEN, 'engine-cache', 18, false, { engine: 'stockfish' });
+  expect(analyze).toHaveBeenCalledTimes(2);
+  expect(analyze.mock.calls[0]?.[10]).toEqual({ engine: 'stockfish' });
+
+  await runGameReport(moves, START_FEN, 'engine-cache', 18, false, { engine: 'julia' });
+  expect(analyze).toHaveBeenCalledTimes(4);
+  expect(analyze.mock.calls[2]?.[10]).toEqual({ engine: 'julia' });
+});

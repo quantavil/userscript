@@ -60,6 +60,8 @@ describe('the settings field table', () => {
       else expect(spec.choices, spec.key).toContain(spec.default);
     }
     expect(DEFAULT_SETTINGS.hackEnabled).toBe(false);
+    expect(DEFAULT_SETTINGS.gameReport).toBe(false);
+    expect(DEFAULT_SETTINGS.reportEngine).toBe('stockfish');
     expect(DEFAULT_SETTINGS.menuPosition).toBeNull();
   });
 });
@@ -275,11 +277,22 @@ describe('Settings.save', () => {
 
     BotState.botPower = 12;
     BotState.reportDepth = 11;
-    BotState.gameReport = false;
+    BotState.gameReport = true;
+    BotState.reportEngine = 'julia';
     Settings.save();
     await vi.advanceTimersByTimeAsync(250);
 
     resetSettingsModel();
-    expect(Settings.load()).toMatchObject({ botPower: 12, reportDepth: 11, gameReport: false });
+    expect(Settings.load()).toMatchObject({
+      botPower: 12,
+      reportDepth: 11,
+      gameReport: true,
+      reportEngine: 'julia',
+    });
+  });
+
+  it('rejects unknown reportEngine enum values and falls back to stockfish', () => {
+    expect(loadStoredSettings('{"reportEngine":"fairy"}')?.reportEngine).toBe('stockfish');
+    expect(loadStoredSettings('{"reportEngine":"julia"}')?.reportEngine).toBe('julia');
   });
 });

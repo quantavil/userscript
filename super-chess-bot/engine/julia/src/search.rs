@@ -1849,6 +1849,8 @@ pub struct IterativeSession {
     root_moves: Vec<Move>,
     eff_multi_pv: usize,
     depth: i32,
+    pv_idx: usize,
+    lines: Vec<(Move, i32, usize, Vec<Move>)>,
     best_move: Move,
     best_score: i32,
     prev_score: i32,
@@ -1883,6 +1885,8 @@ impl IterativeSession {
             root_moves,
             eff_multi_pv,
             depth: 1,
+            pv_idx: 0,
+            lines: Vec::with_capacity(eff_multi_pv),
             best_move: Move::NULL,
             best_score,
             prev_score: 0,
@@ -1902,25 +1906,28 @@ impl IterativeSession {
             return false;
         }
         let depth = self.depth;
+        let step_start = Clock::now();
 
-        // Lazy SMP thread depth diversity: stagger helper threads across complementary depths
-        if self.searcher.thread_id > 0 && depth > 1 {
-            let period = 2 + (self.searcher.thread_id % 3) as i32;
-            let phase = (self.searcher.thread_id / 3) as i32;
-            if (depth + phase) % period == 0 && depth < self.searcher.limits.max_depth {
-                self.depth += 1;
-                return true;
+        if self.pv_idx == 0 {
+            // Lazy SMP thread depth diversity: stagger helper threads across complementary depths
+            if self.searcher.thread_id > 0 && depth > 1 {
+                let period = 2 + (self.searcher.thread_id % 3) as i32;
+                let phase = (self.searcher.thread_id / 3) as i32;
+                if (depth + phase) % period == 0 && depth < self.searcher.limits.max_depth {
+                    self.depth += 1;
+                    return true;
+                }
             }
+
+            self.searcher.root_excluded.clear();
+            if self.searcher.thread_id == 0 {
+                self.searcher.root_nodes.fill(0);
+            }
+            self.lines.clear();
         }
 
-        self.searcher.root_excluded.clear();
-        if self.searcher.thread_id == 0 {
-            self.searcher.root_nodes.fill(0);
-        }
-
-        let mut lines: Vec<(Move, i32, usize, Vec<Move>)> = Vec::with_capacity(self.eff_multi_pv);
-
-        for pv_idx in 0..self.eff_multi_pv {
+        while self.pv_idx < self.eff_multi_pv {
+            let pv_idx = self.pv_idx;
             self.searcher.seldepth = 0;
             self.searcher.skip_root_tt = pv_idx > 0;
             self.searcher.pv_len[0] = 0;
@@ -1957,13 +1964,15 @@ impl IterativeSession {
 
             if self.searcher.stopped {
                 // Keep best_move from pv_idx == 0 on depth 1 if nothing completed yet.
-                if self.best_move == Move::NULL && pv_idx > 0 && !lines.is_empty() {
-                    self.best_move = lines[0].0;
-                    self.best_score = lines[0].1;
+                if self.best_move == Move::NULL && pv_idx > 0 && !self.lines.is_empty() {
+                    self.best_move = self.lines[0].0;
+                    self.best_score = self.lines[0].1;
                     self.searcher.completed_depth = depth;
                 }
                 self.searcher.skip_root_tt = false;
                 self.searcher.root_excluded.clear();
+                self.lines.clear();
+                self.pv_idx = 0;
                 self.finished = true;
                 return false;
             }
@@ -1972,11 +1981,20 @@ impl IterativeSession {
                 let mv = self.searcher.pv_table[0][0];
                 let pv_moves: Vec<Move> = self.searcher.pv_table[0][..self.searcher.pv_len[0]].to_vec();
                 self.searcher.root_excluded.push(mv);
-                lines.push((mv, score, self.searcher.seldepth, pv_moves));
+                self.lines.push((mv, score, self.searcher.seldepth, pv_moves));
+            }
+            self.pv_idx += 1;
+
+            // Yield between Multi-PV legs on WASM when a leg exceeds 12 ms so stop/ponderhit stays responsive.
+            if self.pv_idx < self.eff_multi_pv && cfg!(target_arch = "wasm32") && step_start.elapsed_ms() >= 12 {
+                return true;
             }
         }
+
+        self.pv_idx = 0;
         self.searcher.skip_root_tt = false;
         self.searcher.root_excluded.clear();
+        let mut lines = std::mem::take(&mut self.lines);
 
         if lines.is_empty() {
             self.finished = true;

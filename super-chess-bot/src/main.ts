@@ -40,7 +40,8 @@ async function init(): Promise<void> {
       ui.updateDisplay();
       return;
     }
-    const engineName = engineLabel(BotState.engine);
+    const initialEngine = BotState.engine;
+    const engineName = engineLabel(initialEngine);
     if (!BotState.hackEnabled) {
       BotState.statusInfo = `Preparing ${engineName}...`;
       ui.updateDisplay();
@@ -48,6 +49,7 @@ async function init(): Promise<void> {
     // Pay the WASM download and compilation cost before the game clock starts.
     void warmEngine().then(
       () => {
+        controller.markEngineWarmed?.(initialEngine);
         if (BotState.hackEnabled) return;
         BotState.statusInfo = 'Ready';
         ui.updateDisplay();

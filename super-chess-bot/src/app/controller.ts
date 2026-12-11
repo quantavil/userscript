@@ -1,9 +1,10 @@
 import { onBoardInput } from '../board/input.js';
 import { attachToBoard, clearArrows, setBoardOrientation } from '../board/overlays.js';
+import type { EngineKind } from '../chess/types.js';
 import { resetEngine, warmEngine } from '../engine/service.js';
 import { gameHistoryTracker } from '../game/history.js';
 import { cancelGameReport, resetGameReport, runGameReport } from '../game/report/analyzer.js';
-import { engineLabel } from '../settings/schema.js';
+import { engineDisplayName, engineLabel } from '../settings/schema.js';
 import { Settings } from '../settings/storage.js';
 import { getSite, readSite } from '../sites/registry.js';
 import type { GameSnapshot, SiteAdapter, SiteRead } from '../sites/types.js';
@@ -31,6 +32,8 @@ class BotController {
   private interval: ReturnType<typeof setInterval> | null = null;
   private generation = 0;
   private reportGeneration = 0;
+  private engineWarmGeneration = 0;
+  private warmedEngine: EngineKind | null = null;
   private automaticReportSuppressed = false;
   private ready = false;
   private waitingKey: string | null = null;
@@ -86,10 +89,26 @@ class BotController {
     }
   }
 
+  markEngineWarmed(engine: EngineKind): void {
+    this.warmedEngine = engine;
+  }
+
+  private async warmSelectedEngine(logSwitch: boolean): Promise<void> {
+    const targetEngine = BotState.engine;
+    const warmGen = ++this.engineWarmGeneration;
+    await warmEngine();
+    if (warmGen !== this.engineWarmGeneration || BotState.engine !== targetEngine) return;
+    const changed = this.warmedEngine !== targetEngine;
+    this.warmedEngine = targetEngine;
+    if (logSwitch && changed) {
+      ui.log?.(`Switched engine to ${engineDisplayName(targetEngine)}`, 'engine');
+    }
+  }
+
   async start(): Promise<void> {
     this.init();
     if (!BotState.hackEnabled) {
-      await warmEngine();
+      await this.warmSelectedEngine(false);
       return;
     }
     if (this.isActive) return;
@@ -101,7 +120,7 @@ class BotController {
     BotState.statusInfo = `Loading ${engineName}...`;
     ui.updateDisplay();
     try {
-      await warmEngine();
+      await this.warmSelectedEngine(this.warmedEngine !== null);
       if (!this.isActive || generation !== this.generation || !BotState.hackEnabled) return;
       this.ready = true;
       BotState.recoveryAction = null;
@@ -157,8 +176,9 @@ class BotController {
     cancelAnalysis();
     if (BotState.recoveryAction === 'retry') BotState.recoveryAction = null;
     this.lastFenSeen = '';
-    if (!this.isActive) {
-      void warmEngine().catch(() => {
+    const engineChanged = this.warmedEngine !== BotState.engine;
+    if (!this.isActive || engineChanged) {
+      void this.warmSelectedEngine(engineChanged).catch(() => {
         // Warmup errors are surfaced when the bot is enabled.
       });
     }
@@ -220,7 +240,7 @@ class BotController {
       snapshot.gameId,
       BotState.reportDepth,
       force,
-      { variant: snapshot.variant, isEligible },
+      { variant: snapshot.variant, engine: BotState.reportEngine, isEligible },
     );
   }
 

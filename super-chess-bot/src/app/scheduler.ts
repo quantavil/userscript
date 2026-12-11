@@ -29,7 +29,7 @@ import { isTablebaseEligible, lookupTablebase, type TablebaseResponse } from '..
 import { selectThrottledMove } from '../engine/throttle.js';
 import { calculateMoveDelay } from '../engine/timing.js';
 import { confirmSiteMove, type MoveConfirmation } from '../game/confirmation.js';
-import { MAX_TARGET_ELO } from '../settings/schema.js';
+import { engineLabel, MAX_TARGET_ELO } from '../settings/schema.js';
 import { scoreToDisplay } from '../shared/utils.js';
 import { getSite } from '../sites/registry.js';
 import type { GameSnapshot, MoveRequest, SiteAdapter } from '../sites/types.js';
@@ -273,6 +273,20 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
     let best: BestLine | null = null;
     let isTablebase = false;
     let tbDisplay = '';
+    const searchEngine = BotState.engine;
+    const baseArmedEntries =
+      kind !== 'main' && !madman && BotState.premove && armedPremove
+        ? Array.from(armedPremove.byExpectedFen.entries())
+        : [];
+    const mergeOpponentPremove = (lines: MultiPvLine[]) => {
+      const armed = selectOpponentTurnPremove(fen, lines, snapshot.variant);
+      if (!armed) return;
+      const merged = new Map(baseArmedEntries);
+      for (const [k, v] of armed.byExpectedFen) {
+        merged.set(k, v);
+      }
+      armedPremove = { byExpectedFen: merged };
+    };
 
     if (premoveHit && premoveMove) {
       result = {
@@ -324,18 +338,7 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
       const onDepth =
         kind !== 'main' && !madman && BotState.premove
           ? (depth: number, lines: MultiPvLine[]) => {
-              if (depth >= 1) {
-                const armed = selectOpponentTurnPremove(fen, lines, snapshot.variant);
-                if (armed) {
-                  if (!armedPremove) {
-                    armedPremove = armed;
-                  } else {
-                    for (const [k, v] of armed.byExpectedFen) {
-                      armedPremove.byExpectedFen.set(k, v);
-                    }
-                  }
-                }
-              }
+              if (depth >= 4) mergeOpponentPremove(lines);
             }
           : undefined;
 
@@ -446,17 +449,8 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
       }
     }
     if (kind !== 'main') {
-      if (!madman && BotState.premove && result.multiPv && result.multiPv.length > 0) {
-        const armed = selectOpponentTurnPremove(fen, result.multiPv, snapshot.variant);
-        if (armed) {
-          if (!armedPremove) {
-            armedPremove = armed;
-          } else {
-            for (const [k, v] of armed.byExpectedFen) {
-              armedPremove.byExpectedFen.set(k, v);
-            }
-          }
-        }
+      if (!madman && BotState.premove && result.multiPv && result.multiPv.length > 0 && result.depth >= 4) {
+        mergeOpponentPremove(result.multiPv);
       }
       const predicted = predictFen(fen, best.uci, snapshot.variant);
       if (predicted) {
@@ -515,7 +509,10 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
     }
 
     if (!madman && BotState.premove && !premoveHit && !isTablebase && best.multiPv && best.multiPv.length > 0) {
-      const chainResult = selectOwnTurnChainPremove(fen, best.multiPv, snapshot.variant);
+      const shieldedThrottle =
+        BotState.targetElo > 0 && BotState.targetElo < MAX_TARGET_ELO && Boolean(BotState.blunderShield);
+      const chainLines = shieldedThrottle ? [best.multiPv[0]] : best.multiPv;
+      const chainResult = selectOwnTurnChainPremove(fen, chainLines, snapshot.variant);
       if (chainResult.bestMoveUci && chainResult.bestMoveUci !== best.uci) {
         best.uci = chainResult.bestMoveUci;
         const matchingPv = best.multiPv.find((line) => line.uci === chainResult.bestMoveUci);
@@ -600,7 +597,7 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
         ? `Ready · Book · ${Math.round(performance.now() - started)} ms`
         : isTablebase
           ? `Ready · Tablebase · ${Math.round(performance.now() - started)} ms`
-          : `Ready · D${result.depth} · ${Math.round(performance.now() - started)} ms`;
+          : `Ready · D${result.depth} · ${Math.round(performance.now() - started)} ms · ${engineLabel(searchEngine)}`;
 
     if (madman && !isTablebase) {
       BotState.statusInfo += ` · Madman${madmanPremove ? ` · ${madmanPremove.source}` : ''}${madmanLoss > 0 ? ` · -${Math.round(madmanLoss)} cp` : ''}${madmanVerified ? ' · bait checked' : ''}`;

@@ -49,6 +49,7 @@ export interface BotState {
   autoRetry: boolean;
   premove: boolean;
   gameReport: boolean;
+  reportEngine: EngineKind;
   reportDepth: number;
   multiPvLines?: CandidateLine[];
   evalHistory?: number[];
@@ -73,6 +74,7 @@ export type PreferenceKey =
   | 'autoRetry'
   | 'premove'
   | 'gameReport'
+  | 'reportEngine'
   | 'reportDepth';
 
 export type PanelPosition = { top: string; left: string };

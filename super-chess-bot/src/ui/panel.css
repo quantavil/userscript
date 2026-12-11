@@ -1041,7 +1041,7 @@
 
 .panel-report-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
@@ -1053,9 +1053,21 @@
   letter-spacing: 0.01em;
 }
 
-.panel-report-note {
-  color: var(--muted);
-  font-size: 10px;
+.panel-report-engine-segmented {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.panel-report-engine-btn {
+  padding: 2px 8px;
+  min-height: 22px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.panel-report-engine-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .panel-report-error {

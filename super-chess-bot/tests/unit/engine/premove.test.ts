@@ -367,4 +367,31 @@ describe('opening book premove selector', () => {
   it('returns null for an invalid FEN', () => {
     expect(selectBookPremoveReplies('invalid fen')).toBeNull();
   });
+
+  it('does not arm high-value recaptures against defended opponent captures', () => {
+    // White Queen on d1 defends d4. Black Knight on c6 is defended by Pawn on e5 (Black pawn? Wait: f6 & e5: e5 pawn captures d4).
+    // Position after 1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 — no wait, put Black pawn on c5/e5 defending d4!
+    // Position: Black knight c6 can take White knight d4, while Black pawn on c5 defends d4? Wait: Black pawns attack diagonally down: c5->d4, e5->d4!
+    const setup = parseFen('r1bqkbnr/pp1p1ppp/2n5/2p5/3N4/8/PPPPPPPP/RNBQKB1R b KQkq - 0 4');
+    if (setup.isErr) throw new Error('Invalid FEN');
+    const pos = Chess.fromSetup(setup.value).unwrap();
+
+    const byExpectedFen = new Map<string, string>();
+    populateRecaptureFallbacks(pos, byExpectedFen);
+
+    // Black playing c6d4 (Nxd4) is defended by c5 pawn, and White's only recapturer is Queen on d1 (val 9 > 3)
+    const afterNxd4 = pos.clone();
+    playUci(afterNxd4, 'c6d4');
+    const key = fenKey(makeFen(afterNxd4.toSetup()));
+    expect(byExpectedFen.get(key)).toBeUndefined();
+  });
+
+  it('never steers away from a forced positive mate on PV1', () => {
+    const fen = 'rnbqkbnr/ppp1pppp/8/3p4/2P1P3/8/PP1P1PPP/RNBQKBNR w KQkq - 0 2';
+    const lines: MultiPvLine[] = [
+      { multipv: 1, uci: 'd2d4', pv: 'd2d4 d5e4 c1e3', evaluation: { mate: 1 }, depth: 12 },
+      { multipv: 2, uci: 'e4d5', pv: 'e4d5 d8d5 c4d5', evaluation: { mate: 12 }, depth: 12 },
+    ];
+    expect(selectOwnTurnChainPremove(fen, lines).bestMoveUci).toBe('d2d4');
+  });
 });

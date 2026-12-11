@@ -4,7 +4,7 @@ import { uciSequenceToSan } from '../../../src/chess/notation.js';
 import { gameReportSignal, resetGameReport } from '../../../src/game/report/analyzer.js';
 import { REPORT_DEPTH_MAX, REPORT_DEPTH_MIN } from '../../../src/settings/schema.js';
 import { EvalTrendGraph, formatTrendValue } from '../../../src/ui/components/eval-trend-graph.js';
-import { atDepthLimit, stepReportDepth } from '../../../src/ui/components/game-report-panel.js';
+import { atDepthLimit, GameReportPanel, stepReportDepth } from '../../../src/ui/components/game-report-panel.js';
 import { updatePanelSetting } from '../../../src/ui/panel.js';
 import {
   getStatusTone,
@@ -117,16 +117,49 @@ describe('settings actions', () => {
     updatePanelSetting('premove', true);
     expect(BotState.premove).toBe(true);
   });
+
+  it('updates reportEngine setting cleanly without triggering live search refresh', () => {
+    let refreshed = false;
+    BotState.engine = 'stockfish';
+    updatePanelSetting('reportEngine', 'julia', {
+      refreshSettings: () => {
+        refreshed = true;
+      },
+    });
+    expect(BotState.reportEngine).toBe('julia');
+    expect(BotState.engine).toBe('stockfish');
+    expect(refreshed).toBe(false);
+  });
+});
+
+describe('game report header engine switcher', () => {
+  it('renders Stockfish 19 and Julia 1.0 report engine toggles', () => {
+    const vnode = GameReportPanel({
+      reportDepth: 18,
+      reportEngine: 'julia',
+      onDepthChange: () => {},
+      onGenerate: () => {},
+      onCancel: () => {},
+      canGenerate: true,
+    });
+    const json = JSON.stringify(vnode);
+    expect(json).toContain('SF 19');
+    expect(json).toContain('Julia 1.0');
+    expect(json).toContain('"aria-pressed":true');
+  });
 });
 
 describe('status classification and tone mapping', () => {
   it('identifies routine, error, and working statuses correctly', () => {
-    expect(isRoutineStatus('Ready · D10 · 42 ms')).toBe(true);
+    expect(isRoutineStatus('Ready · D10 · 42 ms · Julia')).toBe(true);
+    expect(isRoutineStatus('Ready')).toBe(true);
     expect(isRoutineStatus('Preparing Julia...')).toBe(true);
     expect(isRoutineStatus('Loading Julia...')).toBe(true);
+    expect(isWorkingStatus('Preparing Julia...')).toBe(true);
     expect(isWorkingStatus('Loading Julia...')).toBe(true);
     expect(isRoutineStatus('Stockfish worker crashed')).toBe(false);
     expect(isErrorStatus('Stockfish worker crashed')).toBe(true);
+    expect(isErrorStatus('Engine returned no legal move')).toBe(true);
     expect(isWorkingStatus('Analyzing position...')).toBe(true);
     expect(setupProblem('Chess.com controller not captured')).toBe(true);
     expect(setupProblem('Ready')).toBe(false);

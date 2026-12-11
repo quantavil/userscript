@@ -44,7 +44,7 @@ import {
 } from './icons.js';
 import { getStatusTone, setupProblem } from './status.js';
 
-export type PanelLogType = 'info' | 'status' | 'error' | 'warn' | 'move';
+export type PanelLogType = 'info' | 'status' | 'engine' | 'error' | 'warn' | 'move';
 
 export interface PanelActions {
   setEnabled?: (enabled: boolean) => void;
@@ -103,6 +103,7 @@ let nextLogId = 0;
 const logTextClass: Record<PanelLogType, string> = {
   info: 'log-text-info',
   status: 'log-text-status',
+  engine: 'log-text-status',
   error: 'log-text-error',
   warn: 'log-text-warn',
   move: 'log-text-move',
@@ -743,10 +744,12 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
 
             <GameReportPanel
               reportDepth={settings.reportDepth}
+              reportEngine={settings.reportEngine}
               canGenerate={!!analysis.reportAvailable}
               onGenerate={() => actions.generateReport?.()}
               onCancel={() => actions.cancelReport?.()}
               onDepthChange={(next) => updateSetting('reportDepth', next)}
+              onEngineChange={(next) => updateSetting('reportEngine', next)}
             />
 
             <section class="panel-settings" aria-label="Bot settings">
@@ -965,6 +968,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
                           (entry) =>
                             entry.type === 'error' ||
                             entry.type === 'warn' ||
+                            entry.type === 'engine' ||
                             entry.type === 'move' ||
                             movePairs.length === 0,
                         )

@@ -150,7 +150,7 @@ class EngineWorkerClient {
     const definition = getVariantDefinition(variant);
     if (!definition) throw new Error(`Unknown variant: ${variant}`);
     // UciClient promotes an exact match or cancels a miss before queuing search.
-    const client = await this.ensureEngine(definition.chess960, settingsModel.engine);
+    const client = await this.ensureEngine(definition.chess960, options?.engine ?? settingsModel.engine);
     return client.analyze(
       fen,
       depth,

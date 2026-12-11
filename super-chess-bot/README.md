@@ -17,7 +17,7 @@ A GPL-3.0-or-later browser userscript for local chess analysis and move automati
 - Reads and submits standard moves through each site's controller integration. Automation starts disabled.
 - FEN-keyed premoves with no intentional delay: normal mode combines recapture chains, book replies and six opponent branches; Madman prepares early attacks and up to four additional captures of offered pieces.
 - Shows up to three Multi-PV engine lines with colored arrows, persistent across plies, optional opening-book choices, and a local scoresheet with PGN export.
-- Offers an on-demand post-game report. Its search runs to depth — depth 18 by default, settable from 10 to 26 — and only starts once the adapter reports a finished game.
+- Offers an on-demand post-game report (`Auto game report` defaults off) with an independent engine toggle (**SF 19** / **Julia 1.0**) in the report card header. Its search runs to depth — depth 18 by default, settable from 10 to 26 — and only starts when requested or when auto-report is enabled on a finished game.
 - Queries the Lichess Syzygy service for eligible standard positions with up to seven pieces. Lookups race local search, use a 256-entry in-memory cache keyed by full FEN, and keep DTZ (distance to zeroing) separate from DTM (distance to mate). The first usable result wins; a valid local search result returns without tablebase grace time.
 - Provides Ghost Mode for streaming. It hides the panel and board overlays; the closed Shadow DOM only encapsulates panel UI and does not promise undetectability.
 
@@ -46,25 +46,25 @@ For Lichess, configure the userscript manager to inject into the page context. I
 Super Chess Bot supports **two single-threaded WASM engines** selectable from the panel (`Stockfish 19` default, or `Julia 1.0`):
 
 1. **Stockfish 19 Lite (`stockfish-19-lite-single`, default):** `~1.8 MB` `.wasm` + `28 KB` `.js` (`nn-61e7af4bb97d.nnue`), loaded via SHA-256-pinned `@resource` directives from `unpkg.com`. Strongest overall (>3190 `UCI_Elo` scale).
-2. **Julia 1.0 (`anandh8x/julia` WASM build):** `401 KB` `wasm32-unknown-unknown` (`+simd128`) binary ([`engine/julia.wasm`](engine/julia.wasm)) using a **984-byte** fractal-synthesized neural evaluation model, loaded via a SHA-256-pinned `@resource` from this repository. Patched in [`engine/julia/`](engine/julia) to add `MultiPV`, `UCI_Chess960`, `searchmoves`, `ponder`/`ponderhit`, terminal `mate 0`/`cp 0` reporting, and cooperative `MessageChannel` depth-stepping for mid-search `stop`.
+2. **Julia 1.0 (`anandh8x/julia` WASM `+simd128`):** `400 KB` `wasm32-unknown-unknown` (`+simd128`) binary ([`engine/julia.wasm`](engine/julia.wasm)) using a **984-byte** fractal-synthesized neural evaluation model with native `wasm32::simd128` inference (`forward_wasm_simd128`), loaded via a SHA-256-pinned `@resource` from this repository. Patched in [`engine/julia/`](engine/julia) to add `MultiPV`, `UCI_Chess960`, `searchmoves`, `ponder`/`ponderhit`, terminal `mate 0`/`cp 0` reporting, and cooperative `MessageChannel` depth/MultiPV-leg stepping for mid-search `stop`.
 
-- **How engines are loaded (not embedded inline):** Neither `.user.js` bundle embeds a WASM binary inline. [metadata.ts](src/userscript/metadata.ts) pins `stockfish.js`, `stockfish.wasm`, and `julia.wasm` via Tampermonkey/Violentmonkey `@resource` directives with `#sha256=` integrity hashes. On install, the userscript manager downloads and caches them locally; [worker-client.ts](src/engine/worker-client.ts) resolves them via `GM_getResourceText` / `GM_getResourceURL`, wraps them in `Blob` URLs, and runs the selected engine in a single-threaded Web Worker (no `SharedArrayBuffer` / COOP+COEP headers required).
+- **How engines are loaded (not embedded inline):** Neither `.user.js` bundle embeds a WASM binary inline. [metadata.ts](src/userscript/metadata.ts) pins `stockfish.js`, `stockfish.wasm`, and `julia.wasm` via Tampermonkey/Violentmonkey `@resource` directives with `#sha256=` integrity hashes. On install, the userscript manager downloads and caches them locally; [worker-client.ts](src/engine/worker-client.ts) resolves them via `GM_getResourceText` / `GM_getResourceURL`, wraps them in `Blob` URLs, and runs the selected engine in a single-threaded Web Worker (no `SharedArrayBuffer` / COOP+COEP headers required). Switching engines logs `Switched engine to Julia 1.0` / `Stockfish 19` in the Activity log once warmup completes, and searched move statuses append the active engine label.
 
 ### Side-by-Side Comparison (`1T` Single-Threaded WASM, `Hash=16MB`, Node 26 V8)
 
 | Metric / Feature | Stockfish 19 Lite (`stockfish-19-lite-single`, default) | Julia 1.0 (`anandh8x/julia` WASM `+simd128`) |
 | --- | --- | --- |
-| **WASM / Payload Size** | `~1.8 MB` `.wasm` + `28 KB` `.js` | **`401 KB`** `.wasm` (`wasm32-unknown-unknown`) + inline worker |
-| **Neural Model** | Embedded `nn-61e7af4bb97d.nnue` (~1 MB) + incremental accumulator | **984 B** (`julia_984b.jnet`) fractal-synthesized net + 72 bitboard features |
-| **Cold Startup (`uci` → `readyok`)** | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`) | **`78.7 ms`** (~3.0× faster; measured on WASI `+simd128`) |
-| **Search Throughput (10-pos avg)** | **`511–513 kN/s`** (`MPV=1`) / `477–503 kN/s` (`MPV=3`) | `297–359 kN/s` (`+simd128`, `0.30 MN/s` `bench`) |
-| **Avg Time to `depth 12` (10 pos)** | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`) | `368.3 ms` (`5.75×` slower than `MPV=1`) |
-| **Avg Depth @ `500 ms` (10 pos)** | **`17.0`** (`MPV=1`) / **`14.0`** (`MPV=3`) | `12.5` |
-| **Depth @ `100 ms` (4 sample pos)** | **`12–16`** (`MPV=1`) / **`9–11`** (`MPV=3`) | `7–10` |
-| **Playing Strength (`100 ms/mv`)** | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`) | **2688 ± 80** (`120` games @ `2800–3100`) / **2741 ± 66** (`156` games) |
-| **Head-to-Head (`100 ms/mv`)** | **10–0–0** (`MPV=1`) & **10–0–0** (`MPV=3`) | **0–0–10** (`MPV=1`) & **0–0–10** (`MPV=3`) |
+| **WASM / Payload Size** | `~1.8 MB` `.wasm` + `28 KB` `.js` | **`400 KB`** `.wasm` (`wasm32-unknown-unknown`) + inline worker |
+| **Neural Model** | Embedded `nn-61e7af4bb97d.nnue` (~1 MB) + incremental accumulator | **984 B** (`julia_984b.jnet`) fractal net + WASM SIMD128 (`i32x4_dot_i16x8`) |
+| **Cold Startup (`uci` → `readyok`)** | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`) | **`13.1 ms`** in-process (`78.7 ms` WASI spawn) |
+| **Search Throughput (10-pos avg)** | `511–513 kN/s` (`MPV=1`) / `477–503 kN/s` (`MPV=3`) | **`870–906 kN/s`** (`+simd128` kernel; up from `297–359 kN/s` scalar) |
+| **Avg Time to `depth 12` (10 pos)** | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`) | `172.7 ms` (`MPV=1`; `2.1×` faster than `368.3 ms` scalar) |
+| **Avg Depth @ `500 ms` (10 pos)** | **`17.0`** (`MPV=1`) / `14.0` (`MPV=3`) | `14.5` (`MPV=1`; up from `12.5` scalar) |
+| **Depth @ `100 ms` (10 pos)** | **`12–16`** (`MPV=1`) / `9–11` (`MPV=3`) | `9–15` (`MPV=1`) |
+| **Playing Strength (`100 ms/mv`)** | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`) | `2688 ± 80` (`120`g) / `2741 ± 66` (`156`g, measured pre-SIMD128) |
+| **Head-to-Head (`100 ms/mv`)** | **10–0–0** (`MPV=1`) & **10–0–0** (`MPV=3`) | **0–0–10** (`MPV=1`) & **0–0–10** (`MPV=3`, measured pre-SIMD128) |
 | **`MultiPV` / `UCI_Chess960` / `searchmoves`** | Native support (`MultiPV` `1..256`) | Added in [`engine/julia/`](engine/julia) (`MultiPV` `1..256`) |
-| **Cooperative mid-search `stop`** | Emscripten Asyncify | `MessageChannel` depth-stepping ([`julia-worker.ts`](src/engine/julia-worker.ts)) |
+| **Cooperative mid-search `stop`** | Emscripten Asyncify | `MessageChannel` depth & Multi-PV leg stepping ([`julia-worker.ts`](src/engine/julia-worker.ts)) |
 | **License** | GPL-3.0 | MIT (engine crate) / GPL-3.0-or-later (userscript) |
 
 - **Choose Stockfish 19 Lite (default)** for maximum strength (+600–800 Elo stronger at `100 ms/move`), deeper search, and native WASM SIMD NNUE speed.

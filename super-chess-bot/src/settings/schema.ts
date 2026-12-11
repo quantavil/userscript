@@ -27,6 +27,10 @@ export function engineLabel(kind: EngineKind): string {
   return kind === 'julia' ? 'Julia' : 'Stockfish';
 }
 
+export function engineDisplayName(kind: EngineKind): string {
+  return kind === 'julia' ? 'Julia 1.0' : 'Stockfish 19';
+}
+
 const panelPositionSchema = v.object({
   top: v.pipe(v.string(), v.maxLength(32)),
   left: v.pipe(v.string(), v.maxLength(32)),
@@ -62,7 +66,8 @@ export const SETTING_SPECS = [
   { key: 'ghostMode', kind: 'flag', default: false, persisted: true },
   { key: 'autoRetry', kind: 'flag', default: true, persisted: true },
   { key: 'premove', kind: 'flag', default: true, persisted: true },
-  { key: 'gameReport', kind: 'flag', default: true, persisted: true },
+  { key: 'gameReport', kind: 'flag', default: false, persisted: true },
+  { key: 'reportEngine', kind: 'enum', default: 'stockfish', persisted: true, choices: ENGINE_KINDS },
   { key: 'reportDepth', kind: 'number', default: 18, persisted: true, min: REPORT_DEPTH_MIN, max: REPORT_DEPTH_MAX },
 ] as const satisfies readonly SpecEntry[];
 

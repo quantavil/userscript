@@ -724,9 +724,12 @@ impl JuliaEvaluator {
         ))]
         let (hid_mg, hid_eg, sk_mg, sk_eg) = unsafe { self.forward_sse41(x_raw, p_sym, q_sym) };
 
-        #[cfg(not(all(
-            target_arch = "x86_64",
-            any(target_feature = "sse4.1", all(target_feature = "avx2", target_feature = "fma"))
+        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        let (hid_mg, hid_eg, sk_mg, sk_eg) = unsafe { self.forward_wasm_simd128(x_raw, p_sym, q_sym) };
+
+        #[cfg(not(any(
+            all(target_arch = "x86_64", any(target_feature = "sse4.1", all(target_feature = "avx2", target_feature = "fma"))),
+            all(target_arch = "wasm32", target_feature = "simd128")
         )))]
         let (hid_mg, hid_eg, sk_mg, sk_eg) = self.forward_scalar(x_raw, p_sym, q_sym);
 
@@ -747,9 +750,9 @@ impl JuliaEvaluator {
         (s + 0.5_f32.copysign(s)) as i32
     }
 
-    #[cfg(not(all(
-        target_arch = "x86_64",
-        any(target_feature = "sse4.1", all(target_feature = "avx2", target_feature = "fma"))
+    #[cfg(not(any(
+        all(target_arch = "x86_64", any(target_feature = "sse4.1", all(target_feature = "avx2", target_feature = "fma"))),
+        all(target_arch = "wasm32", target_feature = "simd128")
     )))]
     fn forward_scalar(&self, x_raw: &[f32; D_IN], p_sym: f32, q_sym: f32) -> (f32, f32, f32, f32) {
         let mut xq = [0i32; D_POS];
@@ -804,6 +807,200 @@ impl JuliaEvaluator {
             (dot_eg as f32) * self.s_wo_eg_div127,
             (sk_mg as f32) * self.s_sk_mg_div32,
             (sk_eg as f32) * self.s_sk_eg_div32,
+        )
+    }
+
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    unsafe fn forward_wasm_simd128(&self, x_raw: &[f32; D_IN], p_sym: f32, q_sym: f32) -> (f32, f32, f32, f32) {
+        use core::arch::wasm32::*;
+
+        #[repr(C, align(16))]
+        struct AlignedXp([f32; 72]);
+        let mut xp = AlignedXp([0.0; 72]);
+        xp.0[0] = x_raw[1];
+        xp.0[1] = x_raw[3];
+        xp.0[2] = x_raw[5];
+        xp.0[3] = x_raw[7];
+        xp.0[4] = x_raw[9];
+        xp.0[5..67].copy_from_slice(&x_raw[10..72]);
+
+        let lo_127 = f32x4_splat(-127.0);
+        let hi_127 = f32x4_splat(127.0);
+
+        #[repr(C, align(16))]
+        struct AlignedXq([i16; 72]);
+        let mut xq_buf = AlignedXq([0i16; 72]);
+
+        let (sk_mg_acc, sk_eg_acc) = unsafe {
+            let xp_ptr = xp.0.as_ptr();
+            let off_ptr = POS_OFFSET.as_ptr();
+            let inv_ptr = POS_INV_X32.as_ptr();
+
+            for c in 0..9 {
+                let idx = c * 8;
+                let xr0 = v128_load(xp_ptr.add(idx) as *const v128);
+                let xr1 = v128_load(xp_ptr.add(idx + 4) as *const v128);
+                let sc0 = f32x4_mul(f32x4_sub(xr0, v128_load(off_ptr.add(idx) as *const v128)), v128_load(inv_ptr.add(idx) as *const v128));
+                let sc1 = f32x4_mul(f32x4_sub(xr1, v128_load(off_ptr.add(idx + 4) as *const v128)), v128_load(inv_ptr.add(idx + 4) as *const v128));
+                let r0 = f32x4_nearest(f32x4_pmin(f32x4_pmax(sc0, lo_127), hi_127));
+                let r1 = f32x4_nearest(f32x4_pmin(f32x4_pmax(sc1, lo_127), hi_127));
+                let pk = i16x8_narrow_i32x4(i32x4_trunc_sat_f32x4(r0), i32x4_trunc_sat_f32x4(r1));
+                v128_store(xq_buf.0.as_mut_ptr().add(idx) as *mut v128, pk);
+            }
+            for k in D_POS..72 {
+                *xq_buf.0.get_unchecked_mut(k) = 0;
+            }
+
+            let mut am = i32x4_splat(0);
+            let mut ae = i32x4_splat(0);
+            let xv_ptr = xq_buf.0.as_ptr() as *const v128;
+            let sm_ptr = self.skip_mg_i16.as_ptr() as *const v128;
+            let se_ptr = self.skip_eg_i16.as_ptr() as *const v128;
+            for c in 0..9 {
+                let xv = v128_load(xv_ptr.add(c));
+                am = i32x4_add(am, i32x4_dot_i16x8(xv, v128_load(sm_ptr.add(c))));
+                ae = i32x4_add(ae, i32x4_dot_i16x8(xv, v128_load(se_ptr.add(c))));
+            }
+            (am, ae)
+        };
+
+        let c_m3 = f32x4_splat(-3.0);
+        let c_p3 = f32x4_splat(3.0);
+        let c_27 = f32x4_splat(27.0);
+        let c_9 = f32x4_splat(9.0);
+        let c_127 = f32x4_splat(127.0);
+        let c_inv127 = f32x4_splat(1.0 / 127.0);
+
+        macro_rules! wasm_fast_tanh {
+            ($x:expr) => {{
+                let xc = f32x4_pmin(f32x4_pmax($x, c_m3), c_p3);
+                let x2 = f32x4_mul(xc, xc);
+                let num = f32x4_mul(xc, f32x4_add(c_27, x2));
+                let den = f32x4_add(f32x4_mul(c_9, x2), c_27);
+                f32x4_div(num, den)
+            }};
+        }
+
+        let _ = q_sym;
+        #[repr(C, align(16))]
+        struct AlignedZf([i16; 32]);
+        let mut zf_buf = AlignedZf([0i16; 32]);
+
+        unsafe {
+            let mut a0 = v128_load(self.bu_i32.as_ptr() as *const v128);
+            let mut a1 = v128_load(self.bu_i32.as_ptr().add(4) as *const v128);
+            let xpair_ptr = xq_buf.0.as_ptr() as *const i32;
+            for p in 0..D_POS_PAIRS {
+                let xp = i32x4_splat(*xpair_ptr.add(p));
+                let wp = self.u_blocks.get_unchecked(p).as_ptr() as *const v128;
+                a0 = i32x4_add(a0, i32x4_dot_i16x8(xp, v128_load(wp)));
+                a1 = i32x4_add(a1, i32x4_dot_i16x8(xp, v128_load(wp.add(1))));
+            }
+
+            let su = f32x4_splat(self.s_u_div32);
+            let zf0 = wasm_fast_tanh!(f32x4_mul(f32x4_convert_i32x4(a0), su));
+            let zf1 = wasm_fast_tanh!(f32x4_mul(f32x4_convert_i32x4(a1), su));
+            let zq0 = f32x4_mul(f32x4_nearest(f32x4_pmin(f32x4_pmax(f32x4_mul(zf0, c_127), lo_127), hi_127)), c_inv127);
+            let zq1 = f32x4_mul(f32x4_nearest(f32x4_pmin(f32x4_pmax(f32x4_mul(zf1, c_127), lo_127), hi_127)), c_inv127);
+
+            let mut zq_arr = [0.0f32; 8];
+            v128_store(zq_arr.as_mut_ptr() as *mut v128, zq0);
+            v128_store(zq_arr.as_mut_ptr().add(4) as *mut v128, zq1);
+            let r1_0 = f32x4(zq_arr[7], zq_arr[0], zq_arr[1], zq_arr[2]);
+            let r1_1 = f32x4(zq_arr[3], zq_arr[4], zq_arr[5], zq_arr[6]);
+            let r2_0 = f32x4(zq_arr[6], zq_arr[7], zq_arr[0], zq_arr[1]);
+            let r2_1 = f32x4(zq_arr[2], zq_arr[3], zq_arr[4], zq_arr[5]);
+            let vp = f32x4_splat(p_sym);
+
+            macro_rules! store_8_i16 {
+                ($v0:expr, $v1:expr, $off:expr) => {{
+                    let s0 = f32x4_nearest(f32x4_pmin(f32x4_pmax(f32x4_mul($v0, c_127), lo_127), hi_127));
+                    let s1 = f32x4_nearest(f32x4_pmin(f32x4_pmax(f32x4_mul($v1, c_127), lo_127), hi_127));
+                    let pk = i16x8_narrow_i32x4(i32x4_trunc_sat_f32x4(s0), i32x4_trunc_sat_f32x4(s1));
+                    v128_store(zf_buf.0.as_mut_ptr().add($off) as *mut v128, pk);
+                }};
+            }
+            store_8_i16!(zq0, zq1, 0);
+            store_8_i16!(f32x4_mul(zq0, vp), f32x4_mul(zq1, vp), 8);
+            store_8_i16!(f32x4_mul(zq0, r1_0), f32x4_mul(zq1, r1_1), 16);
+            store_8_i16!(f32x4_mul(zq0, r2_0), f32x4_mul(zq1, r2_1), 24);
+        }
+
+        let inv_scale = f32x4_splat(PRE_INV_SCALE);
+        let mut sum_mg = f32x4_splat(0.0);
+        let mut sum_eg = f32x4_splat(0.0);
+        let wo_mg_ptr = self.wo_mg_f32.as_ptr();
+        let wo_eg_ptr = self.wo_eg_f32.as_ptr();
+        let bf_ptr = self.bf_i32.as_ptr();
+        let zpair_ptr = zf_buf.0.as_ptr() as *const i32;
+
+        macro_rules! tanh_dot4 {
+            ($acc:expr, $idx:expr) => {{
+                let pre = f32x4_mul(f32x4_convert_i32x4($acc), inv_scale);
+                let hf = wasm_fast_tanh!(pre);
+                let hq = f32x4_nearest(f32x4_mul(hf, c_127));
+                sum_mg = f32x4_add(sum_mg, f32x4_mul(hq, v128_load(wo_mg_ptr.add($idx) as *const v128)));
+                sum_eg = f32x4_add(sum_eg, f32x4_mul(hq, v128_load(wo_eg_ptr.add($idx) as *const v128)));
+            }};
+        }
+
+        for blk in 0..4 {
+            let j = blk * 32;
+            unsafe {
+                let mut a0 = v128_load(bf_ptr.add(j) as *const v128);
+                let mut a1 = v128_load(bf_ptr.add(j + 4) as *const v128);
+                let mut a2 = v128_load(bf_ptr.add(j + 8) as *const v128);
+                let mut a3 = v128_load(bf_ptr.add(j + 12) as *const v128);
+                let mut a4 = v128_load(bf_ptr.add(j + 16) as *const v128);
+                let mut a5 = v128_load(bf_ptr.add(j + 20) as *const v128);
+                let mut a6 = v128_load(bf_ptr.add(j + 24) as *const v128);
+                let mut a7 = v128_load(bf_ptr.add(j + 28) as *const v128);
+
+                let block_ptr = self.wf_blocks.0.get_unchecked(blk);
+                for p in 0..K_EFF_PAIRS {
+                    let zp = i32x4_splat(*zpair_ptr.add(p));
+                    let row = block_ptr.get_unchecked(p).as_ptr() as *const v128;
+                    a0 = i32x4_add(a0, i32x4_dot_i16x8(zp, v128_load(row)));
+                    a1 = i32x4_add(a1, i32x4_dot_i16x8(zp, v128_load(row.add(1))));
+                    a2 = i32x4_add(a2, i32x4_dot_i16x8(zp, v128_load(row.add(2))));
+                    a3 = i32x4_add(a3, i32x4_dot_i16x8(zp, v128_load(row.add(3))));
+                    a4 = i32x4_add(a4, i32x4_dot_i16x8(zp, v128_load(row.add(4))));
+                    a5 = i32x4_add(a5, i32x4_dot_i16x8(zp, v128_load(row.add(5))));
+                    a6 = i32x4_add(a6, i32x4_dot_i16x8(zp, v128_load(row.add(6))));
+                    a7 = i32x4_add(a7, i32x4_dot_i16x8(zp, v128_load(row.add(7))));
+                }
+                tanh_dot4!(a0, j);
+                tanh_dot4!(a1, j + 4);
+                tanh_dot4!(a2, j + 8);
+                tanh_dot4!(a3, j + 12);
+                tanh_dot4!(a4, j + 16);
+                tanh_dot4!(a5, j + 20);
+                tanh_dot4!(a6, j + 24);
+                tanh_dot4!(a7, j + 28);
+            }
+        }
+
+        let hid_mg = f32x4_extract_lane::<0>(sum_mg)
+            + f32x4_extract_lane::<1>(sum_mg)
+            + f32x4_extract_lane::<2>(sum_mg)
+            + f32x4_extract_lane::<3>(sum_mg);
+        let hid_eg = f32x4_extract_lane::<0>(sum_eg)
+            + f32x4_extract_lane::<1>(sum_eg)
+            + f32x4_extract_lane::<2>(sum_eg)
+            + f32x4_extract_lane::<3>(sum_eg);
+        let sk_mg_i = i32x4_extract_lane::<0>(sk_mg_acc)
+            + i32x4_extract_lane::<1>(sk_mg_acc)
+            + i32x4_extract_lane::<2>(sk_mg_acc)
+            + i32x4_extract_lane::<3>(sk_mg_acc);
+        let sk_eg_i = i32x4_extract_lane::<0>(sk_eg_acc)
+            + i32x4_extract_lane::<1>(sk_eg_acc)
+            + i32x4_extract_lane::<2>(sk_eg_acc)
+            + i32x4_extract_lane::<3>(sk_eg_acc);
+        (
+            hid_mg,
+            hid_eg,
+            (sk_mg_i as f32) * self.s_sk_mg_div32,
+            (sk_eg_i as f32) * self.s_sk_eg_div32,
         )
     }
 
