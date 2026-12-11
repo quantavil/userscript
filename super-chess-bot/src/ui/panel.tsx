@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import type { TargetedPointerEvent } from 'preact';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BotState } from '../app/state.js';
+import { BotState, isBoardFlipped } from '../app/state.js';
 import { setGhostMode } from '../board/overlays.js';
 import type {
   CandidateLine,
@@ -15,6 +15,7 @@ import type {
 } from '../chess/types.js';
 import { LIVE_MULTI_PV } from '../engine/uci-client.js';
 import { gameHistoryTracker, gameMovesSignal } from '../game/history.js';
+import { buildExternalReviewUrl } from '../game/report/external-review.js';
 import {
   ENGINE_KINDS,
   MAX_BOT_POWER,
@@ -636,6 +637,32 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
     }
   };
 
+  const openExternalReview = async () => {
+    const moves = gameHistoryTracker.getMoves();
+    if (moves.length === 0) return;
+
+    const siteName =
+      typeof window !== 'undefined' && window.location?.hostname?.includes('lichess') ? 'Lichess' : 'Chess.com';
+    const result = gameHistoryTracker.getResult() ?? undefined;
+    const pgn = gameHistoryTracker.exportPgn(siteName, result);
+    const side = isBoardFlipped() ? 'Black' : 'White';
+
+    // Open synchronously on the click gesture so async compression never triggers popup blockers.
+    const tab = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
+    if (tab) tab.opener = null;
+
+    try {
+      const url = await buildExternalReviewUrl(pgn, { side });
+      if (tab) {
+        tab.location.href = url;
+      } else if (typeof window !== 'undefined') {
+        window.open(url, '_blank', 'noopener');
+      }
+    } catch {
+      tab?.close();
+    }
+  };
+
   const move = displayValue(analysis.bestMove);
   const evaluation = displayValue(analysis.evaluation);
   const line = hasLine(analysis.principalVariation) ? analysis.principalVariation : 'Waiting for a position';
@@ -748,6 +775,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
               canGenerate={!!analysis.reportAvailable}
               onGenerate={() => actions.generateReport?.()}
               onCancel={() => actions.cancelReport?.()}
+              onOpenExternal={openExternalReview}
               onDepthChange={(next) => updateSetting('reportDepth', next)}
               onEngineChange={(next) => updateSetting('reportEngine', next)}
             />
