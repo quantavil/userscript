@@ -119,9 +119,16 @@ export function loadSettings(serialized: string): SettingsData {
   const result = v.safeParse(savedSettingsSchema, saved);
   if (!result.success) return { ...DEFAULT_SETTINGS };
 
+  const output = { ...result.output } as Record<string, unknown>;
+  // Legacy saves predating `reportEngine` (pre-v13) persisted `gameReport: true` by default;
+  // reset them once to the manual-first default while keeping explicit v13 opt-ins.
+  if (typeof saved === 'object' && saved !== null && !Object.hasOwn(saved, 'reportEngine')) {
+    output.gameReport = DEFAULT_SETTINGS.gameReport;
+  }
+
   return {
     ...DEFAULT_SETTINGS,
-    ...result.output,
+    ...output,
     hackEnabled: false,
   } as SettingsData;
 }

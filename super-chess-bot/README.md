@@ -14,7 +14,7 @@ A GPL-3.0-or-later browser userscript for local chess analysis and move automati
 
 - Offers **Madman · max aggression**, an optional aggression-first policy with attacking candidate discovery and occasional evaluation concessions up to 120 cp.
 - Runs Stockfish 19 Lite or Julia 1.0 locally in a Web Worker for standard chess and Chess960 games (selectable in the panel).
-- Reads and submits standard moves through each site's controller integration. Automation starts disabled.
+- Reads and submits standard moves through each site's controller integration (or assists manual play when `Auto move` is off, with clickable **Play** / Multi-PV lines and `Space` / `1`–`3` / `Alt+A` / `Alt+G` hotkeys). Automation starts disabled.
 - FEN-keyed premoves with no intentional delay: normal mode combines recapture chains, book replies and six opponent branches; Madman prepares early attacks and up to four additional captures of offered pieces.
 - Shows up to three Multi-PV engine lines with colored arrows, persistent across plies, optional opening-book choices, and a local scoresheet with PGN export.
 - Offers an on-demand post-game report (`Auto game report` defaults off) with an independent engine toggle (**SF 19** / **Julia 1.0**) in the report card header, plus an **Open interactive review ↗** button that redirects with the current game's compressed PGN in a URL hash (`#/import?z=...`) to [`quantavil.github.io/chess-review/`](https://quantavil.github.io/chess-review/) for a full move-by-move review (*Brilliant / Great / Mistake / Blunder*, eval graph, tactics, and mistake puzzles). Its local search runs to depth — depth 18 by default, settable from 10 to 26 — and only starts when requested or when auto-report is enabled on a finished game.

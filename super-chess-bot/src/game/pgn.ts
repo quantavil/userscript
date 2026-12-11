@@ -113,20 +113,34 @@ export function buildPgn(moves: readonly PgnMove[], options: PgnOptions = {}): s
 
   const { fullmove: rootFullmove, offset: rootOffset } = rootMoveNumbering(startFen);
   const tokens: string[] = [];
-  for (const move of moves) {
+  for (let idx = 0; idx < moves.length; idx++) {
+    const move = moves[idx];
     const relativePly = move.ply - 1 + rootOffset;
     const isWhite = relativePly % 2 === 0;
     const moveNumber = rootFullmove + Math.floor(relativePly / 2);
     tokens.push(isWhite ? `${moveNumber}.` : `${moveNumber}...`);
     tokens.push(move.san);
 
-    if (typeof move.elapsedMs === 'number' && Number.isFinite(move.elapsedMs) && move.elapsedMs > 0) {
-      tokens.push(`{ [%emt ${formatEmt(move.elapsedMs)}] }`);
+    const emtTag =
+      typeof move.elapsedMs === 'number' && Number.isFinite(move.elapsedMs) && move.elapsedMs > 0
+        ? `[%emt ${formatEmt(move.elapsedMs)}]`
+        : '';
+    const isLastMove = idx === moves.length - 1;
+
+    // Merge the terminal telemetry warning with any final-move EMT into a single brace comment;
+    // back-to-back `{ ... } { ... }` blocks fail strict PGN grammars such as chess.js.
+    if (isLastMove && warningNotice) {
+      const notice = sanitizeComment(warningNotice);
+      const combined = [emtTag, notice].filter(Boolean).join(' ');
+      if (combined) tokens.push(`{ ${combined} }`);
+    } else if (emtTag) {
+      tokens.push(`{ ${emtTag} }`);
     }
   }
 
-  if (warningNotice) {
-    tokens.push(`{ ${sanitizeComment(warningNotice)} }`);
+  if (moves.length === 0 && warningNotice) {
+    const notice = sanitizeComment(warningNotice);
+    if (notice) tokens.push(`{ ${notice} }`);
   }
   tokens.push(result);
 

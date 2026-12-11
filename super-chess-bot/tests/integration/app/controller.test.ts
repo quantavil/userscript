@@ -40,6 +40,7 @@ const deps = vi.hoisted(() => {
     warm: vi.fn(),
     schedule: vi.fn(),
     cancel: vi.fn(),
+    submitMove: vi.fn(async () => true),
     update: vi.fn(),
     clearArrows: vi.fn(),
     cancelPending: vi.fn(),
@@ -86,6 +87,7 @@ vi.mock('../../../src/engine/service.js', () => ({
 vi.mock('../../../src/app/scheduler.js', () => ({
   scheduleAnalysis: deps.schedule,
   cancelAnalysis: deps.cancel,
+  submitSuggestedMove: deps.submitMove,
   resetRecovery: vi.fn(),
   isMoveConfirmationPending: (identity: object) => deps.pendingIdentity === identity,
   onMoveConfirmationSettled: (listener: () => void) => {
@@ -523,4 +525,20 @@ it('records moves and offers a game report when bot automation is disabled', () 
   controller.tick();
 
   expect(deps.report).toHaveBeenCalled();
+});
+
+it('keeps suggestions active without pausing on board clicks when autoMove is disabled', async () => {
+  await startReadyController();
+  BotState.autoMove = false;
+  setStaleAnalysis();
+  BotState.statusInfo = 'Ready · D12 · 45 ms · Stockfish';
+  clearActionMocks();
+
+  interruptWithBoardInput();
+
+  expect(deps.cancel).not.toHaveBeenCalled();
+  expect(deps.clearArrows).not.toHaveBeenCalled();
+  expect(BotState.recoveryAction).toBeNull();
+  expect(BotState.bestMove).toBe('e2e4');
+  expect(BotState.statusInfo).toBe('Ready · D12 · 45 ms · Stockfish');
 });

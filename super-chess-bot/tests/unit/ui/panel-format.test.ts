@@ -80,6 +80,13 @@ describe('eval trend graph label', () => {
     expect(JSON.stringify(vnode)).toContain('" turns"');
     expect(JSON.stringify(vnode)).not.toContain('plies');
   });
+
+  it('renders cleanly from the very first evaluated turn instead of staying hidden', () => {
+    const single = EvalTrendGraph({ history: [0.6] });
+    expect(single).not.toBeNull();
+    expect(JSON.stringify(single)).toContain('" turn"');
+    expect(JSON.stringify(single)).toContain('+0.6');
+  });
 });
 
 describe('PV UCI sequence to SAN formatting', () => {

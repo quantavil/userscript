@@ -2,9 +2,10 @@ import { controller } from './app/controller.js';
 import { BotState } from './app/state.js';
 import { warmEngine } from './engine/service.js';
 import { engineLabel } from './settings/schema.js';
-import { flushSettingsOnUnload } from './settings/storage.js';
+import { flushSettingsOnUnload, Settings } from './settings/storage.js';
 import { getSite } from './sites/registry.js';
 import { buildUI, ui } from './ui/mount.js';
+import { toggleGhostMode } from './ui/panel.js';
 import { registerMenuCommands } from './userscript/menu.js';
 
 let scbActive = false;
@@ -28,10 +29,14 @@ async function init(): Promise<void> {
         void controller.generateReport();
       },
       cancelReport: () => controller.cancelReport(),
+      playMove: (uci?: string) => {
+        void controller.playSuggestedMove?.(uci);
+      },
     };
     await buildUI(actions);
     flushSettingsOnUnload();
     registerMenuCommands(actions);
+    registerHotkeys(actions);
     controller.init();
     // The unsupported-site status must be settled before any async work starts, or a later
     // warmup resolution would overwrite it and the panel would claim to be ready.
@@ -72,6 +77,45 @@ async function init(): Promise<void> {
 function waitForDocumentBody(): Promise<void> {
   if (typeof document === 'undefined' || document.body || document.readyState !== 'loading') return Promise.resolve();
   return new Promise((resolve) => document.addEventListener('DOMContentLoaded', () => resolve(), { once: true }));
+}
+
+function registerHotkeys(actions: { refreshSettings: () => void; playMove: (uci?: string) => void }): void {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  window.addEventListener('keydown', (event) => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest('input, textarea, select, button, a, [contenteditable=""], [contenteditable="true"]')
+    ) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey) return;
+
+    const lower = event.key.toLowerCase();
+    if (event.altKey && !event.shiftKey) {
+      if (lower === 'g') {
+        event.preventDefault();
+        toggleGhostMode(actions);
+      } else if (lower === 'a') {
+        event.preventDefault();
+        BotState.autoMove = !BotState.autoMove;
+        Settings.save();
+        actions.refreshSettings();
+      }
+      return;
+    }
+    if (event.altKey || event.shiftKey || !BotState.hackEnabled || BotState.autoMove) return;
+
+    if (event.code === 'Space') {
+      event.preventDefault();
+      actions.playMove();
+    } else if (event.key === '1' || event.key === '2' || event.key === '3') {
+      const candidate = BotState.multiPvLines?.[Number(event.key) - 1];
+      if (!candidate) return;
+      event.preventDefault();
+      actions.playMove(candidate.uci);
+    }
+  });
 }
 
 void init();
