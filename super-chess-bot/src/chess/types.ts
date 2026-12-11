@@ -9,6 +9,8 @@ export type OpeningStyle = 'hyper-defensive' | 'defensive' | 'balanced' | 'aggre
 
 export type TimingMode = 'dynamic' | 'fixed';
 
+export type EngineKind = 'stockfish' | 'julia';
+
 /** One candidate line of a Multi-PV search, exactly as the engine reported it. */
 export interface MultiPvLine {
   multipv: number;
@@ -28,6 +30,7 @@ export interface CandidateLine extends MultiPvLine {
 export interface BotState {
   hackEnabled: boolean;
   botPower: number;
+  engine: EngineKind;
   moveTime: number;
   timingMode: TimingMode;
   autoMove: boolean;
@@ -56,6 +59,7 @@ export interface BotState {
 export type PreferenceKey =
   | 'hackEnabled'
   | 'botPower'
+  | 'engine'
   | 'moveTime'
   | 'timingMode'
   | 'autoMove'

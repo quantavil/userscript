@@ -1,0 +1,15 @@
+[package]
+name = "julia"
+version = "1.0.0"
+edition = "2024"
+description = "Julia — 984-byte fractal neural chess engine"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

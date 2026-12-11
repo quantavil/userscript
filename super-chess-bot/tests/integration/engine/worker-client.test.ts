@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { createJuliaWorkerSource } from '../../../src/engine/julia-worker.js';
+import { UciClient, type UciWorkerLike } from '../../../src/engine/uci-client.js';
 
 const NativeURL = URL;
 
@@ -151,5 +155,131 @@ describe('canonical variant engine selection', () => {
     expect(BrowserWorker.workers).toHaveLength(1);
     expect(BrowserWorker.workers[0]).toBe(standardWorker);
     expect(standardWorker?.terminated).toBe(false);
+  });
+
+  it('switches cleanly between Stockfish and Julia workers and revokes replaced URLs', async () => {
+    const engine = await setup();
+    const { settingsModel } = await import('../../../src/settings/model.js');
+    const getResourceUrl = vi.fn((name: string) => `data:application/wasm;base64,${name}`);
+    vi.stubGlobal('GM_getResourceURL', getResourceUrl);
+
+    await engine.analyze(fen, 10, 50, undefined, undefined, 0, 'standard');
+    const sfWorker = BrowserWorker.workers[0];
+    expect(getResourceUrl).toHaveBeenLastCalledWith('stockfish.wasm');
+
+    settingsModel.engine = 'julia';
+    await engine.analyze(fen, 10, 50, undefined, undefined, 0, 'standard');
+    const juliaWorker = BrowserWorker.workers[1];
+    expect(sfWorker?.terminated).toBe(true);
+    expect(juliaWorker?.terminated).toBe(false);
+    expect(getResourceUrl).toHaveBeenLastCalledWith('julia.wasm');
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(OBJECT_URLS_PER_WORKER);
+
+    settingsModel.engine = 'stockfish';
+    await engine.warm();
+    expect(juliaWorker?.terminated).toBe(true);
+    expect(getResourceUrl).toHaveBeenLastCalledWith('stockfish.wasm');
+    expect(BrowserWorker.workers.filter((worker) => !worker.terminated)).toHaveLength(1);
+    expect(BrowserWorker.peak).toBe(1);
+  });
+});
+
+describe('Julia WASM worker integration', () => {
+  it('runs MultiPV=3, searchmoves, Chess960, and cooperative ponder stop through UciClient', async () => {
+    const wasmPath = fileURLToPath(new URL('../../../engine/julia.wasm', import.meta.url));
+    const wasmBuffer = readFileSync(wasmPath);
+
+    function createNodeJuliaWorker(chess960 = false, onMessage?: (line: string) => void): UciClient {
+      const factory = (): UciWorkerLike => {
+        const selfObj: {
+          location: { hash: string };
+          onmessage: ((event: { data: string }) => void) | null;
+          postMessage: (data: string) => void;
+          close: () => void;
+        } = {
+          location: { hash: '#blob:julia.wasm' },
+          onmessage: null,
+          postMessage: (data: string) => {
+            onMessage?.(data);
+            adapter.onmessage?.({ data } as MessageEvent<string>);
+          },
+          close: () => {},
+        };
+        const adapter: UciWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(command: string) {
+            selfObj.onmessage?.({ data: command });
+          },
+          terminate() {
+            selfObj.close();
+          },
+        };
+        const localFetch = async () =>
+          ({
+            ok: true,
+            status: 200,
+            arrayBuffer: async () =>
+              wasmBuffer.buffer.slice(wasmBuffer.byteOffset, wasmBuffer.byteOffset + wasmBuffer.byteLength),
+          }) as Response;
+        const run = new Function('self', 'fetch', createJuliaWorkerSource());
+        run(selfObj, localFetch);
+        return adapter;
+      };
+      return new UciClient(factory, { chess960, engineName: 'Julia' });
+    }
+
+    let cancelOnDepth6: (() => void) | null = null;
+    const stdClient = createNodeJuliaWorker(false, (line) => {
+      if (line.startsWith('info depth 6 ')) {
+        cancelOnDepth6?.();
+      }
+    });
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const multiPvRes = await stdClient.analyze(startFen, 3, 500, undefined, undefined, undefined, 3);
+    expect(multiPvRes.success).toBe(true);
+    expect(multiPvRes.multiPv).toHaveLength(3);
+
+    const restrictedRes = await stdClient.analyze(
+      startFen,
+      3,
+      500,
+      undefined,
+      undefined,
+      undefined,
+      1,
+      undefined,
+      undefined,
+      { searchMoves: ['a2a3', 'h2h3'] },
+    );
+    expect(restrictedRes.success).toBe(true);
+    expect(['a2a3', 'h2h3']).toContain(restrictedRes.bestmove);
+
+    // Cooperative mid-search stop during ponder without killing worker.
+    cancelOnDepth6 = () => {
+      cancelOnDepth6 = null;
+      stdClient.cancelPonder();
+    };
+    const ponderPromise = stdClient.ponder(startFen, 20);
+    expect(ponderPromise).not.toBeNull();
+    await expect(ponderPromise).rejects.toThrow(/aborted/i);
+    // Worker stays reusable after cooperative stop.
+    const postStopRes = await stdClient.analyze(startFen, 3, 500, undefined, undefined, undefined, 1);
+    expect(postStopRes.success).toBe(true);
+    stdClient.dispose();
+
+    const frcClient = createNodeJuliaWorker(true);
+    const frcRes = await frcClient.analyze(
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBB1KR1 w GQkq - 0 1',
+      3,
+      500,
+      undefined,
+      undefined,
+      undefined,
+      3,
+    );
+    expect(frcRes.success).toBe(true);
+    expect(frcRes.multiPv).toHaveLength(3);
+    frcClient.dispose();
   });
 });

@@ -7,6 +7,8 @@ import { selectSite as selectChesscomOnlySite } from '../../../src/sites/entries
 import { selectSite } from '../../../src/sites/registry.js';
 import {
   getUserscriptMetadata,
+  JULIA_WASM_HASH,
+  JULIA_WASM_RESOURCE_URL,
   STOCKFISH_JS_HASH,
   STOCKFISH_WASM_HASH,
   userscriptMetadata,
@@ -329,6 +331,7 @@ describe('userscript package metadata', () => {
     expect(userscriptMetadata.resource).toEqual({
       'stockfish.js': `${worker}.js#sha256=${STOCKFISH_JS_HASH}`,
       'stockfish.wasm': `${worker}.wasm#sha256=${STOCKFISH_WASM_HASH}`,
+      'julia.wasm': `${JULIA_WASM_RESOURCE_URL}#sha256=${JULIA_WASM_HASH}`,
     });
   });
 
@@ -346,6 +349,7 @@ describe('userscript package metadata', () => {
     expect(meta.resource).toEqual({
       'stockfish.js': `${worker}.js#sha256=${STOCKFISH_JS_HASH}`,
       'stockfish.wasm': `${worker}.wasm#sha256=${STOCKFISH_WASM_HASH}`,
+      'julia.wasm': `${JULIA_WASM_RESOURCE_URL}#sha256=${JULIA_WASM_HASH}`,
     });
   });
 });

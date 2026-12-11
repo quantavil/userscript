@@ -122,6 +122,9 @@ describe('settings actions', () => {
 describe('status classification and tone mapping', () => {
   it('identifies routine, error, and working statuses correctly', () => {
     expect(isRoutineStatus('Ready · D10 · 42 ms')).toBe(true);
+    expect(isRoutineStatus('Preparing Julia...')).toBe(true);
+    expect(isRoutineStatus('Loading Julia...')).toBe(true);
+    expect(isWorkingStatus('Loading Julia...')).toBe(true);
     expect(isRoutineStatus('Stockfish worker crashed')).toBe(false);
     expect(isErrorStatus('Stockfish worker crashed')).toBe(true);
     expect(isWorkingStatus('Analyzing position...')).toBe(true);

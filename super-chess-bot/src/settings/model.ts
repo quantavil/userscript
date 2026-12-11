@@ -11,10 +11,9 @@ if (PERSISTED_KEYS.length !== SETTING_SPECS.length - 1) {
 }
 
 /** The live preference store, shared by `BotState`, the scheduler and persistence. */
-export const settingsModel = Object.fromEntries(PERSISTED_KEYS.map((key) => [key, DEFAULT_SETTINGS[key]])) as Record<
-  PersistedSettingKey,
-  SettingsData[PersistedSettingKey]
->;
+export const settingsModel = Object.fromEntries(PERSISTED_KEYS.map((key) => [key, DEFAULT_SETTINGS[key]])) as {
+  [K in PersistedSettingKey]: SettingsData[K];
+};
 
 export function persistedSettingKeys(): readonly PersistedSettingKey[] {
   return PERSISTED_KEYS;

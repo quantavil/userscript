@@ -15,7 +15,7 @@ The standalone build includes Stockfish resources for standard chess. It does no
 
 ## Features
 
-- Local Stockfish search in a web worker, with up to three candidate lines.
+- Local Web Worker search with selectable Stockfish 19 Lite (default) or Julia 1.0 WASM (`engine/julia.wasm`), supporting up to three candidate lines.
 - Instant 0 ms FEN-keyed premove engine with own-turn recapture chains, opening book replies, and opponent-turn multi-branch ponder table.
 - Standard opening-book choices, configurable move timing, and a scoresheet with PGN export.
 - Optional post-game report using a local engine estimate. The default is depth 18, adjustable from 10 to 26; analysis requires a finished game.

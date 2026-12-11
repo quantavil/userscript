@@ -11,7 +11,7 @@ A GPL-3.0-or-later browser userscript for local chess analysis and move automati
 ## What it does
 
 - Offers **Madman · max aggression**, an optional aggression-first policy with attacking candidate discovery and occasional evaluation concessions up to 120 cp.
-- Runs Stockfish locally in a worker for standard chess and Chess960 games.
+- Runs Stockfish 19 Lite or Julia 1.0 locally in a Web Worker for standard chess and Chess960 games (selectable in the panel).
 - Reads and submits standard moves through each site's controller integration. Automation starts disabled.
 - FEN-keyed premoves with no intentional delay: normal mode combines recapture chains, book replies and six opponent branches; Madman prepares early attacks and up to four additional captures of offered pieces.
 - Shows up to three Multi-PV engine lines with colored arrows, persistent across plies, optional opening-book choices, and a local scoresheet with PGN export.
@@ -39,10 +39,38 @@ For Lichess, configure the userscript manager to inject into the page context. I
 > - **Chess.com**: Works on mobile browsers without this restriction, as Chess.com does not enforce the same meta CSP.
 > - **Firefox Nightly / Fennec / Mull**: If `about:config` is accessible, toggling `security.csp.enable` to `false` disables CSP enforcement globally.
 
+## Engine & Benchmarks
+
+Super Chess Bot supports **two single-threaded WASM engines** selectable from the panel (`Stockfish 19` default, or `Julia 1.0`):
+
+1. **Stockfish 19 Lite (`stockfish-19-lite-single`, default):** `~1.8 MB` `.wasm` + `28 KB` `.js` (`nn-61e7af4bb97d.nnue`), loaded via SHA-256-pinned `@resource` directives from `unpkg.com`. Strongest overall (>3190 `UCI_Elo` scale).
+2. **Julia 1.0 (`anandh8x/julia` WASM build):** `401 KB` `wasm32-unknown-unknown` (`+simd128`) binary ([`engine/julia.wasm`](engine/julia.wasm)) using a **984-byte** fractal-synthesized neural evaluation model, loaded via a SHA-256-pinned `@resource` from this repository. Patched in [`engine/julia/`](engine/julia) to add `MultiPV`, `UCI_Chess960`, `searchmoves`, `ponder`/`ponderhit`, terminal `mate 0`/`cp 0` reporting, and cooperative `MessageChannel` depth-stepping for mid-search `stop`.
+
+- **How engines are loaded (not embedded inline):** Neither `.user.js` bundle embeds a WASM binary inline. [metadata.ts](src/userscript/metadata.ts) pins `stockfish.js`, `stockfish.wasm`, and `julia.wasm` via Tampermonkey/Violentmonkey `@resource` directives with `#sha256=` integrity hashes. On install, the userscript manager downloads and caches them locally; [worker-client.ts](src/engine/worker-client.ts) resolves them via `GM_getResourceText` / `GM_getResourceURL`, wraps them in `Blob` URLs, and runs the selected engine in a single-threaded Web Worker (no `SharedArrayBuffer` / COOP+COEP headers required).
+
+### Side-by-Side Comparison (`1T` Single-Threaded WASM, `Hash=16MB`, Node 26 V8)
+
+| Metric / Feature | Stockfish 19 Lite (`stockfish-19-lite-single`, default) | Julia 1.0 (`anandh8x/julia` WASM `+simd128`) |
+| --- | --- | --- |
+| **WASM / Payload Size** | `~1.8 MB` `.wasm` + `28 KB` `.js` | **`401 KB`** `.wasm` (`wasm32-unknown-unknown`) + inline worker |
+| **Neural Model** | Embedded `nn-61e7af4bb97d.nnue` (~1 MB) + incremental accumulator | **984 B** (`julia_984b.jnet`) fractal-synthesized net + 72 bitboard features |
+| **Cold Startup (`uci` → `readyok`)** | `232.6 ms` (`MPV=1`) / `237.6 ms` (`MPV=3`) | **`78.7 ms`** (~3.0× faster; measured on WASI `+simd128`) |
+| **Search Throughput (10-pos avg)** | **`511–513 kN/s`** (`MPV=1`) / `477–503 kN/s` (`MPV=3`) | `297–359 kN/s` (`+simd128`, `0.30 MN/s` `bench`) |
+| **Avg Time to `depth 12` (10 pos)** | **`64.0 ms`** (`MPV=1`) / `268.2 ms` (`MPV=3`) | `368.3 ms` (`5.75×` slower than `MPV=1`) |
+| **Avg Depth @ `500 ms` (10 pos)** | **`17.0`** (`MPV=1`) / **`14.0`** (`MPV=3`) | `12.5` |
+| **Depth @ `100 ms` (4 sample pos)** | **`12–16`** (`MPV=1`) / **`9–11`** (`MPV=3`) | `7–10` |
+| **Playing Strength (`100 ms/mv`)** | **> 3190** (`11–1–0` vs `UCI_Elo=3190`; est. `~3350–3550+`) | **2688 ± 80** (`120` games @ `2800–3100`) / **2741 ± 66** (`156` games) |
+| **Head-to-Head (`100 ms/mv`)** | **10–0–0** (`MPV=1`) & **10–0–0** (`MPV=3`) | **0–0–10** (`MPV=1`) & **0–0–10** (`MPV=3`) |
+| **`MultiPV` / `UCI_Chess960` / `searchmoves`** | Native support (`MultiPV` `1..256`) | Added in [`engine/julia/`](engine/julia) (`MultiPV` `1..256`) |
+| **Cooperative mid-search `stop`** | Emscripten Asyncify | `MessageChannel` depth-stepping ([`julia-worker.ts`](src/engine/julia-worker.ts)) |
+| **License** | GPL-3.0 | MIT (engine crate) / GPL-3.0-or-later (userscript) |
+
+- **Choose Stockfish 19 Lite (default)** for maximum strength (+600–800 Elo stronger at `100 ms/move`), deeper search, and native WASM SIMD NNUE speed.
+- **Choose Julia 1.0 WASM** for a ~4.5× smaller WASM download (`401 KB` vs `1.8 MB`), ~3× faster cold startup, or experimenting with a 984-byte fractal-synthesized neural evaluator while keeping Multi-PV, Chess960, and Madman compatibility.
 
 ## Madman · max aggression
 
-Enable **Madman · max aggression** below **Blunder shield** in the panel. It defaults off and remembers your choice. Stockfish 19 Lite remains the search engine; Madman changes candidate discovery and final selection to favor attacking positions. Quiet moves can qualify when their searched continuation builds sustained pressure.
+Enable **Madman · max aggression** below **Blunder shield** in the panel. It defaults off and remembers your choice. The selected engine (`Stockfish 19` or `Julia 1.0`) remains the search engine; Madman changes candidate discovery and final selection to favor attacking positions. Quiet moves can qualify when their searched continuation builds sustained pressure.
 
 ### How a turn works
 
