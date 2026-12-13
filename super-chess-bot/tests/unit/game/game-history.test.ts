@@ -241,6 +241,14 @@ describe('game history reliability', () => {
     tracker.updateFromSnapshot(createMockSnapshot({ history: { startFen: root, moves: ['d2d4'] } }));
     expect(tracker.getMoves().map((move) => move.san)).toEqual(['d4']);
   });
+  it('keeps the result carried by a snapshot that also corrects the history', () => {
+    const tracker = new GameHistoryTracker();
+    tracker.updateFromSnapshot(createMockSnapshot({ history: { startFen: root, moves: ['e2e4', 'e7e5'] } }));
+    tracker.updateFromSnapshot(createMockSnapshot({ history: { startFen: root, moves: ['d2d4'] }, result: '1-0' }));
+    expect(tracker.getMoves().map((move) => move.san)).toEqual(['d4']);
+    expect(tracker.getResult()).toBe('1-0');
+    expect(tracker.exportPgn()).toContain('[Result "1-0"]');
+  });
   it('replays moves using the preserved standard rules', () => {
     const root = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     const tracker = new GameHistoryTracker();
@@ -262,9 +270,10 @@ it('does not substitute standard chess for an invalid root position', () => {
 // A root where the two supported variants disagree about castling, so "did the tracker switch
 // rules" is observable rather than implied by a SAN string that both variants produce.
 // White is to move and its king starts on c1, so castling is only expressible if the tracker
-// applied the right rules.
-const CASTLE_ROOT = 'r3k2r/8/8/8/8/8/8/R1K4R w KQkq - 0 1';
-const CASTLE_END = 'r4rk1/8/8/8/8/8/8/R4RK1 w - - 2 2';
+// applied the right rules. The f7 pawn blocks White's castled rook on f1 from attacking f8,
+// so Black's kingside castle stays legal (castling through check is not).
+const CASTLE_ROOT = 'r3k2r/5p2/8/8/8/8/8/R1K4R w KQkq - 0 1';
+const CASTLE_END = 'r4rk1/5p2/8/8/8/8/8/R4RK1 w - - 2 2';
 const ORTHODOX_CASTLE = ['c1g1', 'e8g8'];
 const CHESS960_CASTLE = ['c1h1', 'e8g8'];
 

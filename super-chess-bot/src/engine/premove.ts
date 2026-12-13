@@ -74,8 +74,11 @@ export function populateRecaptureFallbacks(posAfterOurMove: Position, byExpected
   for (const [from, dests] of posAfterOurMove.allDests()) {
     for (const to of dests) {
       const movingPiece = posAfterOurMove.board.get(from);
+      // A capture lands on an *opponent* piece. Castling's destination is the mover's
+      // own rook square, so any-piece occupancy would arm a spurious "recapture" of it.
+      const targetPiece = posAfterOurMove.board.get(to);
       const isCapture =
-        posAfterOurMove.board.get(to) !== undefined ||
+        (targetPiece !== undefined && targetPiece.color !== posAfterOurMove.turn) ||
         (to === posAfterOurMove.epSquare && movingPiece?.role === 'pawn');
       if (!isCapture) continue;
 

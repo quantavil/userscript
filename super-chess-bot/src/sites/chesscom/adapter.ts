@@ -96,14 +96,12 @@ function isRelevantMutation(records: MutationRecord[]): boolean {
 }
 
 let cachedStartingFen: string | null = null;
-let cachedSansLength = -1;
-let cachedLastSan: string | undefined;
+let cachedSansLine: string[] = [];
 let cachedHistoryResult: { history: PositionHistory; confirmedFens: readonly string[] } | undefined;
 
 export function clearChesscomHistoryCache(): void {
   cachedStartingFen = null;
-  cachedSansLength = -1;
-  cachedLastSan = undefined;
+  cachedSansLine = [];
   cachedHistoryResult = undefined;
 }
 
@@ -114,30 +112,26 @@ export function readChesscomHistory(
   const sans = game.getHistorySANs?.();
   if (!startingFen || !Array.isArray(sans)) return undefined;
 
-  const sansLength = sans.length;
-  const lastSan = sansLength > 0 ? sans[sansLength - 1] : undefined;
+  const line = sans.filter((san): san is string => typeof san === 'string' && san.trim().length > 0);
+  // The whole SAN sequence is the cache key: a rewrite that preserves length and the
+  // last SAN (takeback, then a different middle move) must not return the stale replay.
   if (
     cachedHistoryResult !== undefined &&
     startingFen === cachedStartingFen &&
-    sansLength === cachedSansLength &&
-    lastSan === cachedLastSan
+    line.length === cachedSansLine.length &&
+    line.every((san, index) => san === cachedSansLine[index])
   ) {
     return cachedHistoryResult;
   }
 
-  const line = sans.filter((san): san is string => typeof san === 'string' && san.trim().length > 0);
   const replay = replaySanLine(startingFen, line);
   if (!replay) {
-    cachedStartingFen = null;
-    cachedSansLength = -1;
-    cachedLastSan = undefined;
-    cachedHistoryResult = undefined;
+    clearChesscomHistoryCache();
     return undefined;
   }
 
   cachedStartingFen = startingFen;
-  cachedSansLength = sansLength;
-  cachedLastSan = lastSan;
+  cachedSansLine = [...line];
   cachedHistoryResult = { history: replay.history, confirmedFens: replay.fens };
   return cachedHistoryResult;
 }
@@ -191,6 +185,11 @@ export function createChesscomAdapter(page: () => Window = pageWindow): SiteAdap
   let currentGameId = '';
   let lastPlayerColor: Color | null = null;
   let controller: ChessGame | null = null;
+  // Board element the captured controller belongs to. A controller captured for a
+  // previous board must never be paired with a replacement board: during hydration
+  // that would analyse (and could dispatch into) the previous game under a fresh
+  // identity. Null means the capture carried no owner.
+  let controllerBoard: ChessBoard | null = null;
   let bridgeInstalled = false;
 
   const read = (): SiteRead => {
@@ -199,10 +198,14 @@ export function createChesscomAdapter(page: () => Window = pageWindow): SiteAdap
     const board = getBoard(doc) as ChessBoard | null;
     if (!board) return { kind: 'waiting', reason: 'Waiting for board' };
     const liveGame = (board.game ?? null) as ChessGame | null;
-    if (liveGame && typeof liveGame.getFEN === 'function' && liveGame !== controller) {
+    const liveValid = Boolean(liveGame && typeof liveGame.getFEN === 'function');
+    if (liveValid && liveGame !== controller) {
       controller = liveGame;
+      controllerBoard = board;
     }
-    const game = controller ?? liveGame;
+    const capturedForBoard =
+      controller !== null && (controllerBoard === board || (controllerBoard === null && board === currentBoard));
+    const game = liveValid ? liveGame : capturedForBoard ? controller : null;
     if (!game || typeof game.getFEN !== 'function') return { kind: 'waiting', reason: DEFAULT_BRIDGE_ERROR };
     const fen = getFen(game);
     if (!fen) return { kind: 'ineligible', reason: 'Chess.com position is unavailable' };
@@ -301,9 +304,10 @@ export function createChesscomAdapter(page: () => Window = pageWindow): SiteAdap
   let previousFingerprint = '';
   const listeners = new Set<() => void>();
 
-  const instrumentController = (captured: unknown) => {
+  const instrumentController = (captured: unknown, owner?: unknown) => {
     if (!captured || typeof captured !== 'object') return;
     controller = captured as ChessGame;
+    controllerBoard = (owner as ChessBoard | undefined) ?? null;
     notify();
   };
 

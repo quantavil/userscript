@@ -68,6 +68,14 @@ describe('move legality verification with chessops', () => {
     expect(isLegalMove(START_FEN, 'g1f3')).toBe(true);
     expect(isLegalMove(START_FEN, 'e2e5')).toBe(false);
     expect(isLegalMove(START_FEN, 'e1e8')).toBe(false);
+    // Castling rights alone do not make castling legal: pieces stand between king and rook.
+    expect(isLegalMove(START_FEN, 'e1g1')).toBe(false);
+    expect(isLegalMove(START_FEN, 'e1c1')).toBe(false);
+    const castleFen = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
+    expect(isLegalMove(castleFen, 'e1g1')).toBe(true);
+    expect(isLegalMove(castleFen, 'e1h1')).toBe(true);
+    // Through check: a black rook on f8 attacks f1, so kingside castling is illegal.
+    expect(isLegalMove('4kr2/8/8/8/8/8/8/R3K2R w KQ - 0 1', 'e1g1')).toBe(false);
     expect(isLegalMove('invalid fen', 'e2e4')).toBe(false);
   });
 
@@ -132,6 +140,22 @@ describe('auto-recapture pre-populator', () => {
     expect(reply).toBeDefined();
     // Must be either b2c3 or d2c3 (pawn recaptures), NOT queen or king
     expect(['b2c3', 'd2c3']).toContain(reply);
+  });
+
+  it('does not arm a recapture reply to the opponent castling into their own rook square', () => {
+    // Black to move can castle (e8h8); the destination holds Black's own rook, which is
+    // not a capture. Arming a "recapture" there would dispatch an arbitrary move to h8
+    // whenever the opponent castles.
+    const castleSetup = parseFen('4k2r/5N2/8/8/8/8/8/4K2R b k - 0 1');
+    if (castleSetup.isErr) throw new Error('Invalid FEN');
+    const pos = Chess.fromSetup(castleSetup.value).unwrap();
+
+    const byExpectedFen = new Map<string, string>();
+    populateRecaptureFallbacks(pos, byExpectedFen);
+
+    const afterCastle = pos.clone();
+    playUci(afterCastle, 'e8h8');
+    expect(byExpectedFen.has(fenKey(makeFen(afterCastle.toSetup())))).toBe(false);
   });
 });
 

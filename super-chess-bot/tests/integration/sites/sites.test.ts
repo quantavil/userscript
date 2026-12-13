@@ -72,6 +72,26 @@ describe('site adapter selection', () => {
     if (replaced.kind === 'game') expect(replaced.snapshot.identity).not.toBe(initial.snapshot.identity);
   });
 
+  it('waits instead of pairing a previous controller with a replacement board that has none', () => {
+    const first = makeBoard();
+    let boards = [first];
+    const page = makePage(() => boards);
+    const adapter = createChesscomAdapter(() => page as unknown as Window);
+
+    expect(adapter.read().kind).toBe('game');
+
+    // Hydration window: the new board is visible before its controller exists. The
+    // previous game's controller must not be read (or dispatched into) under it.
+    const replacement = makeBoard();
+    (replacement as { game?: unknown }).game = undefined;
+    boards = [replacement];
+    expect(adapter.read()).toMatchObject({ kind: 'waiting' });
+
+    // Once the replacement board has a controller, reads resume on the new game.
+    (replacement as { game?: unknown }).game = makeGame();
+    expect(adapter.read().kind).toBe('game');
+  });
+
   it('skips hidden Chess.com boards and detaches the Move subscription', () => {
     const on = vi.fn();
     const off = vi.fn();

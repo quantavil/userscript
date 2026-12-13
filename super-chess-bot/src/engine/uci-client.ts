@@ -183,6 +183,11 @@ function parseInfo(line: string, previous: SearchInfo, job?: SearchJob): SearchI
 
   const cpIndex = tokens.indexOf('cp');
   const mateIndex = tokens.indexOf('mate');
+  // A currmove/progress-only line carries the next iteration's depth but no PV or score
+  // of its own. Pairing that depth with the previous evaluation would misreport score
+  // provenance, and seeding a MultiPV entry from it would invent an empty line. Lines
+  // with a score but no PV (e.g. terminal mate 0) still update below.
+  if (pvIndex < 0 && cpIndex < 0 && mateIndex < 0) return previous;
   let evaluation: Evaluation =
     pvIndex >= 0 ? {} : multipv === 1 ? previous.evaluation : (existingLine?.evaluation ?? {});
   const isBound = tokens.includes('lowerbound') || tokens.includes('upperbound');
@@ -831,6 +836,11 @@ export class UciClient {
           multiPv = Array.from(job.multiPvLines.values()).sort((a, b) => a.multipv - b.multipv);
         }
       }
+      // Only attach a MultiPV snapshot anchored on the final bestmove. A complete snapshot
+      // from an older depth whose PV1 differs is superseded search output: downstream
+      // throttle/chain/arrow consumers treat PV1 as the incumbent best move, so attaching
+      // it would let a shallower line override (or appear to override) the true bestmove.
+      const anchoredMultiPv = multiPv && multiPv[0]?.uci === bestmove ? multiPv : undefined;
       const common = {
         depth: job.info.depth,
         pv: job.info.pv.split(/\s+/)[0] === bestmove ? job.info.pv : isValidUciMove(bestmove) ? bestmove : '',
@@ -838,7 +848,7 @@ export class UciClient {
         evaluation: terminal || job.info.pv.split(/\s+/)[0] === bestmove ? job.info.evaluation : {},
         ...(job.info.nodes === undefined ? {} : { nodes: job.info.nodes }),
         ...(job.info.time === undefined ? {} : { time: job.info.time }),
-        ...(multiPv ? { multiPv } : {}),
+        ...(anchoredMultiPv ? { multiPv: anchoredMultiPv } : {}),
       };
       job.resultValue = isValidUciMove(bestmove)
         ? { ...common, success: true, bestmove }

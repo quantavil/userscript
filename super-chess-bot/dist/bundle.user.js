@@ -665,6 +665,7 @@
 			overlayHost,
 			drawingBoard,
 			ctx,
+			syncOverlay,
 			detachListeners() {
 				for (const eventName of userInputEvents) boardEl.removeEventListener(eventName, cancelPendingOnUserAction, true);
 				win?.removeEventListener?.("resize", syncOverlay);
@@ -678,7 +679,12 @@
 	}
 	function setBoardOrientation(orientation) {
 		observedOrientation = orientation;
-		if (boardCtx) boardCtx.orientation = orientation;
+		if (!boardCtx || boardCtx.orientation === orientation) return;
+		boardCtx.orientation = orientation;
+		boardCtx.syncOverlay();
+		const { drawingBoard, ctx } = boardCtx;
+		ctx.clearRect(0, 0, drawingBoard.width, drawingBoard.height);
+		redrawActiveArrows();
 	}
 	function isAttachedBoardFlipped() {
 		return boardCtx ? boardCtx.orientation === "black" : isBoardFlipped();
@@ -755,6 +761,7 @@
 		ctx.fill();
 	}
 	function drawArrow(uciFrom, uciTo, color, thickness) {
+		boardCtx?.syncOverlay();
 		activeArrows.push({
 			uciFrom,
 			uciTo,
@@ -2725,14 +2732,14 @@
 		const king = position.board.kingOf(position.turn);
 		if ("from" in parsed && parsed.from === king) {
 			const rooks = position.castles.rook[position.turn];
-			if (rooks.a !== void 0 && parsed.to === kingCastlesTo(position.turn, "a")) return {
-				from: king,
-				to: rooks.a
-			};
-			if (rooks.h !== void 0 && parsed.to === kingCastlesTo(position.turn, "h")) return {
-				from: king,
-				to: rooks.h
-			};
+			const castlingTo = rooks.a !== void 0 && parsed.to === kingCastlesTo(position.turn, "a") ? rooks.a : rooks.h !== void 0 && parsed.to === kingCastlesTo(position.turn, "h") ? rooks.h : void 0;
+			if (castlingTo !== void 0) {
+				const move = {
+					from: king,
+					to: castlingTo
+				};
+				return position.isLegal(move) ? move : null;
+			}
 		}
 		let move;
 		try {
@@ -2787,7 +2794,13 @@
 		const position = loadPosition(fen, variant, "standard");
 		if (!position) return null;
 		let total = 0;
-		for (const dests of position.allDests().values()) total += dests.size();
+		for (const [from, dests] of position.allDests()) {
+			let extra = 0;
+			if (position.board.getRole(from) === "pawn") {
+				for (const to of dests) if (to < 8 || to >= 56) extra += 3;
+			}
+			total += dests.size() + extra;
+		}
 		return total;
 	}
 	function predictFen(fen, uci, variant) {
@@ -2872,6 +2885,7 @@
 		const depth = finiteInteger(tokenValue(tokens, "depth")) ?? (multipv === 1 ? previous.depth : existingLine?.depth ?? 0);
 		const cpIndex = tokens.indexOf("cp");
 		const mateIndex = tokens.indexOf("mate");
+		if (pvIndex < 0 && cpIndex < 0 && mateIndex < 0) return previous;
 		let evaluation = pvIndex >= 0 ? {} : multipv === 1 ? previous.evaluation : existingLine?.evaluation ?? {};
 		const isBound = tokens.includes("lowerbound") || tokens.includes("upperbound");
 		if (!isBound) {
@@ -3381,13 +3395,14 @@
 					}
 					if (!multiPv && job.multiPvLines.size > 0) multiPv = Array.from(job.multiPvLines.values()).sort((a, b) => a.multipv - b.multipv);
 				}
+				const anchoredMultiPv = multiPv && multiPv[0]?.uci === bestmove ? multiPv : void 0;
 				const common = {
 					depth: job.info.depth,
 					pv: job.info.pv.split(/\s+/)[0] === bestmove ? job.info.pv : isValidUciMove(bestmove) ? bestmove : "",
 					evaluation: terminal || job.info.pv.split(/\s+/)[0] === bestmove ? job.info.evaluation : {},
 					...job.info.nodes === void 0 ? {} : { nodes: job.info.nodes },
 					...job.info.time === void 0 ? {} : { time: job.info.time },
-					...multiPv ? { multiPv } : {}
+					...anchoredMultiPv ? { multiPv: anchoredMultiPv } : {}
 				};
 				job.resultValue = isValidUciMove(bestmove) ? {
 					...common,
@@ -3623,8 +3638,10 @@
 			if (!definition) throw new Error(`Unknown variant: ${variant}`);
 			return (await this.ensureEngine(definition.chess960, options?.engine ?? settingsModel.engine)).analyze(fen, depth, timeLimit, signal, history, slackMs, multiPv, legalMoves, onDepthComplete, options);
 		}
-		ponder(fen, depth, history) {
+		ponder(fen, depth, history, variant) {
 			if (!fen || this.client.busy || this.currentEngine !== settingsModel.engine) return false;
+			const definition = getVariantDefinition(variant);
+			if (!definition || definition.chess960 !== this.currentChess960) return false;
 			const promise = this.client.ponder(fen, depth, void 0, history);
 			if (!promise) return false;
 			promise.catch(() => {});
@@ -3648,8 +3665,8 @@
 	function getAnalysis(fen, depth, timeLimit, signal, history, slackMs, variant, multiPv, legalMoves, onDepthComplete, options) {
 		return engineWorker.analyze(fen, depth, timeLimit, signal, history, slackMs, variant, multiPv, legalMoves, onDepthComplete, options);
 	}
-	function ponderPosition(fen, depth, history) {
-		return engineWorker.ponder(fen, depth, history);
+	function ponderPosition(fen, depth, history, variant) {
+		return engineWorker.ponder(fen, depth, history, variant);
 	}
 	function cancelPonder(preserveFen) {
 		engineWorker.cancelPonder(preserveFen);
@@ -3662,11 +3679,12 @@
 		const score = {};
 		if (typeof result.evaluation?.cp === "number" && Number.isFinite(result.evaluation.cp)) score.cp = result.evaluation.cp;
 		else if (typeof result.evaluation?.mate === "number" && Number.isFinite(result.evaluation.mate)) score.mate = result.evaluation.mate;
+		const anchoredMultiPv = result.multiPv && result.multiPv.length > 0 && result.multiPv[0]?.uci === uci ? result.multiPv : void 0;
 		return {
 			uci,
 			pv: typeof result.pv === "string" && result.pv.trim() ? result.pv.trim() : uci,
 			score,
-			...result.multiPv && result.multiPv.length > 0 ? { multiPv: result.multiPv } : {}
+			...anchoredMultiPv ? { multiPv: anchoredMultiPv } : {}
 		};
 	}
 	var n$1;
@@ -4854,11 +4872,11 @@
 			const variant = snapshot.variant ?? (sameGame ? this.variant : void 0);
 			const historyStartFen = snapshot.history?.startFen?.trim() || (sameGame ? this.startFen : "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 			if (gameId !== this.activeGameId || historyStartFen !== this.startFen || variant !== this.variant) this.reset(gameId, historyStartFen, now, variant);
-			if (snapshot.result) this.result = snapshot.result;
 			const currWhiteClock = snapshot.whiteRemainingMs ?? (snapshot.playerColor === "w" ? snapshot.remainingMs : null);
 			const currBlackClock = snapshot.blackRemainingMs ?? (snapshot.playerColor === "b" ? snapshot.remainingMs : null);
 			const historyMoves = snapshot.history?.moves ?? this.moves.map((move) => move.uci);
 			if (this.moves.some((move, index) => historyMoves[index] !== move.uci)) this.reset(gameId, historyStartFen, now, variant);
+			if (snapshot.result) this.result = snapshot.result;
 			if (this.positionFailure) {
 				console.warn(`${this.positionFailure}; move recording is paused.`);
 				return;
@@ -5234,8 +5252,21 @@
 		}
 	}
 	function writeLocalStorage(key, value) {
-		if (typeof localStorage === "undefined" || typeof localStorage.setItem !== "function") return;
-		localStorage.setItem(key, value);
+		try {
+			if (typeof localStorage === "undefined" || typeof localStorage.setItem !== "function") return false;
+			localStorage.setItem(key, value);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+	function resolveGmPair() {
+		const getValue = resolveGmGetValue();
+		const setValue = resolveGmSetValue();
+		return getValue && setValue ? {
+			getValue,
+			setValue
+		} : null;
 	}
 	function scrubLocalStorage(key) {
 		try {
@@ -5243,9 +5274,9 @@
 		} catch {}
 	}
 	function readPersistentValue(key) {
-		const gmGet = resolveGmGetValue();
-		const gmSet = resolveGmSetValue();
-		if (gmGet) {
+		const gm = resolveGmPair();
+		if (gm) {
+			const { getValue: gmGet, setValue: gmSet } = gm;
 			try {
 				const gmValue = gmGet(key, null);
 				if (typeof gmValue === "string") {
@@ -5267,13 +5298,13 @@
 		return readLocalStorage(key);
 	}
 	function writePersistentValue(key, value) {
-		const gmSet = resolveGmSetValue();
-		if (gmSet) try {
-			gmSet(key, value);
+		const gm = resolveGmPair();
+		if (gm) {
+			gm.setValue(key, value);
 			scrubLocalStorage(key);
 			return;
-		} catch {}
-		writeLocalStorage(key, value);
+		}
+		if (!writeLocalStorage(key, value)) throw new Error(`Failed to persist preference "${key}"`);
 	}
 	var STORAGE_KEY = "scb_settings_v2";
 	var menuPositionGetter = null;
@@ -5358,10 +5389,10 @@
 	var wrappedPrototypes = new WeakSet();
 	var hookedRegistries = new WeakSet();
 	function installChesscomControllerBridge(page, onController) {
-		const notify = (controller) => {
+		const notify = (controller, owner) => {
 			if (!isObject(controller)) return;
 			try {
-				onController(controller);
+				onController(controller, owner);
 			} catch {}
 		};
 		const controllerFrom = (owner, result) => {
@@ -5387,7 +5418,7 @@
 						value: cloakFunction(init, function(orig, ...args) {
 							const result = Reflect.apply(orig, this, args);
 							try {
-								notify(controllerFrom(this, result));
+								notify(controllerFrom(this, result), this);
 							} catch {}
 							return result;
 						})
@@ -5406,7 +5437,7 @@
 						value: cloakFunction(createGame, function(orig, ...args) {
 							const result = Reflect.apply(orig, this, args);
 							try {
-								notify(controllerFrom(this, result));
+								notify(controllerFrom(this, result), this);
 							} catch {}
 							return result;
 						})
@@ -5444,7 +5475,7 @@
 		try {
 			const boards = page.document?.querySelectorAll?.("wc-chess-board");
 			if (boards) for (const board of Array.from(boards)) try {
-				if (isObject(board?.game)) notify(board.game);
+				if (isObject(board?.game)) notify(board.game, board);
 			} catch {}
 		} catch {}
 		return true;
@@ -5631,33 +5662,26 @@
 		});
 	}
 	var cachedStartingFen = null;
-	var cachedSansLength = -1;
-	var cachedLastSan;
+	var cachedSansLine = [];
 	var cachedHistoryResult;
 	function clearChesscomHistoryCache() {
 		cachedStartingFen = null;
-		cachedSansLength = -1;
-		cachedLastSan = void 0;
+		cachedSansLine = [];
 		cachedHistoryResult = void 0;
 	}
 	function readChesscomHistory(game) {
 		const startingFen = getStartingFen(game);
 		const sans = game.getHistorySANs?.();
 		if (!startingFen || !Array.isArray(sans)) return void 0;
-		const sansLength = sans.length;
-		const lastSan = sansLength > 0 ? sans[sansLength - 1] : void 0;
-		if (cachedHistoryResult !== void 0 && startingFen === cachedStartingFen && sansLength === cachedSansLength && lastSan === cachedLastSan) return cachedHistoryResult;
-		const replay = replaySanLine(startingFen, sans.filter((san) => typeof san === "string" && san.trim().length > 0));
+		const line = sans.filter((san) => typeof san === "string" && san.trim().length > 0);
+		if (cachedHistoryResult !== void 0 && startingFen === cachedStartingFen && line.length === cachedSansLine.length && line.every((san, index) => san === cachedSansLine[index])) return cachedHistoryResult;
+		const replay = replaySanLine(startingFen, line);
 		if (!replay) {
-			cachedStartingFen = null;
-			cachedSansLength = -1;
-			cachedLastSan = void 0;
-			cachedHistoryResult = void 0;
+			clearChesscomHistoryCache();
 			return;
 		}
 		cachedStartingFen = startingFen;
-		cachedSansLength = sansLength;
-		cachedLastSan = lastSan;
+		cachedSansLine = [...line];
 		cachedHistoryResult = {
 			history: replay.history,
 			confirmedFens: replay.fens
@@ -5698,6 +5722,7 @@
 		let currentGameId = "";
 		let lastPlayerColor = null;
 		let controller = null;
+		let controllerBoard = null;
 		let bridgeInstalled = false;
 		const read = () => {
 			if (!ensureBridge()) return {
@@ -5711,8 +5736,12 @@
 				reason: "Waiting for board"
 			};
 			const liveGame = board.game ?? null;
-			if (liveGame && typeof liveGame.getFEN === "function" && liveGame !== controller) controller = liveGame;
-			const game = controller ?? liveGame;
+			const liveValid = Boolean(liveGame && typeof liveGame.getFEN === "function");
+			if (liveValid && liveGame !== controller) {
+				controller = liveGame;
+				controllerBoard = board;
+			}
+			const game = liveValid ? liveGame : controller !== null && (controllerBoard === board || controllerBoard === null && board === currentBoard) ? controller : null;
 			if (!game || typeof game.getFEN !== "function") return {
 				kind: "waiting",
 				reason: DEFAULT_BRIDGE_ERROR$1
@@ -5805,9 +5834,10 @@
 		let lastNotifiedIdentity = null;
 		let previousFingerprint = "";
 		const listeners = new Set();
-		const instrumentController = (captured) => {
+		const instrumentController = (captured, owner) => {
 			if (!captured || typeof captured !== "object") return;
 			controller = captured;
+			controllerBoard = owner ?? null;
 			notify();
 		};
 		const ensureBridge = () => {
@@ -6183,6 +6213,7 @@
 		const currentPage = page();
 		const listeners = new Set();
 		let round = null;
+		let roundBoard = null;
 		let lastRound = null;
 		let lastGameId = null;
 		let lastBoard = null;
@@ -6234,6 +6265,10 @@
 					kind: "waiting",
 					reason: "Waiting for Lichess chessboard"
 				};
+				if (roundBoard && board !== roundBoard) return {
+					kind: "waiting",
+					reason: "Waiting for the Lichess round"
+				};
 				const playerColor = engineColor(player.color);
 				const orientation = round.chessground?.state?.orientation;
 				if (!playerColor || orientation !== "white" && orientation !== "black") return {
@@ -6268,6 +6303,7 @@
 					lastRound = round;
 					lastGameId = gameId;
 					lastBoard = board;
+					roundBoard = board;
 					identity = {};
 				}
 				const cgState = round.chessground?.state;
@@ -6347,6 +6383,7 @@
 		const instrumentRound = (controller) => {
 			if (!controller || typeof controller !== "object") return;
 			round = controller;
+			roundBoard = null;
 			const target = round;
 			for (const method of [
 				"jump",
@@ -7280,6 +7317,14 @@
 	var COPY_FEEDBACK_MS = 1400;
 	var readSettings = () => ({ ...BotState });
 	var settingsSignal = y$1(readSettings());
+	var sliderPreviewOverrides = new Map();
+	function previewPanelSetting(key, value) {
+		sliderPreviewOverrides.set(key, value);
+		settingsSignal.value = {
+			...settingsSignal.value,
+			[key]: value
+		};
+	}
 	var analysisSignal = y$1({
 		status: BotState.statusInfo,
 		evaluation: BotState.currentEvaluation,
@@ -7329,6 +7374,7 @@
 	}
 	function syncPanelSettings() {
 		const next = readSettings();
+		for (const [key, value] of sliderPreviewOverrides) next[key] = value;
 		if (shallowEqual(settingsSignal.value, next)) return;
 		settingsSignal.value = next;
 	}
@@ -7354,6 +7400,7 @@
 		"ponderEnabled"
 	]);
 	function updatePanelSetting(key, value, actions) {
+		sliderPreviewOverrides.delete(key);
 		settingsSignal.value = {
 			...settingsSignal.value,
 			[key]: value
@@ -7368,13 +7415,17 @@
 		updatePanelSetting("ghostMode", next, actions);
 		return next;
 	}
-	function clampPosition(left, top, width, height) {
-		const maxLeft = Math.max(EDGE_MARGIN, window.innerWidth - width - EDGE_MARGIN);
-		const maxTop = Math.max(EDGE_MARGIN, window.innerHeight - height - EDGE_MARGIN);
+	function clampPosition(left, top, width, height, viewportWidth = window.innerWidth, viewportHeight = window.innerHeight) {
+		const maxLeft = Math.max(EDGE_MARGIN, viewportWidth - width - EDGE_MARGIN);
+		const maxTop = Math.max(EDGE_MARGIN, viewportHeight - height - EDGE_MARGIN);
 		return {
 			left: Math.min(Math.max(EDGE_MARGIN, left), maxLeft),
 			top: Math.min(Math.max(EDGE_MARGIN, top), maxTop)
 		};
+	}
+	function clampedPanelPosition(rect, viewport, docked) {
+		if (docked || rect.width <= 0 || rect.height <= 0) return null;
+		return clampPosition(rect.left, rect.top, rect.width, rect.height, viewport.width, viewport.height);
 	}
 	function placeHost(host, left, top) {
 		setHostPosition(host, `${left}px`, `${top}px`);
@@ -7659,26 +7710,24 @@
 		const logElement = _$2(null);
 		const stickToBottom = _$2(true);
 		const copyTimer = _$2(null);
+		const activeDragPointerId = _$2(null);
 		const toggleCollapsed = () => {
 			setCollapsed((value) => !value);
 			setHelpOpen(false);
 		};
 		const updateSetting = (key, value) => updatePanelSetting(key, value, actions);
-		const previewSlider = (key, value) => {
-			settingsSignal.value = {
-				...settingsSignal.value,
-				[key]: value
-			};
-		};
+		const previewSlider = previewPanelSetting;
 		y$2(() => storeCollapsed(collapsed), [collapsed]);
 		y$2(() => {
 			if (host) setHostHidden(host, settings.ghostMode);
 		}, [host, settings.ghostMode]);
 		y$2(() => {
 			const keepOnScreen = () => {
-				if (isDocked()) return;
-				const rect = host.getBoundingClientRect();
-				const next = clampPosition(rect.left, rect.top, rect.width, rect.height);
+				const next = clampedPanelPosition(host.getBoundingClientRect(), {
+					width: window.innerWidth,
+					height: window.innerHeight
+				}, isDocked());
+				if (!next) return;
 				placeHost(host, next.left, next.top);
 			};
 			const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keepOnScreen);
@@ -7705,26 +7754,41 @@
 		]);
 		const beginDrag = (event) => {
 			if (isDocked() || event.button !== 0 || event.target.closest("button, input, label, a")) return;
+			if (activeDragPointerId.current !== null) return;
 			event.preventDefault();
+			const pointerId = event.pointerId;
+			activeDragPointerId.current = pointerId;
+			const dragTarget = event.currentTarget;
+			try {
+				dragTarget?.setPointerCapture?.(pointerId);
+			} catch {}
 			const start = host.getBoundingClientRect();
 			const originX = event.clientX;
 			const originY = event.clientY;
 			const drag = new AbortController();
 			const finish = () => {
+				if (activeDragPointerId.current !== pointerId) return;
+				activeDragPointerId.current = null;
 				drag.abort();
+				try {
+					if (dragTarget?.hasPointerCapture?.(pointerId)) dragTarget.releasePointerCapture(pointerId);
+				} catch {}
 				setDragging(false);
 				Settings.save();
 			};
 			setDragging(true);
 			window.addEventListener("pointermove", (pointer) => {
+				if (pointer.pointerId !== pointerId) return;
 				const next = clampPosition(start.left + pointer.clientX - originX, start.top + pointer.clientY - originY, start.width, start.height);
 				placeHost(host, next.left, next.top);
 			}, { signal: drag.signal });
-			for (const type of [
-				"pointerup",
-				"pointercancel",
-				"blur"
-			]) window.addEventListener(type, finish, {
+			for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (pointer) => {
+				if (pointer.pointerId === pointerId) finish();
+			}, {
+				once: true,
+				signal: drag.signal
+			});
+			window.addEventListener("blur", finish, {
 				once: true,
 				signal: drag.signal
 			});
@@ -9783,7 +9847,8 @@
 	function populateRecaptureFallbacks(posAfterOurMove, byExpectedFen) {
 		for (const [from, dests] of posAfterOurMove.allDests()) for (const to of dests) {
 			const movingPiece = posAfterOurMove.board.get(from);
-			if (!(posAfterOurMove.board.get(to) !== void 0 || to === posAfterOurMove.epSquare && movingPiece?.role === "pawn")) continue;
+			const targetPiece = posAfterOurMove.board.get(to);
+			if (!(targetPiece !== void 0 && targetPiece.color !== posAfterOurMove.turn || to === posAfterOurMove.epSquare && movingPiece?.role === "pawn")) continue;
 			const oppMove = movingPiece?.role === "pawn" && (squareRank(to) === 0 || squareRank(to) === 7) ? {
 				from,
 				to,
@@ -10222,15 +10287,24 @@
 			const dtz = data.dtz ?? null;
 			const dtm = data.dtm ?? null;
 			const wdl = data.wdl;
+			const whiteSign = fen.split(" ")[1] === "b" ? -1 : 1;
+			const whiteCategory = whiteSign > 0 ? category : {
+				win: "loss",
+				loss: "win",
+				"maybe-win": "maybe-loss",
+				"maybe-loss": "maybe-win",
+				"cursed-win": "blessed-loss",
+				"blessed-loss": "cursed-win"
+			}[category] ?? category;
 			let evaluation = {};
-			let displayEval = `Tablebase ${category}`;
+			let displayEval = `Tablebase ${whiteCategory}`;
 			if (best.checkmate) {
 				evaluation = { mate: 1 };
-				displayEval = `${mateToDisplay(1)} (Checkmate)`;
+				displayEval = `${mateToDisplay(whiteSign)} (Checkmate)`;
 			} else if ((category === "win" || category === "loss") && dtm !== null && Number.isFinite(dtm)) {
 				const mate = Math.max(1, Math.ceil(Math.abs(dtm) / 2)) * (category === "win" ? 1 : -1);
 				evaluation = { mate };
-				displayEval = `${mateToDisplay(mate)} (Tablebase)`;
+				displayEval = `${mateToDisplay(mate * whiteSign)} (Tablebase)`;
 			} else if (category === "draw") {
 				evaluation = { cp: 0 };
 				displayEval = "0.00 (Tablebase Draw)";
@@ -10533,11 +10607,15 @@
 	function delayMs(ms, signal) {
 		return new Promise((resolve) => {
 			if (signal?.aborted) return resolve();
-			const timer = setTimeout(resolve, ms);
-			signal?.addEventListener("abort", () => {
+			const onAbort = () => {
 				clearTimeout(timer);
 				resolve();
-			}, { once: true });
+			};
+			const timer = setTimeout(() => {
+				signal?.removeEventListener("abort", onAbort);
+				resolve();
+			}, ms);
+			signal?.addEventListener("abort", onAbort, { once: true });
 		});
 	}
 	function scoreForWhite(score, sideToMove) {
@@ -10667,7 +10745,7 @@
 			const anticipated = anticipatedPonder;
 			if (kind !== "main") {
 				anticipatedPonder = null;
-				if (!madman && !BotState.premove && anticipated?.fromFen === fen && ponderPosition(anticipated.targetFen, BotState.botPower, anticipated.history)) return;
+				if (!madman && !BotState.premove && anticipated?.fromFen === fen && ponderPosition(anticipated.targetFen, BotState.botPower, anticipated.history, snapshot.variant)) return;
 			} else anticipatedPonder = null;
 			const isStandard = getVariantDefinition(snapshot.variant)?.id === "standard";
 			const suggestedBookMove = isStandard && kind === "main" && BotState.openingBook ? lookupBookMove(fen, madman ? "hyper-aggressive" : BotState.openingStyle) : null;
@@ -10822,7 +10900,7 @@
 						...history,
 						moves: [...history.moves, best.uci]
 					} : void 0;
-					ponderPosition(predicted, BotState.botPower, predictedHistory);
+					ponderPosition(predicted, BotState.botPower, predictedHistory, snapshot.variant);
 				}
 				return;
 			}
@@ -11041,6 +11119,7 @@
 		const requestController = new AbortController();
 		const abortRequest = () => requestController.abort();
 		params.parentSignal?.addEventListener("abort", abortRequest, { once: true });
+		let dispatched = false;
 		const moveRequest = {
 			identity: params.identity,
 			fromFen: params.fen,
@@ -11048,7 +11127,10 @@
 			expectedFen: params.nextFen ?? params.fen,
 			expectedPly: requestPly(params.snapshot),
 			variant: params.snapshot.variant,
-			onDispatch: params.onDispatch,
+			onDispatch: () => {
+				dispatched = true;
+				params.onDispatch?.();
+			},
 			signal: requestController.signal,
 			isCurrent: params.isCurrent
 		};
@@ -11061,7 +11143,7 @@
 		let observed = { status: "failed" };
 		try {
 			initiated = await params.site.submitMove(moveRequest);
-			if (!initiated) requestController.abort();
+			if (!initiated && !dispatched) requestController.abort();
 			else {
 				observed = await confirmation;
 				if (observed.status !== "failed" && params.madman) madmanPremoves.seed(params.fen, params.madman.best, params.madman.context);

@@ -60,16 +60,17 @@ export class GameHistoryTracker {
     if (gameId !== this.activeGameId || historyStartFen !== this.startFen || variant !== this.variant) {
       this.reset(gameId, historyStartFen, now, variant);
     }
-    if (snapshot.result) {
-      this.result = snapshot.result;
-    }
-
     const currWhiteClock = snapshot.whiteRemainingMs ?? (snapshot.playerColor === 'w' ? snapshot.remainingMs : null);
     const currBlackClock = snapshot.blackRemainingMs ?? (snapshot.playerColor === 'b' ? snapshot.remainingMs : null);
 
     const historyMoves = snapshot.history?.moves ?? this.moves.map((move) => move.uci);
     if (this.moves.some((move, index) => historyMoves[index] !== move.uci)) {
       this.reset(gameId, historyStartFen, now, variant);
+    }
+    // Record the result only after any reset above: reset() clears it, and a snapshot
+    // that both corrects the history and carries the result must not lose the latter.
+    if (snapshot.result) {
+      this.result = snapshot.result;
     }
     if (this.positionFailure) {
       console.warn(`${this.positionFailure}; move recording is paused.`);

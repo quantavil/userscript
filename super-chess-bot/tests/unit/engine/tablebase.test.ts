@@ -136,6 +136,22 @@ describe('tablebase reliability', () => {
       expect(result?.evaluation.cp).toBe(decided ? (category === 'win' ? 1000 : -1000) : undefined);
     },
   );
+  it('formats the display from White POV for a Black-to-move win, keeping evaluation side-to-move POV', async () => {
+    const blackFen = fen.replace(' w ', ' b ');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(respond('win', 4));
+    const result = await lookupTablebase(blackFen);
+    // Selection logic keeps the side-to-move score...
+    expect(result?.evaluation.mate).toBe(2);
+    // ...but the verbatim display is White POV, like every other evaluation path.
+    expect(result?.displayEval).toContain('-M2');
+  });
+  it('formats a decided Black-to-move outcome without DTM as a White-POV loss', async () => {
+    const blackFen = fen.replace(' w ', ' b ');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(respond('win'));
+    const result = await lookupTablebase(blackFen);
+    expect(result?.evaluation.cp).toBe(1000);
+    expect(result?.displayEval).toBe('Tablebase loss');
+  });
   it('does not fetch for an already-aborted request, even after caching', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(respond());
     await lookupTablebase(fen);

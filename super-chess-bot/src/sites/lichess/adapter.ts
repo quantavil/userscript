@@ -248,6 +248,10 @@ export function createLichessAdapter(page: () => Window = pageWindow): SiteAdapt
   const currentPage = page();
   const listeners = new Set<() => void>();
   let round: RoundController | null = null;
+  // Board element this round was established with. After SPA navigation the page can
+  // show a new board before the new round is captured: pairing the stale round's data
+  // with the new board would mint a fresh identity for the previous game.
+  let roundBoard: HTMLElement | null = null;
   let lastRound: RoundController | null = null;
   let lastGameId: string | null = null;
   let lastBoard: HTMLElement | null = null;
@@ -283,6 +287,9 @@ export function createLichessAdapter(page: () => Window = pageWindow): SiteAdapt
         '.round__app .cg-wrap, .round__board .cg-wrap, .round .cg-wrap, .cg-wrap',
       );
       if (!board || !isVisibleBoard(board)) return { kind: 'waiting', reason: 'Waiting for Lichess chessboard' };
+      if (roundBoard && board !== roundBoard) {
+        return { kind: 'waiting', reason: 'Waiting for the Lichess round' };
+      }
       const playerColor = engineColor(player.color);
       const orientation = round.chessground?.state?.orientation;
       if (!playerColor || (orientation !== 'white' && orientation !== 'black'))
@@ -307,6 +314,7 @@ export function createLichessAdapter(page: () => Window = pageWindow): SiteAdapt
         lastRound = round;
         lastGameId = gameId;
         lastBoard = board;
+        roundBoard = board;
         identity = {};
       }
       const cgState = round.chessground?.state;
@@ -400,6 +408,8 @@ export function createLichessAdapter(page: () => Window = pageWindow): SiteAdapt
   const instrumentRound = (controller: unknown) => {
     if (!controller || typeof controller !== 'object') return;
     round = controller as RoundController;
+    // Fresh capture: the next successful read re-establishes the board association.
+    roundBoard = null;
     const target = round as Record<string, unknown>;
     for (const method of ['jump', 'flipNow', 'reload']) wrapMethod(target, method, notify);
     const handlers = round.socket?.handlers;

@@ -138,15 +138,27 @@ export async function lookupTablebase(
 
     // DTZ measures distance to a pawn move/capture, never distance to mate.
     // Keep WDL outcomes in the display when no exact DTM is available.
+    // `evaluation` stays side-to-move POV (selection logic converts it), but the display
+    // string is shown verbatim where every other path is White POV, so flip it here.
+    const whiteSign = fen.split(' ')[1] === 'b' ? -1 : 1;
+    const flippedCategory: Record<string, string> = {
+      win: 'loss',
+      loss: 'win',
+      'maybe-win': 'maybe-loss',
+      'maybe-loss': 'maybe-win',
+      'cursed-win': 'blessed-loss',
+      'blessed-loss': 'cursed-win',
+    };
+    const whiteCategory = whiteSign > 0 ? category : (flippedCategory[category] ?? category);
     let evaluation: TablebaseResponse['evaluation'] = {};
-    let displayEval = `Tablebase ${category}`;
+    let displayEval = `Tablebase ${whiteCategory}`;
     if (best.checkmate) {
       evaluation = { mate: 1 };
-      displayEval = `${mateToDisplay(1)} (Checkmate)`;
+      displayEval = `${mateToDisplay(whiteSign)} (Checkmate)`;
     } else if ((category === 'win' || category === 'loss') && dtm !== null && Number.isFinite(dtm)) {
       const mate = Math.max(1, Math.ceil(Math.abs(dtm) / 2)) * (category === 'win' ? 1 : -1);
       evaluation = { mate };
-      displayEval = `${mateToDisplay(mate)} (Tablebase)`;
+      displayEval = `${mateToDisplay(mate * whiteSign)} (Tablebase)`;
     } else if (category === 'draw') {
       evaluation = { cp: 0 };
       displayEval = '0.00 (Tablebase Draw)';

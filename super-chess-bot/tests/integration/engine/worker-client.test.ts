@@ -63,6 +63,16 @@ describe('single engine ownership', () => {
     expect(BrowserWorker.peak).toBe(1);
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes((created - 1) * OBJECT_URLS_PER_WORKER);
   });
+  it('skips a ponder whose Chess960 mode does not match the owned worker', async () => {
+    const engine = await setup();
+    await engine.warm();
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    // The owned worker is orthodox here: a Chess960 ponder would emit king-takes-rook
+    // castling UCI the caller cannot use, so it must not start at all.
+    expect(engine.ponder(startFen, 10, undefined, 'chess960')).toBe(false);
+    expect(BrowserWorker.workers[0]?.commands.some((command) => command.startsWith('go ponder'))).toBe(false);
+    expect(engine.ponder(startFen, 10)).toBe(true);
+  });
   it('rejects a superseded initialization and prevents its late fetch from creating a worker', async () => {
     const engine = await setup();
     let release!: (response: Response) => void;

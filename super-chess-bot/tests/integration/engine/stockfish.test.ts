@@ -61,9 +61,33 @@ describe('UCI Stockfish client', () => {
     worker.emit('bestmove g1f3');
     const result = await resultPromise;
     expect(result.evaluation).toEqual({});
-    expect(result.multiPv?.every((line) => line.depth === 7)).toBe(true);
-    expect(result.multiPv?.map((line) => line.uci)).toEqual(['e2e4', 'd2d4']);
+    expect(result.bestmove).toBe('g1f3');
+    // The depth-7 snapshot is superseded: its PV1 (e2e4) is not the final bestmove, so
+    // no MultiPV is attached for a consumer to mistake for the incumbent best line.
+    expect(result.multiPv).toBeUndefined();
     client.dispose();
+  });
+
+  it('drops a MultiPV list whose first line is not the bestmove in parseBestLine', () => {
+    const line = (uci: string, cp: number) => ({ uci, pv: uci, evaluation: { cp }, depth: 7, multipv: 1 });
+    const stale = parseBestLine({
+      success: true,
+      bestmove: 'g1f3',
+      pv: 'g1f3',
+      evaluation: { cp: 300 },
+      multiPv: [line('e2e4', 200), line('d2d4', 0)],
+    });
+    expect(stale?.uci).toBe('g1f3');
+    expect(stale?.multiPv).toBeUndefined();
+
+    const anchored = parseBestLine({
+      success: true,
+      bestmove: 'e2e4',
+      pv: 'e2e4 e7e5',
+      evaluation: { cp: 200 },
+      multiPv: [line('e2e4', 200), line('d2d4', 0)],
+    });
+    expect(anchored?.multiPv?.map((l) => l.uci)).toEqual(['e2e4', 'd2d4']);
   });
 
   it('restricts candidate searches and stops gracefully at the shared deadline', async () => {
@@ -411,18 +435,50 @@ describe('UCI Stockfish client', () => {
     const resultPromise = client.analyze(START_FEN, 12, 250);
     await waitUntil(() => worker.commands.some((command) => command.startsWith('go ')));
 
+    worker.emit('info depth 10 multipv 1 score cp 50 pv e2e4 e7e5');
     worker.emit('info depth 10 multipv 2 score cp 30 pv d2d4 d7d5');
     worker.emit('info depth 11 multipv 2 currmove b1c3 currmovenumber 1');
     worker.emit('bestmove e2e4');
 
     const result = await resultPromise;
-    expect(result.multiPv).toHaveLength(1);
-    expect(result.multiPv?.[0]).toMatchObject({
+    expect(result.multiPv).toHaveLength(2);
+    expect(result.multiPv?.[1]).toMatchObject({
       multipv: 2,
       depth: 10,
       uci: 'd2d4',
       evaluation: { cp: 30 },
     });
+  });
+
+  it('does not let a currmove-only line inflate the depth of the previous evaluation', async () => {
+    const worker = new FakeUciWorker();
+    const client = new UciClient(() => worker);
+    const resultPromise = client.analyze(START_FEN, 12, 500);
+    await waitUntil(() => worker.commands.some((command) => command.startsWith('go ')));
+    worker.emit('info depth 5 multipv 1 score cp 42 pv e2e4 e7e5');
+    worker.emit('info depth 6 currmove d2d4 currmovenumber 1');
+    worker.emit('bestmove e2e4');
+
+    const result = await resultPromise;
+    // The currmove line has no PV or score of its own: the depth-5 evaluation stands.
+    expect(result.depth).toBe(5);
+    expect(result.evaluation).toEqual({ cp: 42 });
+    client.dispose();
+  });
+
+  it('does not seed an empty MultiPV line from a currmove-only line', async () => {
+    const worker = new FakeUciWorker();
+    const client = new UciClient(() => worker);
+    const resultPromise = client.analyze(START_FEN, 12, 500);
+    await waitUntil(() => worker.commands.some((command) => command.startsWith('go ')));
+    worker.emit('info depth 10 multipv 2 currmove b1c3 currmovenumber 1');
+    worker.emit('info depth 10 multipv 1 score cp 50 pv e2e4 e7e5');
+    worker.emit('bestmove e2e4');
+
+    const result = await resultPromise;
+    expect(result.multiPv?.every((line) => line.uci.length > 0)).toBe(true);
+    expect(result.multiPv?.map((line) => line.uci)).toEqual(['e2e4']);
+    client.dispose();
   });
 
   it('continues a shallow matching ponder within the foreground budget', async () => {

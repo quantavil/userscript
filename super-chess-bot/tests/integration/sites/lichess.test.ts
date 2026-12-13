@@ -53,6 +53,21 @@ describe('Lichess player-round adapter', () => {
     });
   });
 
+  it('waits for a fresh round capture instead of pairing the old round with a replacement board', async () => {
+    const fixture = makeFixture();
+    await fixture.captureRound();
+    expect(fixture.adapter.read().kind).toBe('game');
+
+    // SPA navigation replaced the board element, but the new round has not been
+    // captured yet: the previous round's data must not be read under the new board.
+    fixture.setBoard(fixture.makeBoardElement());
+    expect(fixture.adapter.read()).toMatchObject({ kind: 'waiting' });
+
+    // A fresh capture re-establishes the association with the replacement board.
+    await fixture.captureRound();
+    expect(fixture.adapter.read().kind).toBe('game');
+  });
+
   it('rejects unsupported variants or spectator rounds', async () => {
     const variant = makeFixture({ variant: 'unsupportedVariant123' });
     await variant.captureRound();
@@ -378,12 +393,13 @@ function makeFixture(
     ...(options.hasClock === false ? {} : { clock: { millisOf: () => 60_000 } }),
     pluginMove: vi.fn(),
   };
+  let currentBoard = board;
   const page = {
     location: { pathname: '/game-id/white' },
     document: {
       body: {},
       getElementById: (id: string) => (id === 'init-id' ? { innerHTML: '{}', remove: () => {} } : null),
-      querySelector: (selector: string) => (selector.includes('.cg-wrap') ? board : null),
+      querySelector: (selector: string) => (selector.includes('.cg-wrap') ? currentBoard : null),
     },
   } as unknown as Window & { site?: Record<string, unknown> };
   const adapter = createLichessAdapter(() => page);
@@ -397,5 +413,23 @@ function makeFixture(
       'init-id',
     );
   };
-  return { adapter, round, page, captureRound, handlers };
+  return {
+    adapter,
+    round,
+    page,
+    captureRound,
+    handlers,
+    setBoard: (next: HTMLElement) => {
+      currentBoard = next;
+    },
+    makeBoardElement: () =>
+      ({
+        isConnected: true,
+        getClientRects: () => [{}],
+        getBoundingClientRect: () => ({ width: 512, height: 512 }),
+        ownerDocument: {
+          defaultView: { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) },
+        },
+      }) as unknown as HTMLElement,
+  };
 }

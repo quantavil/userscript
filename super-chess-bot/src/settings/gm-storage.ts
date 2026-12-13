@@ -35,9 +35,25 @@ function readLocalStorage(key: string): string | null {
   }
 }
 
-function writeLocalStorage(key: string, value: string): void {
-  if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') return;
-  localStorage.setItem(key, value);
+function writeLocalStorage(key: string, value: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') return false;
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * GM storage is used only as a getter/setter pair. A setter-only environment would
+ * otherwise write values no reader can see (while scrubbing the readable local key),
+ * and a getter-only one would read a store writes never reach.
+ */
+function resolveGmPair(): { getValue: GmGetValueFn; setValue: GmSetValueFn } | null {
+  const getValue = resolveGmGetValue();
+  const setValue = resolveGmSetValue();
+  return getValue && setValue ? { getValue, setValue } : null;
 }
 
 function scrubLocalStorage(key: string): void {
@@ -51,9 +67,9 @@ function scrubLocalStorage(key: string): void {
 }
 
 export function readPersistentValue(key: string): string | null {
-  const gmGet = resolveGmGetValue();
-  const gmSet = resolveGmSetValue();
-  if (gmGet) {
+  const gm = resolveGmPair();
+  if (gm) {
+    const { getValue: gmGet, setValue: gmSet } = gm;
     try {
       const gmValue = gmGet(key, null);
       if (typeof gmValue === 'string') {
@@ -82,15 +98,16 @@ export function readPersistentValue(key: string): string | null {
 }
 
 export function writePersistentValue(key: string, value: string): void {
-  const gmSet = resolveGmSetValue();
-  if (gmSet) {
-    try {
-      gmSet(key, value);
-      scrubLocalStorage(key);
-      return;
-    } catch {
-      // Fall back to localStorage only if GM storage write fails.
-    }
+  const gm = resolveGmPair();
+  if (gm) {
+    // A failed GM write propagates instead of falling back to localStorage: the next
+    // GM read would prefer the stale GM value and scrub the newer local one, silently
+    // reverting the preference. Callers (Settings.save) log the failure; a later save retries.
+    gm.setValue(key, value);
+    scrubLocalStorage(key);
+    return;
   }
-  writeLocalStorage(key, value);
+  if (!writeLocalStorage(key, value)) {
+    throw new Error(`Failed to persist preference "${key}"`);
+  }
 }

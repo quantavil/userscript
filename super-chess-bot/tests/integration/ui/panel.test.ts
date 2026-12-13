@@ -4,6 +4,9 @@ import { Settings } from '../../../src/settings/storage.js';
 import {
   appendPanelLog,
   clearPanelLogs,
+  previewPanelSetting,
+  settingsSignal,
+  syncPanelSettings,
   toggleGhostMode,
   updatePanelAnalysis,
   updatePanelSetting,
@@ -26,6 +29,32 @@ describe('panel settings and state management', () => {
   afterEach(() => {
     BotState.madmanMode = false;
     vi.restoreAllMocks();
+  });
+
+  it('keeps a slider preview across synchronisation until it commits', () => {
+    const previousBotPower = BotState.botPower;
+    try {
+      BotState.botPower = 10;
+      updatePanelSetting('botPower', 10);
+
+      previewPanelSetting('botPower', 20);
+      syncPanelSettings();
+
+      // The preview survives a periodic sync, while committed state is untouched.
+      expect(settingsSignal.value.botPower).toBe(20);
+      expect(BotState.botPower).toBe(10);
+
+      updatePanelSetting('botPower', 20);
+      expect(BotState.botPower).toBe(20);
+
+      // Committing cleared the override, so external changes sync through again.
+      BotState.botPower = 12;
+      syncPanelSettings();
+      expect(settingsSignal.value.botPower).toBe(12);
+    } finally {
+      BotState.botPower = previousBotPower;
+      syncPanelSettings();
+    }
   });
 
   it('restarts analysis when Madman changes so old premoves cannot survive the toggle', () => {

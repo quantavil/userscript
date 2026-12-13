@@ -165,8 +165,13 @@ class EngineWorkerClient {
     );
   }
 
-  ponder(fen: string, depth: number, history?: PositionHistory): boolean {
+  ponder(fen: string, depth: number, history?: PositionHistory, variant?: string): boolean {
     if (!fen || this.client.busy || this.currentEngine !== settingsModel.engine) return false;
+    // Pondering is synchronous and speculative: never run it on a worker configured for
+    // the other castling mode, whose UCI castling form the caller would reject. The next
+    // foreground analyze() switches clients, so skipping here only loses a speculation.
+    const definition = getVariantDefinition(variant);
+    if (!definition || definition.chess960 !== this.currentChess960) return false;
     const promise = this.client.ponder(fen, depth, undefined, history);
     if (!promise) return false;
     void promise.catch(() => {

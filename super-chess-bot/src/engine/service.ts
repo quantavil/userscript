@@ -53,8 +53,8 @@ export function getAnalysis(
 }
 
 /** Search the most likely reply while the opponent is thinking. */
-export function ponderPosition(fen: string, depth: number, history?: PositionHistory): boolean {
-  return engineWorker.ponder(fen, depth, history);
+export function ponderPosition(fen: string, depth: number, history?: PositionHistory, variant?: string): boolean {
+  return engineWorker.ponder(fen, depth, history, variant);
 }
 
 export function cancelPonder(preserveFen?: string): void {
@@ -73,10 +73,14 @@ export function parseBestLine(data: unknown): BestLine | null {
   } else if (typeof result.evaluation?.mate === 'number' && Number.isFinite(result.evaluation.mate)) {
     score.mate = result.evaluation.mate;
   }
+  // Defense in depth for the producer's anchor rule: never let a MultiPV list whose
+  // first line is not the bestmove reach consumers that treat PV1 as the incumbent.
+  const anchoredMultiPv =
+    result.multiPv && result.multiPv.length > 0 && result.multiPv[0]?.uci === uci ? result.multiPv : undefined;
   return {
     uci,
     pv: typeof result.pv === 'string' && result.pv.trim() ? result.pv.trim() : uci,
     score,
-    ...(result.multiPv && result.multiPv.length > 0 ? { multiPv: result.multiPv } : {}),
+    ...(anchoredMultiPv ? { multiPv: anchoredMultiPv } : {}),
   };
 }

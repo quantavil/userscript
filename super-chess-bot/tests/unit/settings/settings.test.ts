@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { BotState } from '../../../src/app/state.js';
 import type { SettingsData } from '../../../src/chess/types.js';
+import { readPersistentValue, writePersistentValue } from '../../../src/settings/gm-storage.js';
 import { resetSettingsModel } from '../../../src/settings/model.js';
 import { DEFAULT_SETTINGS, REPORT_DEPTH_MAX, SETTING_SPECS } from '../../../src/settings/schema.js';
 import { Settings, setMenuPositionGetter } from '../../../src/settings/storage.js';
@@ -337,5 +338,51 @@ describe('Settings.save', () => {
     expect(loaded?.botPower).toBe(13);
     expect(gmStore.scb_settings_v2).toBe(JSON.stringify({ botPower: 13 }));
     expect(pageStore.scb_settings_v2).toBeUndefined();
+  });
+
+  it('does not fall back to localStorage when a GM-pair write fails, so a newer value cannot be reverted', () => {
+    const pageSetItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: pageSetItem, removeItem: vi.fn() });
+    vi.stubGlobal('GM_getValue', () => 'old-gm-value');
+    vi.stubGlobal('GM_setValue', () => {
+      throw new Error('GM storage unavailable');
+    });
+
+    expect(() => writePersistentValue('scb_settings_v2', 'new-value')).toThrow('GM storage unavailable');
+    expect(pageSetItem).not.toHaveBeenCalled();
+    // The stale GM value is still what a later read returns; nothing newer was scrubbed away.
+    expect(readPersistentValue('scb_settings_v2')).toBe('old-gm-value');
+  });
+
+  it('uses localStorage consistently when only one GM API exists', () => {
+    const pageStore: Record<string, string> = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => pageStore[key] ?? null,
+      setItem: (key: string, val: string) => {
+        pageStore[key] = val;
+      },
+      removeItem: (key: string) => {
+        delete pageStore[key];
+      },
+    });
+    // Setter-only: writes must stay readable instead of going to an unreadable GM store.
+    vi.stubGlobal('GM_setValue', vi.fn());
+    writePersistentValue('k', 'local-value');
+    expect(readPersistentValue('k')).toBe('local-value');
+
+    // Getter-only: reads must not prefer a GM store writes never reach.
+    vi.unstubAllGlobals();
+    const pageStore2: Record<string, string> = { k: 'from-local' };
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => pageStore2[key] ?? null,
+      setItem: (key: string, val: string) => {
+        pageStore2[key] = val;
+      },
+      removeItem: (key: string) => {
+        delete pageStore2[key];
+      },
+    });
+    vi.stubGlobal('GM_getValue', () => 'from-gm');
+    expect(readPersistentValue('k')).toBe('from-local');
   });
 });

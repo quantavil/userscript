@@ -20,6 +20,7 @@ interface BoardContext {
   overlayHost: HTMLElement | null;
   drawingBoard: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
+  syncOverlay: () => void;
   detachListeners: () => void;
 }
 
@@ -111,6 +112,7 @@ export function attachToBoard(boardEl: HTMLElement | null): void {
     overlayHost,
     drawingBoard,
     ctx,
+    syncOverlay,
     detachListeners() {
       for (const eventName of userInputEvents) {
         boardEl.removeEventListener(eventName, cancelPendingOnUserAction, true);
@@ -128,7 +130,14 @@ export function attachToBoard(boardEl: HTMLElement | null): void {
 
 export function setBoardOrientation(orientation: 'white' | 'black'): void {
   observedOrientation = orientation;
-  if (boardCtx) boardCtx.orientation = orientation;
+  if (!boardCtx || boardCtx.orientation === orientation) return;
+  boardCtx.orientation = orientation;
+  // Existing arrows were drawn for the previous orientation: sync the canvas to the
+  // board, clear it, and redraw so no arrow keeps pointing at the wrong squares.
+  boardCtx.syncOverlay();
+  const { drawingBoard, ctx } = boardCtx;
+  ctx.clearRect(0, 0, drawingBoard.width, drawingBoard.height);
+  redrawActiveArrows();
 }
 
 function isAttachedBoardFlipped(): boolean {
@@ -222,6 +231,9 @@ function renderArrow(uciFrom: string, uciTo: string, color: string, thickness: n
 }
 
 export function drawArrow(uciFrom: string, uciTo: string, color: string, thickness: number): void {
+  // A board that only translated fires no resize/scroll: re-sync the fixed canvas
+  // before drawing so the arrow lands on the board's current viewport position.
+  boardCtx?.syncOverlay();
   activeArrows.push({ uciFrom, uciTo, color, thickness });
   renderArrow(uciFrom, uciTo, color, thickness);
 }

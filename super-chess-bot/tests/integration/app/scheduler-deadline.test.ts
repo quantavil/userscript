@@ -342,6 +342,22 @@ describe('site-backed search and execution', () => {
     expect(dependencies.state.bestMove).toBe('-');
   });
 
+  it('trusts an observed confirmation when a dispatched move still reports not initiated', async () => {
+    validBestMove();
+    dependencies.site.submitMove.mockImplementation(async (request: MoveRequest) => {
+      request.onDispatch?.();
+      return false;
+    });
+    dependencies.confirmMove.mockResolvedValue({ status: 'locally-applied', source: 'controller-local' });
+
+    await scheduleAnalysis('main', dependencies.snapshot.fen);
+
+    // The move was dispatched and observed applied, so no spurious retry state.
+    expect(dependencies.state.recoveryAction).toBeNull();
+    expect(dependencies.state.statusInfo).not.toBe('Move input failed');
+    expect(dependencies.state.statusInfo).not.toBe('Move was not confirmed');
+  });
+
   it('uses accepted SAN history for search and ponder prediction', async () => {
     dependencies.state.ponderEnabled = true;
     dependencies.snapshot.history = { startFen: 'root', moves: ['d2d4'] };
@@ -355,10 +371,15 @@ describe('site-backed search and execution', () => {
     await scheduleAnalysis('ponder', 'after');
 
     expect(dependencies.analyze).not.toHaveBeenCalled();
-    expect(dependencies.ponderPosition).toHaveBeenCalledWith('after', 20, {
-      startFen: 'root',
-      moves: ['d2d4', 'e2e4', 'e7e5'],
-    });
+    expect(dependencies.ponderPosition).toHaveBeenCalledWith(
+      'after',
+      20,
+      {
+        startFen: 'root',
+        moves: ['d2d4', 'e2e4', 'e7e5'],
+      },
+      undefined,
+    );
   });
 
   it('continues an exact anticipated ponder without another forecast search', async () => {
@@ -375,10 +396,15 @@ describe('site-backed search and execution', () => {
     await scheduleAnalysis('ponder', 'after');
 
     expect(dependencies.analyze).not.toHaveBeenCalled();
-    expect(dependencies.ponderPosition).toHaveBeenCalledWith('after', 20, {
-      startFen: 'root',
-      moves: ['d2d4', 'e2e4', 'e7e5'],
-    });
+    expect(dependencies.ponderPosition).toHaveBeenCalledWith(
+      'after',
+      20,
+      {
+        startFen: 'root',
+        moves: ['d2d4', 'e2e4', 'e7e5'],
+      },
+      undefined,
+    );
   });
 
   it('cancels speculative work when pondering is disabled', async () => {
@@ -454,14 +480,24 @@ describe('site-backed search and execution', () => {
 
     await scheduleAnalysis('ponder', 'different');
 
-    expect(dependencies.ponderPosition).toHaveBeenCalledWith('after', 20, {
-      startFen: 'root',
-      moves: ['d2d4', 'e2e4'],
-    });
-    expect(dependencies.ponderPosition).not.toHaveBeenCalledWith('after', 20, {
-      startFen: 'root',
-      moves: ['d2d4', 'e2e4', 'e7e5'],
-    });
+    expect(dependencies.ponderPosition).toHaveBeenCalledWith(
+      'after',
+      20,
+      {
+        startFen: 'root',
+        moves: ['d2d4', 'e2e4'],
+      },
+      undefined,
+    );
+    expect(dependencies.ponderPosition).not.toHaveBeenCalledWith(
+      'after',
+      20,
+      {
+        startFen: 'root',
+        moves: ['d2d4', 'e2e4', 'e7e5'],
+      },
+      undefined,
+    );
   });
 
   it('passes a UCI bestmove none response through to a verified terminal position', async () => {
@@ -575,6 +611,8 @@ it('does not retry an ambiguous transport failure after dispatch was attempted',
     request.onDispatch?.();
     return false;
   });
+  // Dispatched, but nothing confirms the move landed: ambiguous, so no automatic retry.
+  dependencies.confirmMove.mockResolvedValue({ status: 'failed' });
   await scheduleAnalysis('main', dependencies.snapshot.fen);
   await vi.advanceTimersByTimeAsync(2000);
   expect(dependencies.analyze).toHaveBeenCalledOnce();

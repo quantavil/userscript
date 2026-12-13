@@ -72,11 +72,17 @@ export function parseEngineUci(position: Position, uci: string): Move | null {
   const king = position.board.kingOf(position.turn);
   if ('from' in parsed && parsed.from === king) {
     const rooks = position.castles.rook[position.turn];
-    if (rooks.a !== undefined && parsed.to === kingCastlesTo(position.turn, 'a')) {
-      return { from: king, to: rooks.a };
-    }
-    if (rooks.h !== undefined && parsed.to === kingCastlesTo(position.turn, 'h')) {
-      return { from: king, to: rooks.h };
+    // Convert the king-destination encoding to king-to-rook, but only when castling is
+    // actually legal here: existing rights do not imply the path is clear or safe.
+    const castlingTo =
+      rooks.a !== undefined && parsed.to === kingCastlesTo(position.turn, 'a')
+        ? rooks.a
+        : rooks.h !== undefined && parsed.to === kingCastlesTo(position.turn, 'h')
+          ? rooks.h
+          : undefined;
+    if (castlingTo !== undefined) {
+      const move: Move = { from: king, to: castlingTo };
+      return position.isLegal(move) ? move : null;
     }
   }
   let move: Move;
@@ -141,8 +147,16 @@ export function countLegalMoves(fen: string, variant?: string): number | null {
   const position = loadPosition(fen, variant, 'standard');
   if (!position) return null;
   let total = 0;
-  for (const dests of position.allDests().values()) {
-    total += dests.size();
+  for (const [from, dests] of position.allDests()) {
+    // A pawn push to the back rank is four legal moves (one per promotion piece),
+    // while allDests yields the destination square only once.
+    let extra = 0;
+    if (position.board.getRole(from) === 'pawn') {
+      for (const to of dests) {
+        if (to < 8 || to >= 56) extra += 3;
+      }
+    }
+    total += dests.size() + extra;
   }
   return total;
 }

@@ -91,7 +91,17 @@ const COPY_FEEDBACK_MS = 1400;
 
 const readSettings = (): PanelSettings => ({ ...(BotState as unknown as PanelSettings) });
 
-const settingsSignal = signal<PanelSettings>(readSettings());
+export const settingsSignal = signal<PanelSettings>(readSettings());
+
+/** Slider drag previews live here, apart from committed BotState, so periodic panel
+ * synchronisation cannot snap the thumb back mid-drag. Cleared when the value commits. */
+type SliderPreviewKey = 'botPower' | 'moveTime' | 'targetElo';
+const sliderPreviewOverrides = new Map<SliderPreviewKey, number>();
+
+export function previewPanelSetting(key: SliderPreviewKey, value: number): void {
+  sliderPreviewOverrides.set(key, value);
+  settingsSignal.value = { ...settingsSignal.value, [key]: value };
+}
 const analysisSignal = signal<PanelAnalysis>({
   status: BotState.statusInfo,
   evaluation: BotState.currentEvaluation,
@@ -144,6 +154,8 @@ export function clearPanelLogs(): void {
 
 export function syncPanelSettings(): void {
   const next = readSettings();
+  // Uncommitted slider previews win over BotState until they commit on release.
+  for (const [key, value] of sliderPreviewOverrides) next[key] = value;
   if (shallowEqual(settingsSignal.value, next)) return;
   settingsSignal.value = next;
 }
@@ -180,6 +192,7 @@ export function updatePanelSetting<K extends keyof PanelSettings>(
   value: PanelSettings[K],
   actions?: PanelActions,
 ): void {
+  sliderPreviewOverrides.delete(key as SliderPreviewKey);
   settingsSignal.value = { ...settingsSignal.value, [key]: value };
   writeBotState(key, value);
   Settings.save();
@@ -196,13 +209,32 @@ export function toggleGhostMode(actions?: PanelActions): boolean {
 
 /* Position helpers. The panel floats on desktop and docks to the bottom edge on narrow screens (see CSS). */
 
-function clampPosition(left: number, top: number, width: number, height: number): { left: number; top: number } {
-  const maxLeft = Math.max(EDGE_MARGIN, window.innerWidth - width - EDGE_MARGIN);
-  const maxTop = Math.max(EDGE_MARGIN, window.innerHeight - height - EDGE_MARGIN);
+function clampPosition(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  viewportWidth: number = window.innerWidth,
+  viewportHeight: number = window.innerHeight,
+): { left: number; top: number } {
+  const maxLeft = Math.max(EDGE_MARGIN, viewportWidth - width - EDGE_MARGIN);
+  const maxTop = Math.max(EDGE_MARGIN, viewportHeight - height - EDGE_MARGIN);
   return {
     left: Math.min(Math.max(EDGE_MARGIN, left), maxLeft),
     top: Math.min(Math.max(EDGE_MARGIN, top), maxTop),
   };
+}
+
+/** Position to keep a visible panel on screen, or null when there is nothing to place:
+ * docked layout owns the position, and a hidden (Ghost Mode) host reports a zero rect
+ * whose clamped coordinates must never overwrite the saved panel position. */
+export function clampedPanelPosition(
+  rect: { left: number; top: number; width: number; height: number },
+  viewport: { width: number; height: number },
+  docked: boolean,
+): { left: number; top: number } | null {
+  if (docked || rect.width <= 0 || rect.height <= 0) return null;
+  return clampPosition(rect.left, rect.top, rect.width, rect.height, viewport.width, viewport.height);
 }
 
 /** Writes only values that changed, so resize observers do not churn shadow style rules. */
@@ -538,6 +570,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
   const logElement = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
   const copyTimer = useRef<number | null>(null);
+  const activeDragPointerId = useRef<number | null>(null);
 
   const toggleCollapsed = () => {
     setCollapsed((value) => !value);
@@ -545,9 +578,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
   };
   const updateSetting = <K extends keyof PanelSettings>(key: K, value: PanelSettings[K]) =>
     updatePanelSetting(key, value, actions);
-  const previewSlider = (key: 'botPower' | 'moveTime' | 'targetElo', value: number) => {
-    settingsSignal.value = { ...settingsSignal.value, [key]: value };
-  };
+  const previewSlider = previewPanelSetting;
 
   useEffect(() => storeCollapsed(collapsed), [collapsed]);
 
@@ -559,9 +590,9 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
 
   useEffect(() => {
     const keepOnScreen = () => {
-      if (isDocked()) return;
       const rect = host.getBoundingClientRect();
-      const next = clampPosition(rect.left, rect.top, rect.width, rect.height);
+      const next = clampedPanelPosition(rect, { width: window.innerWidth, height: window.innerHeight }, isDocked());
+      if (!next) return;
       placeHost(host, next.left, next.top);
     };
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepOnScreen);
@@ -590,14 +621,33 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
 
   const beginDrag = (event: TargetedPointerEvent<HTMLElement>) => {
     if (isDocked() || event.button !== 0 || (event.target as Element).closest('button, input, label, a')) return;
+    // One drag at a time, owned by the pointer that started it: a second touch or pen
+    // must neither move the panel from the first pointer's origin nor end its drag.
+    if (activeDragPointerId.current !== null) return;
     event.preventDefault();
+
+    const pointerId = event.pointerId;
+    activeDragPointerId.current = pointerId;
+    const dragTarget = event.currentTarget as HTMLElement | null;
+    try {
+      dragTarget?.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic or already-released pointers cannot be captured; window listeners still work.
+    }
 
     const start = host.getBoundingClientRect();
     const originX = event.clientX;
     const originY = event.clientY;
     const drag = new AbortController();
     const finish = () => {
+      if (activeDragPointerId.current !== pointerId) return;
+      activeDragPointerId.current = null;
       drag.abort();
+      try {
+        if (dragTarget?.hasPointerCapture?.(pointerId)) dragTarget.releasePointerCapture(pointerId);
+      } catch {
+        // Capture may already have been released implicitly on pointerup.
+      }
       setDragging(false);
       Settings.save();
     };
@@ -606,6 +656,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
     window.addEventListener(
       'pointermove',
       (pointer) => {
+        if (pointer.pointerId !== pointerId) return;
         const next = clampPosition(
           start.left + pointer.clientX - originX,
           start.top + pointer.clientY - originY,
@@ -616,9 +667,16 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
       },
       { signal: drag.signal },
     );
-    for (const type of ['pointerup', 'pointercancel', 'blur'] as const) {
-      window.addEventListener(type, finish, { once: true, signal: drag.signal });
+    for (const type of ['pointerup', 'pointercancel'] as const) {
+      window.addEventListener(
+        type,
+        (pointer) => {
+          if (pointer.pointerId === pointerId) finish();
+        },
+        { once: true, signal: drag.signal },
+      );
     }
+    window.addEventListener('blur', finish, { once: true, signal: drag.signal });
   };
 
   const exportCurrentGamePgn = () => {

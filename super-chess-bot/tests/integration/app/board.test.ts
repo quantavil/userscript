@@ -220,7 +220,16 @@ function makeSiteRequest(
   };
 }
 
-function setupMockBoard(flipped = false, _playerColor = 'w') {
+function setupMockBoard(
+  flipped = false,
+  _playerColor = 'w',
+  rectState: { left: number; top: number; width: number; height: number } = {
+    left: 0,
+    top: 0,
+    width: 400,
+    height: 400,
+  },
+) {
   const ctxCalls: string[] = [];
   const mockCtx = {
     beginPath: () => ctxCalls.push('beginPath'),
@@ -247,7 +256,7 @@ function setupMockBoard(flipped = false, _playerColor = 'w') {
   };
   const mockBoard = {
     style: {} as Record<string, string>,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
+    getBoundingClientRect: () => ({ ...rectState }),
     appendChild: () => {},
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -272,7 +281,7 @@ function setupMockBoard(flipped = false, _playerColor = 'w') {
   vi.spyOn(state, 'isBoardFlipped').mockReturnValue(flipped);
 
   board.attachToBoard(mockBoard as unknown as HTMLElement);
-  return { mockCanvas, ctxCalls };
+  return { mockCanvas, ctxCalls, rectState };
 }
 
 describe('ghost mode overlay cloaking', () => {
@@ -294,6 +303,29 @@ describe('arrow rendering', () => {
     expect(ctxCalls).toContain('closePath');
     expect(ctxCalls.filter((c) => c === 'fill').length).toBe(2);
     expect(ctxCalls.filter((c) => c === 'stroke').length).toBe(1);
+  });
+
+  it('re-syncs the canvas when the board only translates before a draw', () => {
+    const rectState = { left: 10, top: 20, width: 400, height: 400 };
+    const { mockCanvas } = setupMockBoard(false, 'w', rectState);
+    expect(mockCanvas.style.left).toBe('10px');
+
+    rectState.left = 110;
+    rectState.top = 120;
+    board.drawArrow('e2', 'e4', 'rgba(255,170,0,0.8)', 6);
+
+    expect(mockCanvas.style.left).toBe('110px');
+    expect(mockCanvas.style.top).toBe('120px');
+  });
+
+  it('redraws existing arrows in the new orientation when the board flips', () => {
+    const { ctxCalls } = setupMockBoard(false, 'w');
+    board.drawArrow('e2', 'e4', 'rgba(255,170,0,0.8)', 6);
+    ctxCalls.length = 0;
+
+    board.setBoardOrientation('black');
+
+    expect(ctxCalls).toContain('moveTo(175,75)');
   });
 
   it('uses the latest site orientation to place arrow coordinates', () => {

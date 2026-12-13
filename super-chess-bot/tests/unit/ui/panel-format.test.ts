@@ -6,7 +6,7 @@ import { REPORT_DEPTH_MAX, REPORT_DEPTH_MIN } from '../../../src/settings/schema
 import { EvalTrendGraph, formatTrendValue } from '../../../src/ui/components/eval-trend-graph.js';
 import { atDepthLimit, GameReportPanel, stepReportDepth } from '../../../src/ui/components/game-report-panel.js';
 import { getHostPosition, registerHostLayout, setHostHidden, setHostPosition } from '../../../src/ui/host-layout.js';
-import { updatePanelSetting } from '../../../src/ui/panel.js';
+import { clampedPanelPosition, updatePanelSetting } from '../../../src/ui/panel.js';
 import {
   getStatusTone,
   isErrorStatus,
@@ -180,6 +180,19 @@ describe('status classification and tone mapping', () => {
     expect(getStatusTone('Analyzing move', true)).toBe('working');
     expect(getStatusTone('Ready', true)).toBe('ready');
     expect(getStatusTone('Ready', false)).toBe('idle');
+  });
+
+  it('never derives a panel position from a hidden or docked host', () => {
+    const viewport = { width: 1000, height: 800 };
+    // Ghost Mode hides the host, so its rect collapses to zero: no placement, so the
+    // saved position cannot be overwritten with clamped corner coordinates.
+    expect(clampedPanelPosition({ left: 0, top: 0, width: 0, height: 0 }, viewport, false)).toBeNull();
+    expect(clampedPanelPosition({ left: 100, top: 100, width: 300, height: 200 }, viewport, true)).toBeNull();
+    // A visible off-screen panel is clamped back inside the viewport.
+    expect(clampedPanelPosition({ left: 5000, top: -50, width: 300, height: 200 }, viewport, false)).toEqual({
+      left: 692,
+      top: 8,
+    });
   });
 
   it('tracks panel layout and ghost visibility inside closed shadow styles without mutating host attributes', () => {

@@ -12,12 +12,12 @@ const hookedRegistries = new WeakSet<object>();
 /** Capture the controller returned by Chess.com's own board initializer. */
 export function installChesscomControllerBridge(
   page: ChesscomWindow,
-  onController: (controller: unknown) => void,
+  onController: (controller: unknown, owner?: unknown) => void,
 ): boolean {
-  const notify = (controller: unknown): void => {
+  const notify = (controller: unknown, owner?: unknown): void => {
     if (!isObject(controller)) return;
     try {
-      onController(controller);
+      onController(controller, owner);
     } catch {
       // Controller capture must not interrupt Chess.com board initialization.
     }
@@ -49,7 +49,7 @@ export function installChesscomControllerBridge(
           value: cloakFunction(init, function (this: BoardElement, orig, ...args: unknown[]) {
             const result = Reflect.apply(orig, this, args);
             try {
-              notify(controllerFrom(this, result));
+              notify(controllerFrom(this, result), this);
             } catch {
               // Capture must not break board setup.
             }
@@ -73,7 +73,7 @@ export function installChesscomControllerBridge(
           value: cloakFunction(createGame, function (this: BoardElement, orig, ...args: unknown[]) {
             const result = Reflect.apply(orig, this, args);
             try {
-              notify(controllerFrom(this, result));
+              notify(controllerFrom(this, result), this);
             } catch {
               // Capture must not break board setup.
             }
@@ -135,7 +135,7 @@ export function installChesscomControllerBridge(
     if (boards) {
       for (const board of Array.from(boards) as BoardElement[]) {
         try {
-          if (isObject(board?.game)) notify(board.game);
+          if (isObject(board?.game)) notify(board.game, board);
         } catch {
           // One unreadable board must not block the sweep.
         }

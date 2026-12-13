@@ -175,7 +175,7 @@ describe('Chess.com position history', () => {
     expect(snapshot.confirmedFens).toBeUndefined();
   });
 
-  it('memoizes readChesscomHistory by startingFen, sans.length, and the last SAN string', () => {
+  it('memoizes readChesscomHistory by startingFen and the full SAN sequence', () => {
     const game = {
       getFingerprints: () => ({ startingFen: START_FEN, moves: ['', 'e4', 'e5'] }),
       getHistorySANs: () => ['e4', 'e5'],
@@ -195,6 +195,22 @@ describe('Chess.com position history', () => {
     expect(third).toBeDefined();
     expect(third).not.toBe(first);
     expect(third?.history.moves).toEqual(['e2e4', 'e7e5', 'g1f3']);
+  });
+
+  it('does not serve a stale replay when an earlier SAN is rewritten at the same length', () => {
+    const first = readChesscomHistory({
+      getFingerprints: () => ({ startingFen: START_FEN, moves: ['', 'e4', 'e5', 'Nf3'] }),
+      getHistorySANs: () => ['e4', 'e5', 'Nf3'],
+    } as unknown as Parameters<typeof readChesscomHistory>[0]);
+    expect(first?.history.moves).toEqual(['e2e4', 'e7e5', 'g1f3']);
+
+    // Same starting position, same length, same final SAN — but the middle move changed.
+    const rewritten = readChesscomHistory({
+      getFingerprints: () => ({ startingFen: START_FEN, moves: ['', 'e4', 'c5', 'Nf3'] }),
+      getHistorySANs: () => ['e4', 'c5', 'Nf3'],
+    } as unknown as Parameters<typeof readChesscomHistory>[0]);
+    expect(rewritten).not.toBe(first);
+    expect(rewritten?.history.moves).toEqual(['e2e4', 'c7c5', 'g1f3']);
   });
 
   it('returns cached history across multiple adapter reads when SANs do not change', () => {

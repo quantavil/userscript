@@ -77,15 +77,15 @@ const confirmationSettledListeners = new Set<() => void>();
 function delayMs(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -239,7 +239,7 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
         !madman &&
         !BotState.premove &&
         anticipated?.fromFen === fen &&
-        ponderPosition(anticipated.targetFen, BotState.botPower, anticipated.history)
+        ponderPosition(anticipated.targetFen, BotState.botPower, anticipated.history, snapshot.variant)
       )
         return;
     } else {
@@ -449,7 +449,7 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
       const predicted = predictFen(fen, best.uci, snapshot.variant);
       if (predicted) {
         const predictedHistory = history ? { ...history, moves: [...history.moves, best.uci] } : undefined;
-        ponderPosition(predicted, BotState.botPower, predictedHistory);
+        ponderPosition(predicted, BotState.botPower, predictedHistory, snapshot.variant);
       }
       return;
     }
@@ -756,6 +756,7 @@ async function executeConfirmedMove(params: {
   const abortRequest = () => requestController.abort();
   params.parentSignal?.addEventListener('abort', abortRequest, { once: true });
 
+  let dispatched = false;
   const moveRequest: MoveRequest = {
     identity: params.identity,
     fromFen: params.fen,
@@ -763,7 +764,10 @@ async function executeConfirmedMove(params: {
     expectedFen: params.nextFen ?? params.fen,
     expectedPly: requestPly(params.snapshot),
     variant: params.snapshot.variant,
-    onDispatch: params.onDispatch,
+    onDispatch: () => {
+      dispatched = true;
+      params.onDispatch?.();
+    },
     signal: requestController.signal,
     isCurrent: params.isCurrent,
   };
@@ -774,7 +778,9 @@ async function executeConfirmedMove(params: {
   let observed: MoveConfirmation = { status: 'failed' };
   try {
     initiated = await params.site.submitMove(moveRequest);
-    if (!initiated) {
+    // An adapter can apply the move and still return false (e.g. its result-type gate):
+    // once dispatched, the already-created confirmation observation is the authority.
+    if (!initiated && !dispatched) {
       requestController.abort();
     } else {
       observed = await confirmation;

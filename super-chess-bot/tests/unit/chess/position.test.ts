@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   canonicalFen,
   countLegalMoves,
+  loadPosition,
+  parseEngineUci,
   predictFen,
   replaySanLine,
   toFourFieldFen,
@@ -43,6 +45,39 @@ describe('predictFen with en passant', () => {
     // The same shape without the black d5 pawn: e5d6 is a diagonal move to an empty square.
     expect(countLegalMoves('4k3/8/8/4P3/8/8/8/4K3 w - - 0 1')).not.toBeNull();
     expect(predictFen('4k3/8/8/4P3/8/8/8/4K3 w - - 0 1', 'e5d6')).toBeNull();
+  });
+});
+
+describe('parseEngineUci castling', () => {
+  it('rejects castling through occupied squares and through check', () => {
+    const start = loadPosition(START_FEN);
+    if (!start) throw new Error('start position failed to load');
+    expect(parseEngineUci(start, 'e1g1')).toBeNull();
+    expect(parseEngineUci(start, 'e1c1')).toBeNull();
+    expect(parseEngineUci(start, 'e1h1')).toBeNull();
+
+    const inCheckPath = loadPosition('4kr2/8/8/8/8/8/8/R3K2R w KQ - 0 1');
+    if (!inCheckPath) throw new Error('castle-through-check position failed to load');
+    expect(parseEngineUci(inCheckPath, 'e1g1')).toBeNull();
+  });
+
+  it('accepts legal castling in both encodings', () => {
+    const position = loadPosition('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
+    if (!position) throw new Error('castle position failed to load');
+    // King-destination and king-to-rook forms both resolve to the castling move.
+    expect(parseEngineUci(position, 'e1g1')).not.toBeNull();
+    expect(parseEngineUci(position, 'e1h1')).toEqual(parseEngineUci(position, 'e1g1'));
+    expect(parseEngineUci(position, 'e1c1')).not.toBeNull();
+    expect(parseEngineUci(position, 'e1a1')).toEqual(parseEngineUci(position, 'e1c1'));
+  });
+});
+
+describe('countLegalMoves promotions', () => {
+  it('counts each promotion piece as a distinct legal move', () => {
+    // Four promotions plus five king moves.
+    expect(countLegalMoves('6k1/P7/8/8/8/8/8/6K1 w - - 0 1')).toBe(9);
+    // Four promotions plus one king move.
+    expect(countLegalMoves('8/P7/8/8/8/1k6/8/K7 w - - 0 1')).toBe(5);
   });
 });
 

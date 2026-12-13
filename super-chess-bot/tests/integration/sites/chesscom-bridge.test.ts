@@ -39,12 +39,13 @@ describe('Chess.com board controller bridge', () => {
     const captured = vi.fn();
 
     expect(installChesscomControllerBridge(page, captured)).toBe(true);
-    const result = (proto as { init: (this: { game?: unknown }) => unknown }).init.call({
-      game: controller,
-    });
+    const owner = { game: controller };
+    const result = (proto as { init: (this: { game?: unknown }) => unknown }).init.call(owner);
 
     expect(result).toBe(controller);
-    expect(captured).toHaveBeenCalledWith(controller);
+    // The owning board element travels with the capture so the adapter can scope
+    // the controller to its board.
+    expect(captured).toHaveBeenCalledWith(controller, owner);
   });
 
   it('captures the game installed by createGame', () => {
@@ -56,7 +57,7 @@ describe('Chess.com board controller bridge', () => {
     const owner: { game?: unknown } = {};
     (proto as { createGame: (this: { game?: unknown }) => void }).createGame.call(owner);
 
-    expect(captured).toHaveBeenCalledWith({ marker: 'created-controller' });
+    expect(captured).toHaveBeenCalledWith({ marker: 'created-controller' }, owner);
   });
 
   it('intercepts later wc-chess-board definitions', () => {
@@ -69,10 +70,11 @@ describe('Chess.com board controller bridge', () => {
     page.customElements.define('wc-chess-board', lateConstructor as unknown as CustomElementConstructor);
 
     const controller = { marker: 'late-controller' };
-    (lateProto as { init: (this: { game?: unknown }) => unknown }).init.call({ game: controller });
+    const owner = { game: controller };
+    (lateProto as { init: (this: { game?: unknown }) => unknown }).init.call(owner);
 
     expect(defineMock).toHaveBeenCalledOnce();
-    expect(captured).toHaveBeenCalledWith(controller);
+    expect(captured).toHaveBeenCalledWith(controller, owner);
   });
 
   it('leaves other custom element definitions alone', () => {
@@ -93,12 +95,13 @@ describe('Chess.com board controller bridge', () => {
 
   it('sweeps an already-hydrated board on late installs', () => {
     const controller = { marker: 'hydrated-controller', getFEN: () => 'fen' };
-    const { page } = makePage({ boards: [{ game: controller }] });
+    const board = { game: controller };
+    const { page } = makePage({ boards: [board] });
     const captured = vi.fn();
 
     expect(installChesscomControllerBridge(page, captured)).toBe(true);
 
-    expect(captured).toHaveBeenCalledWith(controller);
+    expect(captured).toHaveBeenCalledWith(controller, board);
   });
 
   it('cloaks wrapped define and prototype methods as native code', () => {
