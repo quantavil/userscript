@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Universal Preview
 // @namespace    https://github.com/quantavil/userscript/
-// @version      2.0.0
+// @version      2.1.0
 // @author       quantavil
 // @description  Smart viewport-driven video preview autoplay with adaptive static & hover discovery.
 // @license      GPL-3.0-or-later
@@ -1188,21 +1188,28 @@
 		return next;
 	}
 	var SVG_NS = "http://www.w3.org/2000/svg";
+	var CAP_PRESETS = [
+		2,
+		3,
+		6,
+		8
+	];
 	var SHEET_CSS = `
 :host {
   all: initial;
   color-scheme: dark;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --up-bg: #0f1218;
-  --up-surface: #151a22;
-  --up-surface-hover: #1b222c;
-  --up-border: #232a37;
-  --up-border-strong: #323c4e;
-  --up-fg: #eef2f7;
-  --up-muted: #8e9aaf;
-  --up-accent: #0ea5e9;
-  --up-accent-strong: #0284c7;
-  --up-success: #22c55e;
+  --up-bg: #0c0c0e;
+  --up-band: #131316;
+  --up-hover: #1a1a1f;
+  --up-line: rgba(255, 255, 255, 0.09);
+  --up-line-strong: rgba(255, 255, 255, 0.16);
+  --up-fg: #f3f2ee;
+  --up-muted: #919198;
+  --up-accent: #f3f2ee;
+  --up-accent-ink: #0c0c0e;
+  --up-live: #22c55e;
+  --up-focus: #ff6b2c;
 }
 
 * {
@@ -1210,37 +1217,40 @@
 }
 
 ::selection {
-  background: rgba(14, 165, 233, 0.28);
+  background: rgba(255, 107, 44, 0.28);
   color: var(--up-fg);
 }
 
 .drawer {
   position: fixed;
   inset: 0;
-  margin: 12px 12px 12px auto;
-  width: min(376px, calc(100vw - 24px));
-  height: calc(100svh - 24px);
-  max-height: 640px;
+  margin: 16px 16px auto auto;
+  width: min(352px, calc(100vw - 32px));
+  height: auto;
+  max-height: calc(100svh - 32px);
   padding: 0;
-  border: 1px solid var(--up-border-strong);
-  border-radius: 14px;
+  border: 1px solid var(--up-line-strong);
+  border-radius: 12px;
   background: var(--up-bg);
   color: var(--up-fg);
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.58), 0 4px 16px rgba(0, 0, 0, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 64px rgba(0, 0, 0, 0.68),
+    0 4px 18px rgba(0, 0, 0, 0.44);
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   overscroll-behavior: contain;
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.22s;
+  transition-duration: 0.2s;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   transition-behavior: allow-discrete;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .drawer {
-    transform: translateX(20px);
+    transform: translateY(-6px) translateX(10px);
   }
 }
 
@@ -1250,7 +1260,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .drawer:is([open]):where(:not([data-closing])) {
-    transform: translateX(0);
+    transform: translateY(0) translateX(0);
   }
 }
 
@@ -1261,28 +1271,27 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .drawer:is([open]):where(:not([data-closing])) {
-      transform: translateX(20px);
+      transform: translateY(-6px) translateX(10px);
     }
   }
 }
 
 .drawer::backdrop {
-  background: rgba(7, 9, 13, 0);
-  backdrop-filter: blur(2px);
+  background: rgba(5, 5, 7, 0);
   overscroll-behavior: contain;
   transition-property: background-color, display, overlay;
-  transition-duration: 0.22s;
+  transition-duration: 0.2s;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   transition-behavior: allow-discrete;
 }
 
 .drawer:is([open]):where(:not([data-closing]))::backdrop {
-  background: rgba(7, 9, 13, 0.44);
+  background: rgba(5, 5, 7, 0.38);
 }
 
 @starting-style {
   .drawer:is([open]):where(:not([data-closing]))::backdrop {
-    background: rgba(7, 9, 13, 0);
+    background: rgba(5, 5, 7, 0);
   }
 }
 
@@ -1291,50 +1300,70 @@
   transform: none !important;
 }
 
+.sheet-handle {
+  display: none;
+}
+
 .header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 16px 14px;
-  border-bottom: 1px solid var(--up-border);
-  background: var(--up-surface);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-}
-
-.brand-mark {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: rgba(14, 165, 233, 0.14);
-  border: 1px solid rgba(14, 165, 233, 0.28);
-  color: #38bdf8;
-  display: grid;
-  place-items: center;
+  padding: 16px 18px 14px;
+  background: var(--up-band);
+  border-bottom: 1px solid var(--up-line);
 }
 
 .heading-block {
   min-width: 0;
+  flex: 1;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 650;
   letter-spacing: -0.015em;
-  line-height: 1.25;
+  line-height: 1.2;
   color: var(--up-fg);
 }
 
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--up-line-strong);
+  background: var(--up-bg);
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--up-muted);
+}
+
+.status-pill[data-active="true"] {
+  color: var(--up-fg);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #5c5c63;
+}
+
+.status-dot[data-active="true"] {
+  background: var(--up-live);
+}
+
 .sub {
-  margin: 4px 0 0;
+  margin: 5px 0 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1345,19 +1374,6 @@
   word-break: break-word;
 }
 
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex: 0 0 auto;
-  background: #64748b;
-}
-
-.status-dot[data-active="true"] {
-  background: var(--up-success);
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
-}
-
 .host-name {
   color: var(--up-fg);
   font-weight: 550;
@@ -1365,70 +1381,61 @@
 
 .icon-btn {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  border: 1px solid var(--up-border-strong);
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--up-line);
   background: transparent;
   color: var(--up-muted);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .icon-btn:hover {
-  background: var(--up-surface-hover);
+  background: var(--up-hover);
+  border-color: var(--up-line-strong);
   color: var(--up-fg);
 }
 
 .icon-btn:focus-visible,
 .step-btn:focus-visible,
+.preset-btn:focus-visible,
 .btn:focus-visible,
 .switch:focus-visible + .track {
-  outline: 2px solid var(--up-accent);
+  outline: 2px solid var(--up-focus);
   outline-offset: 2px;
 }
 
 .body {
-  padding: 14px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--up-border-strong) transparent;
+  scrollbar-color: var(--up-line-strong) transparent;
 }
 
-.telemetry {
+.status-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 12px;
-  margin-bottom: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--up-border);
-  background: var(--up-surface);
-  font-size: 12px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--up-line);
+  font-size: 11.5px;
   color: var(--up-muted);
 }
 
-.telemetry-stat {
+.status-kv {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
 }
 
 .telemetry-val {
   color: var(--up-fg);
-  font-weight: 650;
+  font-weight: 620;
   font-variant-numeric: tabular-nums;
-}
-
-.group {
-  border: 1px solid var(--up-border);
-  border-radius: 12px;
-  background: var(--up-surface);
-  overflow: hidden;
 }
 
 .row {
@@ -1436,9 +1443,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  min-height: 54px;
-  padding: 11px 13px;
-  transition: background-color 0.14s ease;
+  padding: 13px 18px;
+  transition: background-color 0.13s ease;
+}
+
+.row-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 18px;
+}
+
+.row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 label.row {
@@ -1446,11 +1466,18 @@ label.row {
 }
 
 label.row:hover {
-  background: var(--up-surface-hover);
+  background: var(--up-hover);
 }
 
-.row + .row {
-  border-top: 1px solid var(--up-border);
+.row + .row,
+.row + .row-stack,
+.row-stack + .row,
+.row-stack + .row-stack {
+  border-top: 1px solid var(--up-line);
+}
+
+.row-primary {
+  background: rgba(255, 255, 255, 0.025);
 }
 
 .row-copy {
@@ -1477,8 +1504,8 @@ label.row:hover {
 .switch-wrap {
   position: relative;
   flex: 0 0 auto;
-  width: 40px;
-  height: 24px;
+  width: 38px;
+  height: 22px;
 }
 
 .switch {
@@ -1494,8 +1521,8 @@ label.row:hover {
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: #273040;
-  border: 1px solid var(--up-border-strong);
+  background: #242429;
+  border: 1px solid var(--up-line-strong);
   position: relative;
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
@@ -1505,68 +1532,108 @@ label.row:hover {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
-  background: #eef2f7;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  background: #a1a1aa;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease;
 }
 
 .switch:checked + .track {
-  background: var(--up-accent-strong);
+  background: var(--up-accent);
   border-color: var(--up-accent);
 }
 
 .switch:checked + .track::after {
   transform: translateX(16px);
+  background: var(--up-accent-ink);
+}
+
+.cap-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-btn {
+  min-width: 34px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--up-line);
+  background: var(--up-band);
+  color: var(--up-muted);
+  font-size: 12px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.13s ease, color 0.13s ease, border-color 0.13s ease;
+}
+
+.preset-btn:hover {
+  background: var(--up-hover);
+  color: var(--up-fg);
+}
+
+.preset-btn[aria-pressed="true"] {
+  background: var(--up-accent);
+  border-color: var(--up-accent);
+  color: var(--up-accent-ink);
+  font-weight: 650;
 }
 
 .stepper {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--up-border-strong);
-  border-radius: 9px;
-  background: var(--up-bg);
+  border: 1px solid var(--up-line-strong);
+  border-radius: 7px;
+  background: var(--up-band);
   padding: 2px;
   gap: 2px;
 }
 
 .step-btn {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 24px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
   color: var(--up-fg);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background-color 0.14s ease, opacity 0.14s ease;
+  transition: background-color 0.13s ease, opacity 0.13s ease;
 }
 
 .step-btn:hover:not(:disabled) {
-  background: var(--up-surface-hover);
+  background: var(--up-hover);
 }
 
 .step-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.32;
   cursor: not-allowed;
 }
 
 .cap-val {
-  min-width: 26px;
+  min-width: 24px;
   text-align: center;
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--up-fg);
 }
 
 .footer {
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--up-border);
-  background: var(--up-surface);
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--up-line);
+  background: var(--up-band);
 }
 
 .actions {
@@ -1576,24 +1643,24 @@ label.row:hover {
 
 .btn {
   flex: 1;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 12px;
-  border-radius: 9px;
-  border: 1px solid var(--up-border-strong);
-  background: var(--up-bg);
+  border-radius: 8px;
+  border: 1px solid var(--up-line-strong);
+  background: transparent;
   color: var(--up-fg);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  transition: background-color 0.14s ease, transform 0.1s ease;
 }
 
 .btn:hover {
-  background: var(--up-surface-hover);
+  background: var(--up-hover);
 }
 
 .btn:active {
@@ -1601,26 +1668,22 @@ label.row:hover {
 }
 
 .btn-primary {
-  flex: 1.45;
-  background: var(--up-accent-strong);
+  flex: 1.5;
+  background: var(--up-accent);
   border-color: var(--up-accent);
-  color: #f8fafc;
+  color: var(--up-accent-ink);
 }
 
 .btn-primary:hover {
-  background: #0369a1;
+  background: #e2e1dc;
 }
 
 .status {
-  margin: 7px 0 0;
-  font-size: 11.5px;
+  margin: 6px 0 0;
+  font-size: 11px;
   line-height: 1.3;
-  color: #38bdf8;
-  min-height: 15px;
-}
-
-.sheet-handle {
-  display: none;
+  color: var(--up-muted);
+  min-height: 14px;
 }
 
 @media (max-width: 640px) {
@@ -1628,9 +1691,8 @@ label.row:hover {
     margin: auto 0 0;
     width: 100%;
     max-width: none;
-    height: auto;
     max-height: 86svh;
-    border-radius: 18px 18px 0 0;
+    border-radius: 16px 16px 0 0;
     border-bottom: 0;
     border-left: 0;
     border-right: 0;
@@ -1654,15 +1716,31 @@ label.row:hover {
 
   .sheet-handle {
     display: block;
-    width: 36px;
+    width: 34px;
     height: 4px;
     border-radius: 999px;
-    background: var(--up-border-strong);
+    background: var(--up-line-strong);
     margin: 8px auto 0;
   }
 
   .header {
-    padding-top: 12px;
+    padding-top: 10px;
+  }
+
+  .row,
+  .row-stack {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .preset-btn {
+    min-width: 40px;
+    height: 34px;
+  }
+
+  .step-btn {
+    width: 32px;
+    height: 30px;
   }
 
   .footer {
@@ -1676,6 +1754,7 @@ label.row:hover {
   .track,
   .track::after,
   .btn,
+  .preset-btn,
   .icon-btn {
     transition-duration: 0.08s;
   }
@@ -1695,12 +1774,12 @@ label.row:hover {
 		for (const child of children) node.append(child);
 		return node;
 	}
-	function createIcon(size, paths, filled = false) {
+	function createIcon(size, paths) {
 		const svg = document.createElementNS(SVG_NS, "svg");
 		svg.setAttribute("width", String(size));
 		svg.setAttribute("height", String(size));
 		svg.setAttribute("viewBox", "0 0 24 24");
-		svg.setAttribute("fill", filled ? "currentColor" : "none");
+		svg.setAttribute("fill", "none");
 		svg.setAttribute("stroke", "currentColor");
 		svg.setAttribute("stroke-width", "1.8");
 		svg.setAttribute("stroke-linecap", "round");
@@ -1714,12 +1793,11 @@ label.row:hover {
 		return svg;
 	}
 	var ICONS = {
-		play: () => createIcon(18, ["M6 4.75a1.25 1.25 0 0 1 1.9-.1l.13.09 11.2 7.25a1.25 1.25 0 0 1 0 2.1L8 21.34a1.25 1.25 0 0 1-1.93-1.05V5.71c0-.36.1-.7.28-.96z"]),
-		close: () => createIcon(16, ["M18 6 6 18", "m6 6 12 12"]),
-		minus: () => createIcon(14, ["M5 12h14"]),
-		plus: () => createIcon(14, ["M12 5v14", "M5 12h14"]),
-		copy: () => createIcon(15, ["M9 9h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"]),
-		check: () => createIcon(15, ["m20 6-11 11-5-5"])
+		close: () => createIcon(15, ["M18 6 6 18", "m6 6 12 12"]),
+		minus: () => createIcon(13, ["M5 12h14"]),
+		plus: () => createIcon(13, ["M12 5v14", "M5 12h14"]),
+		copy: () => createIcon(14, ["M9 9h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"]),
+		check: () => createIcon(14, ["m20 6-11 11-5-5"])
 	};
 	function copyText(text) {
 		try {
@@ -1771,12 +1849,16 @@ label.row:hover {
 				className: "status-dot",
 				"data-active": String(this.deps.isEnabled())
 			});
+			const statusState = el("span", { textContent: this.deps.isEnabled() ? "Active" : "Off" });
+			const statusPill = el("span", {
+				className: "status-pill",
+				"data-active": String(this.deps.isEnabled())
+			}, [statusDot, statusState]);
 			const modeText = el("span", {
 				className: "mode-label",
 				textContent: this.deps.getModeLabel()
 			});
 			const subEl = el("p", { className: "sub" }, [
-				statusDot,
 				el("span", {
 					className: "host-name",
 					textContent: this.deps.host
@@ -1793,10 +1875,10 @@ label.row:hover {
 			const header = el("div", {}, [el("div", {
 				className: "sheet-handle",
 				"aria-hidden": "true"
-			}), el("header", { className: "header" }, [el("div", { className: "brand" }, [el("div", { className: "brand-mark" }, [ICONS.play()]), el("div", { className: "heading-block" }, [el("h2", {
+			}), el("header", { className: "header" }, [el("div", { className: "heading-block" }, [el("div", { className: "title-row" }, [el("h2", {
 				className: "title",
 				textContent: "Universal Preview"
-			}), subEl])]), closeBtn])]);
+			}), statusPill]), subEl]), closeBtn])]);
 			const activeVal = el("span", {
 				className: "telemetry-val",
 				textContent: "0"
@@ -1812,6 +1894,8 @@ label.row:hover {
 			const syncTelemetry = () => {
 				const enabled = this.deps.isEnabled();
 				statusDot.dataset.active = String(enabled);
+				statusPill.dataset.active = String(enabled);
+				statusState.textContent = enabled ? "Active" : "Off";
 				modeText.textContent = this.deps.getModeLabel();
 				const stats = this.deps.getStats?.() ?? {
 					tracked: 0,
@@ -1821,12 +1905,12 @@ label.row:hover {
 				trackedVal.textContent = String(stats.tracked);
 			};
 			syncTelemetry();
-			const telemetryStrip = el("div", { className: "telemetry" }, [
-				el("div", { className: "telemetry-stat" }, [el("span", { textContent: "Playing" }), activeVal]),
-				el("div", { className: "telemetry-stat" }, [el("span", { textContent: "Tracked" }), trackedVal]),
-				el("div", { className: "telemetry-stat" }, [el("span", { textContent: "Profile" }), deviceVal])
+			const statusBar = el("div", { className: "status-bar" }, [
+				el("div", { className: "status-kv" }, [el("span", { textContent: "Playing" }), activeVal]),
+				el("div", { className: "status-kv" }, [el("span", { textContent: "Tracked" }), trackedVal]),
+				el("div", { className: "status-kv" }, [el("span", { textContent: "Profile" }), deviceVal])
 			]);
-			const makeSwitchRow = (id, title, desc, checked, onChange) => {
+			const makeSwitchRow = (id, title, desc, checked, onChange, extraClass = "") => {
 				const input = el("input", {
 					id,
 					className: "switch",
@@ -1841,7 +1925,7 @@ label.row:hover {
 				return {
 					input,
 					row: el("label", {
-						className: "row",
+						className: extraClass ? `row ${extraClass}` : "row",
 						for: id
 					}, [el("span", { className: "row-copy" }, [el("span", {
 						className: "row-title",
@@ -1852,13 +1936,13 @@ label.row:hover {
 					})]), el("span", { className: "switch-wrap" }, [input, el("span", { className: "track" })])])
 				};
 			};
-			const siteToggle = makeSwitchRow("up-enable", "Enable on this site", `Autoplay clips when scrolling ${this.deps.host}`, this.deps.isEnabled(), (val) => this.deps.onToggleSite(val));
-			const globalToggle = makeSwitchRow("up-global", "Auto-enable everywhere", "Turn on by default for unconfigured websites", s.autoEnableAll, (val) => {
+			const siteToggle = makeSwitchRow("up-enable", "Enable on this site", `Autoplay video previews while scrolling ${this.deps.host}`, this.deps.isEnabled(), (val) => this.deps.onToggleSite(val), "row-primary");
+			const globalToggle = makeSwitchRow("up-global", "Auto-enable everywhere", "Run automatically on unconfigured websites", s.autoEnableAll, (val) => {
 				this.deps.onToggleGlobal(val);
 				siteToggle.input.checked = this.deps.isEnabled();
 			});
-			const hoverToggle = makeSwitchRow("up-hover", "Smart hover discovery", "Detect previews injected on pointer hover without site rules", s.hoverProbe, (val) => this.deps.onToggleHoverProbe(val));
-			const inspectToggle = makeSwitchRow("up-inspect", "Inspect overlays", "Outline matched cards with OK, HOVER, CAP, or ERR badges", s.inspect, (val) => this.deps.onToggleInspect(val));
+			const hoverToggle = makeSwitchRow("up-hover", "Smart hover discovery", "Probe hover playback when static clip URLs are absent", s.hoverProbe, (val) => this.deps.onToggleHoverProbe(val));
+			const inspectToggle = makeSwitchRow("up-inspect", "Inspect overlays", "Outline matched cards with OK, HOVER, CAP, or ERR tags", s.inspect, (val) => this.deps.onToggleInspect(val));
 			const capValEl = el("span", {
 				className: "cap-val",
 				textContent: String(currentCap)
@@ -1875,36 +1959,49 @@ label.row:hover {
 				"aria-label": "Increase simultaneous clips",
 				disabled: currentCap >= 12
 			}, [ICONS.plus()]);
-			const step = (delta) => {
-				const next = clampCap(currentCap + delta, currentCap);
+			const presetButtons = CAP_PRESETS.map((preset) => el("button", {
+				type: "button",
+				className: "preset-btn",
+				"aria-pressed": String(currentCap === preset),
+				textContent: String(preset)
+			}));
+			const applyCap = (nextRaw) => {
+				const next = clampCap(nextRaw, currentCap);
 				if (next === currentCap) return;
 				currentCap = next;
 				capValEl.textContent = String(currentCap);
 				decBtn.disabled = currentCap <= 1;
 				incBtn.disabled = currentCap >= 12;
+				presetButtons.forEach((btn, idx) => {
+					btn.setAttribute("aria-pressed", String(CAP_PRESETS[idx] === currentCap));
+				});
 				this.deps.onChangeCap(this.deps.isTouch, currentCap);
 				syncTelemetry();
 			};
-			decBtn.addEventListener("click", () => step(-1));
-			incBtn.addEventListener("click", () => step(1));
-			const capRow = el("div", { className: "row" }, [el("div", { className: "row-copy" }, [el("span", {
+			presetButtons.forEach((btn, idx) => {
+				btn.addEventListener("click", () => applyCap(CAP_PRESETS[idx]));
+			});
+			decBtn.addEventListener("click", () => applyCap(currentCap - 1));
+			incBtn.addEventListener("click", () => applyCap(currentCap + 1));
+			const capRow = el("div", { className: "row-stack" }, [el("div", { className: "row-head" }, [el("div", { className: "row-copy" }, [el("span", {
 				className: "row-title",
 				textContent: "Active clip limit"
 			}), el("span", {
 				className: "row-desc",
-				textContent: `Max concurrent players (${this.deps.isTouch ? "Mobile" : "Desktop"})`
-			})]), el("div", { className: "stepper" }, [
+				textContent: `Concurrent players on ${this.deps.isTouch ? "mobile" : "desktop"}`
+			})])]), el("div", { className: "cap-controls" }, [el("div", { className: "presets" }, presetButtons), el("div", { className: "stepper" }, [
 				decBtn,
 				capValEl,
 				incBtn
-			])]);
-			const body = el("div", { className: "body" }, [telemetryStrip, el("div", { className: "group" }, [
+			])])]);
+			const body = el("div", { className: "body" }, [
+				statusBar,
 				siteToggle.row,
+				capRow,
 				globalToggle.row,
 				hoverToggle.row,
-				capRow,
 				inspectToggle.row
-			])]);
+			]);
 			const statusEl = el("p", {
 				className: "status",
 				"aria-live": "polite"
@@ -1918,7 +2015,7 @@ label.row:hover {
 			const doneBtn = el("button", {
 				type: "button",
 				className: "btn",
-				textContent: "Done"
+				textContent: "Close"
 			});
 			reportBtn.addEventListener("click", async () => {
 				const report = this.deps.buildReport();
@@ -1970,7 +2067,7 @@ label.row:hover {
 					drawer.setAttribute("data-closing", "");
 					const anims = typeof drawer.getAnimations === "function" ? drawer.getAnimations({ subtree: true }) : [];
 					if (anims.length > 0) {
-						Promise.race([Promise.allSettled(anims.map((a) => a.finished)), new Promise((r) => window.setTimeout(r, 260))]).then(() => {
+						Promise.race([Promise.allSettled(anims.map((a) => a.finished)), new Promise((r) => window.setTimeout(r, 240))]).then(() => {
 							if (typeof drawer.close === "function" && drawer.open) drawer.close();
 							finalizeDetach();
 						});

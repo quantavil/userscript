@@ -4,7 +4,7 @@ import { SettingsSheet } from '../src/settings-ui';
 import { defaultSettings } from '../src/storage';
 
 describe('SettingsSheet', () => {
-  it('renders a Trusted-Types-safe <dialog closedby="any"> slide-over drawer with live telemetry and switches', () => {
+  it('renders a Trusted-Types-safe <dialog closedby="any"> drawer with presets, switches, and live telemetry', () => {
     const dom = new JSDOM('<!doctype html><html><body></body></html>', {
       url: 'https://tube.example/',
     });
@@ -55,6 +55,7 @@ describe('SettingsSheet', () => {
     expect(drawer?.getAttribute('closedby')).toBe('any');
     expect(shadow.querySelector('.mode-label')?.textContent).toBe('Disabled');
     expect(shadow.querySelector<HTMLElement>('.status-dot')?.dataset.active).toBe('false');
+    expect(shadow.querySelector('.status-pill')?.textContent).toBe('Off');
 
     const enableInput = shadow.querySelector<HTMLInputElement>('#up-enable')!;
     expect(enableInput.getAttribute('role')).toBe('switch');
@@ -63,6 +64,7 @@ describe('SettingsSheet', () => {
     expect(siteEnabled).toBe(true);
     expect(shadow.querySelector('.mode-label')?.textContent).toBe('Static preview detector');
     expect(shadow.querySelector<HTMLElement>('.status-dot')?.dataset.active).toBe('true');
+    expect(shadow.querySelector('.status-pill')?.textContent).toBe('Active');
     expect(Array.from(shadow.querySelectorAll('.telemetry-val'), (n) => n.textContent)).toEqual([
       '3',
       '12',
@@ -75,10 +77,19 @@ describe('SettingsSheet', () => {
     hoverInput.dispatchEvent(new dom.window.Event('change'));
     expect(settings.hoverProbe).toBe(false);
 
+    // Quick preset selection (8)
+    const preset8 = shadow.querySelectorAll<HTMLButtonElement>('.preset-btn')[3];
+    preset8.click();
+    expect(settings.mobileCap).toBe(8);
+    expect(preset8.getAttribute('aria-pressed')).toBe('true');
+    expect(shadow.querySelector('.cap-val')?.textContent).toBe('8');
+
+    // Fine stepper (+ -> 9, unpresses preset 8)
     const incBtn = shadow.querySelectorAll<HTMLButtonElement>('.step-btn')[1];
     incBtn.click();
-    expect(settings.mobileCap).toBe(4);
-    expect(shadow.querySelector('.cap-val')?.textContent).toBe('4');
+    expect(settings.mobileCap).toBe(9);
+    expect(preset8.getAttribute('aria-pressed')).toBe('false');
+    expect(shadow.querySelector('.cap-val')?.textContent).toBe('9');
 
     sheet.close();
     expect(doc.querySelector('[data-up-host="1"]')).toBeNull();

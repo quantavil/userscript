@@ -14,7 +14,7 @@ Lightweight, general, preview-only userscript for desktop and mobile browsers th
 - **Viewport-Center Ranking & Decoder Hygiene:**
   - Ranks candidates by visibility ratio, viewport-center proximity, and active-slot hysteresis (default **3 on mobile**, **6 on desktop**, configurable 1–12).
   - Unlocks gracefully after user gesture (`pointerdown`/`keydown`) on strict `NotAllowedError` browsers, scopes CSP violations via `effectiveDirective`, respects `saveData` and `document.hidden`, disables PiP/AirPlay/RemotePlayback, and releases decoders cleanly on `stop()`.
-- **Slide-Over Settings Drawer:** Trusted-Types-safe Shadow DOM `<dialog>` docked cleanly to the right viewport edge on desktop and a bottom sheet on mobile, opened via **Preview settings** with live playing/tracked counts, site enable switch, **Auto-enable everywhere**, **Smart hover discovery**, clip cap stepper, **Inspect overlays** (`OK`, `HOVER`, `CAP`, `NO-URL`, `CSP`, `AUTOPLAY`, `ERR`), and **Copy Debug Report**.
+- **Top-Right Inspector & Bottom Sheet:** Trusted-Types-safe Shadow DOM `<dialog>` anchored cleanly to the top-right corner on desktop and a bottom sheet on mobile (`<=640px`), opened via **Preview settings** with live playing/tracked counts, **Active** / **Off** status pill, quick clip cap presets (`2` / `3` / `6` / `8`) + fine stepper, **Auto-enable everywhere**, **Smart hover discovery**, **Inspect overlays** (`OK`, `HOVER`, `CAP`, `NO-URL`, `CSP`, `AUTOPLAY`, `ERR`), and **Copy Debug Report**.
 
 ## Development
 
