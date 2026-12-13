@@ -1,8 +1,16 @@
 # AGENTS.md — universal-preview
 
-Engineering constraints & patterns:
+Project-specific guidance for `universal-preview`.
 
-- **Detection vs. Runtime:** Keep pure DOM/URL extraction (`src/detect.ts`) decoupled from `IntersectionObserver` / `<video>` / hover lifecycle (`src/pool.ts`). Keep `src/rules.ts` (`SITE_RULES`) empty unless general detection cannot cover a site.
-- **UI & CSP Safety:** Build Shadow DOM `<dialog>` UI purely with DOM APIs (no `innerHTML`); check `effectiveDirective` on `securitypolicyviolation` and unlock `NotAllowedError` via user gesture listeners.
-- **Media Cleanup:** Never recycle `<video>` elements across synchronous `stop()`/`start()` ticks (avoids stale empty-`src` `MediaError` code 4), restore mutated host video properties on teardown, and gate new players against active host `<video>` elements.
-- **Verification:** Keep `jsdom` pinned at `31.0.1` for Bun compatibility; run `bun run check` and `bunx knip` before committing.
+## Scope & Architecture
+
+- **General-first, empty `src/rules.ts`:** `SITE_RULES` in `src/rules.ts` is kept empty (`[]`) by default. Only add a declarative `SiteRule` (`id`, `hostPattern`, `cardSelector`, `wrapSelector`, `previewAttrs`) if a specific site genuinely cannot be handled by static or adaptive hover detection in `src/detect.ts` + `src/pool.ts`.
+- **Preview-only scope:** Do not add tag filtering, keyword blocklists, ad removal, or autopaging/infinite scroll here.
+- **Pure extraction vs. runtime pool:** Keep `src/detect.ts` pure (testable with `jsdom`) with O(N) bottom-up `WeakMap` grid scanning and candidate scoring; keep `IntersectionObserver`, `HTMLVideoElement` lifecycle, SPA URL tracking, and adaptive hover probing isolated in `src/pool.ts`.
+- **Top-right inspector & Trusted Types (`src/settings-ui.ts`, `src/pool.ts`):** Build the Shadow DOM `<dialog closedby="any">` top-right inspector drawer / mobile bottom sheet strictly via `document.createElement` / `createElementNS` / `textContent` (zero `innerHTML`); support light-dismiss fallback, `@starting-style` + `allow-discrete` transitions, `SecurityPolicyViolationEvent.effectiveDirective`, and `NotAllowedError` user-gesture unlock cleanly.
+- **Storage (`src/storage.ts`):** Store versioned settings (`schemaVersion: 2`, migrating `v1`) in `GM_getValue`/`GM_setValue` keyed by `normalizeHost`.
+- **Decoder safety (`src/pool.ts`):** Create owned `<video>` elements cleanly with PiP/RemotePlayback/AirPlay disabled, avoid racing empty-`src` `load()` errors across recycled nodes, restore native `<video>` properties on stop, and gate new owned players against active host `<video>` decoders (`HOST_VIDEO_CEILING`).
+
+## Verification
+
+Run `bun run check` (`tsc --noEmit && bun test && vp check && knip && vp build`) and `bunx knip` before committing any change. Note: keep `jsdom` pinned at `31.0.1` until Bun supports `jsdom@31.3.0`'s `undici.interceptors.decompress`.
