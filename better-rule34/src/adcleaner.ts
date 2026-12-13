@@ -16,6 +16,7 @@ const AD_SELECTOR = [
   'iframe[src*="gentlefieldpattern"]',
   'iframe[src*="trialhd"]',
   '.item.thumb a[href*="/v1/d.php"]',
+  'template[data-r34c="ads"]',
 ].join(',');
 
 /** Removes ads from `root`. A match inside a video card removes the whole card. */

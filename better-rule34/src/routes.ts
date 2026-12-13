@@ -5,7 +5,14 @@
  * list-key logic cannot drift apart. All functions are pure and unit-tested.
  */
 
-const ENTITY_SEGMENTS = ['tags', 'categories', 'models', 'channels', 'playlists'] as const;
+const ENTITY_SEGMENTS = [
+  'tags',
+  'categories',
+  'models',
+  'channels',
+  'playlists',
+  'search',
+] as const;
 const NON_LISTING_SEGMENTS = new Set<string>([...ENTITY_SEGMENTS, 'video', 'videos']);
 const ENTITY_PATH_RE = new RegExp(
   `^(\\/(?:${ENTITY_SEGMENTS.join('|')})\\/[^/]+)(?:\\/(\\d+))?\\/?$`,

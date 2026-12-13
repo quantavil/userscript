@@ -1,6 +1,6 @@
 import { cleanAds } from './adcleaner';
 import { cardIdOf, isAdCard, parseKvsParameters, resolveNextPageUrl } from './parse';
-import { appendPageToPath, isPaginationKey, pageNumberFromPath } from './routes';
+import { appendPageToPath, isPaginationKey, pageNumberFromPath, stripPageSegment } from './routes';
 
 const FETCH_TIMEOUT_MS = 20_000;
 /** Start loading the next page this many pixels before the end of the list. */
@@ -10,24 +10,33 @@ interface AutoPagerOptions {
   onNewCards: (elements: HTMLElement[]) => void;
 }
 
-/** True on catalog listing pages; false on watch/login/static pages. */
+/** True on catalog listing pages; false on watch/login/static/index pages. */
 export function isListingPage(urlStr: string = window.location.href): boolean {
   try {
     const { pathname } = new URL(urlStr);
     if (/^\/video(\/|$)|^\/videos\/\d+(?:\/|$)/.test(pathname)) return false;
-    return !/^\/(login|signup|invite|premium|static|info|feedback)/.test(pathname);
+    if (/^\/albums?(\/|$)/.test(pathname)) return false;
+    if (/^\/(tags|categories|models|channels|playlists|search)\/?$/.test(pathname)) return false;
+    return !/^\/(login|signup|invite|premium|static|info|feedback|members|my|upload|support)(\/|$)/.test(
+      pathname,
+    );
   } catch {
     return true;
   }
 }
 
+const NON_VIDEO_CONTAINER_EXCLUSION =
+  ':not([id^="list_categories_"]):not([id^="list_playlists_"]):not([id^="list_models_"]):not([id^="list_tags_"]):not([id^="list_albums_"])';
+
 export function findVideosContainer(root: Document | Element = document): HTMLElement | null {
   return (
-    root.querySelector<HTMLElement>('.content_general .thumbs') ||
-    root.querySelector<HTMLElement>('[id^="custom_list_videos_"][id$="_items"].thumbs') ||
-    root.querySelector<HTMLElement>('.twocolumns .thumbs') ||
-    root.querySelector<HTMLElement>('.thumbs') ||
-    root.querySelector<HTMLElement>('[id$="_items"]')
+    root.querySelector<HTMLElement>(
+      `[id*="list_videos"][id$="_items"].thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`,
+    ) ||
+    root.querySelector<HTMLElement>(`.content_general .thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) ||
+    root.querySelector<HTMLElement>(`.twocolumns .thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) ||
+    root.querySelector<HTMLElement>(`.thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) ||
+    root.querySelector<HTMLElement>('[id*="list_videos"][id$="_items"]')
   );
 }
 
@@ -41,7 +50,7 @@ export function unclipBodyOverflow(): void {
   }
 }
 
-/** The active sort value from the site's filter chips, or null for the site default. */
+/** The active sort value from the site's filter chips or sort bar, or null for the site default. */
 export function readActiveSort(root: Document | Element = document): string | null {
   const activeBtn = root.querySelector<HTMLElement>(
     '.filters-panel__section--sort .btn.active, .filters-panel .btn.active[data-parameters*="sort_by"]',
@@ -49,7 +58,9 @@ export function readActiveSort(root: Document | Element = document): string | nu
   const match = /(?:^|;)sort_by:([^;]*)(?:;|$)/.exec(
     activeBtn?.getAttribute('data-parameters') || '',
   );
-  return match?.[1] || null;
+  if (match?.[1]) return match[1];
+  const fsActive = root.querySelector<HTMLElement>('.fs-sortlinks .is-on[data-sort]');
+  return fsActive?.getAttribute('data-sort') || null;
 }
 
 /** Builds the URL of page `nextPageNum`, keeping the listing base, query filters, and sort. */
@@ -68,6 +79,7 @@ export function computeNextPageUrl(
 
     // Search routes page with ?from_videos=N.
     if (url.pathname.includes('/search/')) {
+      url.pathname = stripPageSegment(url.pathname);
       for (const k of Array.from(url.searchParams.keys())) {
         if (isPaginationKey(k) && k !== 'from_videos') url.searchParams.delete(k);
       }
@@ -103,7 +115,7 @@ export function parseNextLink(
 ): ParsedNextLinkResult {
   const none: ParsedNextLinkResult = { url: null, fromParam: null, sortBy: null };
   const nextLink = root.querySelector<HTMLAnchorElement>(
-    '.pagination .item.pager.next a, .pagination .item.active + .item a, .pagination a.next, .fs-pager a[rel="next"]',
+    '.fs-pager a[rel="next"]:not([aria-disabled="true"]), .pagination .item.pager.next a, .pagination .item.active + .item:not(.jump_to):not(.pager) a, .pagination a.next',
   );
   if (!nextLink) return none;
 
@@ -122,22 +134,9 @@ export function parseNextLink(
 }
 
 /** Next page URL for `root`, or null when the listing has ended. */
-function resolveNextUrl(
-  root: Document | Element,
-  baseUrl: string,
-  currentPage: number,
-): string | null {
+function resolveNextUrl(root: Document | Element, baseUrl: string): string | null {
   const activeSort = readActiveSort(document);
-  const { url } = parseNextLink(root, baseUrl, activeSort);
-  if (url) return url;
-  // No server link. Path paging is predictable, but search offsets are opaque, so stop there.
-  try {
-    if (!new URL(baseUrl).pathname.includes('/search/'))
-      return computeNextPageUrl(baseUrl, currentPage + 1, activeSort);
-  } catch {
-    // fall through
-  }
-  return null;
+  return parseNextLink(root, baseUrl, activeSort).url;
 }
 
 /** Page 2, 3, ... of a listing, appended below the first as you scroll. */
@@ -173,8 +172,7 @@ export class AutoPager {
     if (!this.container) return;
     this.currentPage = this.detectCurrentPageNumber();
     this.indexExistingCards();
-    this.nextUrl = resolveNextUrl(document, window.location.href, this.currentPage);
-    this.hideNativePagination();
+    this.nextUrl = resolveNextUrl(document, window.location.href);
     this.mountStatusElements();
     this.setupObserver();
     if (!this.scrollBound) {
@@ -210,11 +208,10 @@ export class AutoPager {
     for (const sep of document.querySelectorAll('.br34-page-sep')) sep.remove();
     this.container = findVideosContainer();
     this.indexExistingCards();
-    this.currentPage = 1;
+    this.currentPage = this.detectCurrentPageNumber();
     this.isLoading = false;
     this.isAppending = false;
-    this.nextUrl = resolveNextUrl(document, window.location.href, 1);
-    this.hideNativePagination();
+    this.nextUrl = resolveNextUrl(document, window.location.href);
     this.mountStatusElements();
     this.setupObserver();
   }
@@ -249,14 +246,6 @@ export class AutoPager {
       return pageNumberFromPath(url.pathname) ?? 1;
     } catch {
       return 1;
-    }
-  }
-
-  private hideNativePagination(): void {
-    for (const el of document.querySelectorAll<HTMLElement>(
-      '.pagination, .fs-ui.fs-pager, .fs-ui.fs-pages',
-    )) {
-      el.style.display = 'none';
     }
   }
 
@@ -304,7 +293,7 @@ export class AutoPager {
   private async fetchCards(
     url: string,
     gen: number,
-  ): Promise<{ doc: Document; cards: HTMLElement[] }> {
+  ): Promise<{ doc: Document; cards: HTMLElement[]; finalUrl: string }> {
     const controller = new AbortController();
     this.activeFetch = controller;
     const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -316,7 +305,8 @@ export class AutoPager {
       });
       if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${url}`);
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      if (gen !== this.generation) return { doc, cards: [] };
+      const finalUrl = response.url || url;
+      if (gen !== this.generation) return { doc, cards: [], finalUrl };
       cleanAds(doc);
       const scope = findVideosContainer(doc) ?? doc;
       const cards: HTMLElement[] = [];
@@ -328,7 +318,7 @@ export class AutoPager {
         prepareCard(card);
         cards.push(card);
       }
-      return { doc, cards };
+      return { doc, cards, finalUrl };
     } finally {
       window.clearTimeout(timer);
       if (this.activeFetch === controller) this.activeFetch = null;
@@ -348,7 +338,7 @@ export class AutoPager {
     let failed = false;
 
     try {
-      const { doc, cards } = await this.fetchCards(fetchUrl, gen);
+      const { doc, cards, finalUrl } = await this.fetchCards(fetchUrl, gen);
       if (gen !== this.generation) return;
       this.currentPage++;
 
@@ -366,7 +356,7 @@ export class AutoPager {
         } finally {
           window.setTimeout(() => (this.isAppending = false), 50);
         }
-        this.nextUrl = resolveNextUrl(doc, fetchUrl, this.currentPage);
+        this.nextUrl = resolveNextUrl(doc, finalUrl);
         added = cards;
       }
     } catch (err) {

@@ -39,13 +39,18 @@ const SHEET_BODY = `
       <button type="button" class="fs-opt radio" aria-pressed="false" data-set="date|1">Past 24 hours</button>
     </div></div>
   <div class="fs-sec" data-sec="dur"><div class="fs-sec__h"><h3>Duration</h3></div>
-    <div class="fs-opts"><button type="button" class="fs-opt radio is-on" aria-pressed="true" data-set="dur|">Any</button></div></div>`;
+    <div class="fs-opts"><button type="button" class="fs-opt radio is-on" aria-pressed="true" data-set="dur|">Any</button><button type="button" class="fs-opt radio" aria-pressed="false" data-set="dur|custom">Custom</button></div>
+    <input type="text" data-field="dmin" value=""><input type="text" data-field="dmax" value=""></div>`;
 const SHEET = `<div class="fs-sheet"><div class="fs-sheet__head"><h2>Filters</h2></div>
   <div class="fs-sheet__body">${SHEET_BODY}</div>
   <div class="fs-sheet__foot"><button type="button" class="fs-ghost" data-act="reset">Clear all</button><button type="button" class="fs-apply" data-act="apply">Show 82,402 videos</button></div></div>`;
 
-const listing = (cards, { sheet = true } = {}) =>
-  `<!doctype html><html><body>${sheet ? SHEET : ''}<div class="content_general"><div class="thumbs clearfix" id="custom_list_videos_most_recent_videos_items">${cards}</div></div></body></html>`;
+const listing = (cards, { sheet = true, nextPage = 2 } = {}) =>
+  `<!doctype html><html><body>${sheet ? SHEET : ''}<div class="content_general"><div class="thumbs clearfix" id="custom_list_videos_most_recent_videos_items">${cards}</div>${
+    nextPage
+      ? `<div class="fs-ui fs-pager"><a href="/latest-updates/${nextPage}/" rel="next">Next ›</a></div>`
+      : ''
+  }</div></body></html>`;
 
 const watchPage = ({ actions = true } = {}) =>
   `<!doctype html><html><body><div class="vp-panel">${
@@ -158,6 +163,15 @@ function fakeVideo(doc, src) {
   check(
     'count line starts correct',
     $(root, '.br34-count').textContent === '3 of 3 loaded videos shown',
+  );
+  const durPreset = $(body, '[data-sec="dur"] [data-br34-dur="1-60"]');
+  check('1–60 min duration preset is mounted', !!durPreset);
+  durPreset?.click();
+  check(
+    '1–60 min preset fills custom min/max inputs',
+    $(body, '[data-sec="dur"] [data-field="dmin"]').value === '1' &&
+      $(body, '[data-sec="dur"] [data-field="dmax"]').value === '60' &&
+      durPreset.getAttribute('aria-pressed') === 'true',
   );
   check('one mark button per card', $$(doc, '.br34-mark').length === 3);
 
@@ -296,7 +310,11 @@ function fakeVideo(doc, src) {
   const fetches = [];
   const fetchImpl = async (url) => {
     fetches.push(url);
-    return { ok: true, text: async () => listing(card(900)) };
+    const n = Number(/latest-updates\/(\d+)\//.exec(url)?.[1]) || 2;
+    return {
+      ok: true,
+      text: async () => listing(card(900 + n), { nextPage: n < 3 ? n + 1 : null }),
+    };
   };
   const D = await makeWindow(listing(card(501) + card(502)), { fetchImpl });
   const container = $(D.document, '#custom_list_videos_most_recent_videos_items');
@@ -385,9 +403,13 @@ function fakeVideo(doc, src) {
   const fetchImpl = async (url) => {
     fetches++;
     const n = Number(/latest-updates\/(\d+)\//.exec(url)?.[1]);
-    return { ok: true, text: async () => listing(pages[n] ?? '') };
+    return { ok: true, text: async () => listing(pages[n] ?? '', { nextPage: n + 1 }) };
   };
   const G = await makeWindow(listing(card(1) + card(2)), { fetchImpl });
+  check(
+    'native next page button is not hidden',
+    $(G.document, '.fs-ui.fs-pager').style.display !== 'none',
+  );
   const scroll = async () => {
     G.window.dispatchEvent(new G.window.Event('scroll'));
     await tick(120);
@@ -412,10 +434,11 @@ function fakeVideo(doc, src) {
 {
   let fetches = 0;
   let nextId = 300;
-  const fetchImpl = async () => {
+  const fetchImpl = async (url) => {
     fetches++;
+    const n = Number(/latest-updates\/(\d+)\//.exec(url)?.[1]) || 2;
     const cards = card(nextId++, { rating: 50 }) + card(nextId++, { rating: 50 });
-    return { ok: true, text: async () => listing(cards) };
+    return { ok: true, text: async () => listing(cards, { nextPage: n + 1 }) };
   };
   const H = await makeWindow(listing(card(1, { rating: 50 }) + card(2, { rating: 50 })), {
     fetchImpl,
@@ -569,7 +592,11 @@ function fakeVideo(doc, src) {
   const fetches = [];
   const fetchImpl = async (url) => {
     fetches.push(url);
-    return { ok: true, text: async () => listing(card(990)) };
+    const n = Number(/latest-updates\/(\d+)\//.exec(url)?.[1]) || 2;
+    return {
+      ok: true,
+      text: async () => listing(card(990 + n), { nextPage: n < 3 ? n + 1 : null }),
+    };
   };
   const M = await makeWindow(listing(card(501) + card(502) + card(503)), { fetchImpl });
   M.window.dispatchEvent(new M.window.Event('scroll'));
@@ -592,6 +619,21 @@ function fakeVideo(doc, src) {
     fetches.length > beforeSwap && fetches[beforeSwap]?.includes('/latest-updates/2/'),
     fetches.join(' '),
   );
+}
+
+// ---- N: 1-page listing without next link does not fetch page 2 ----
+{
+  let fetches = 0;
+  const N = await makeWindow(listing(card(1001) + card(1002), { nextPage: null }), {
+    url: 'https://rule34video.com/tags/single-page/',
+    fetchImpl: async () => {
+      fetches++;
+      return { ok: false, status: 404, text: async () => '' };
+    },
+  });
+  N.window.dispatchEvent(new N.window.Event('scroll'));
+  await tick(120);
+  check('1-page listing does not attempt to fetch page 2', fetches === 0);
 }
 
 console.log(failures === 0 ? '\nALL SMOKE CHECKS PASSED' : `\n${failures} SMOKE CHECK(S) FAILED`);

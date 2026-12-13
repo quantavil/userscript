@@ -11,7 +11,7 @@ import { decorateCard, paintCard } from './cardmark';
 import { hardenAnchorsIn, initNewTab } from './newtab';
 import { cardIdOf, extractCardData, isAdCard, matchesClientFilter } from './parse';
 import { isPaginationKey, stripPageSegment } from './routes';
-import { SheetFilter } from './sheetfilter';
+import { mountDurationPreset, SheetFilter } from './sheetfilter';
 import { CSS } from './styles';
 import type { CardData, FilterState } from './types';
 import { isWatched, onWatchChange } from './watchstore';
@@ -144,6 +144,7 @@ function mountSheetControls(): void {
   if (!filterBar) return;
   for (const body of document.querySelectorAll<HTMLElement>('.fs-sheet__body')) {
     if (body.querySelector('[data-sec="date"]') && body.querySelector('[data-sec="dur"]')) {
+      mountDurationPreset(body);
       filterBar.mount(body);
       return;
     }

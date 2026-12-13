@@ -59,7 +59,7 @@ function isAllowedHost(hostname: string): boolean {
 /** True for sponsored cards: spot thumbs, iframes, "AD" headers, and ad-network links. */
 export function isAdCard(el: HTMLElement): boolean {
   if (el.classList.contains('spot-thumb') || el.closest('.spots')) return true;
-  if (el.querySelector('iframe')) return true;
+  if (el.querySelector('iframe') || el.querySelector('template[data-r34c="ads"]')) return true;
   const header = el.querySelector('header');
   if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? ''))
     return true;

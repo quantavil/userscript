@@ -33,6 +33,7 @@ describe('stripPageSegment', () => {
     expect(stripPageSegment('/tags/futa/2/')).toBe('/tags/futa/');
     expect(stripPageSegment('/tags/5568/')).toBe('/tags/5568/');
     expect(stripPageSegment('/categories/ben-10/2/')).toBe('/categories/ben-10/');
+    expect(stripPageSegment('/search/overwatch/2/')).toBe('/search/overwatch/');
     expect(stripPageSegment('/video/123/slug/')).toBe('/video/123/slug/');
     expect(stripPageSegment('/videos/123/slug/')).toBe('/videos/123/slug/');
     expect(stripPageSegment('/')).toBe('/');
@@ -40,11 +41,18 @@ describe('stripPageSegment', () => {
 });
 
 describe('isListingPage', () => {
-  it('identifies listings and excludes singular/plural watch pages', () => {
+  it('identifies listings and excludes watch, index, album, and auth pages', () => {
+    expect(isListingPage('https://rule34video.com/')).toBe(true);
     expect(isListingPage('https://rule34video.com/latest-updates/')).toBe(true);
     expect(isListingPage('https://rule34video.com/tags/futa/2/')).toBe(true);
+    expect(isListingPage('https://rule34video.com/search/overwatch/2/')).toBe(true);
     expect(isListingPage('https://rule34video.com/video/123/slug/')).toBe(false);
     expect(isListingPage('https://rule34video.com/videos/123/slug/')).toBe(false);
+    expect(isListingPage('https://rule34video.com/categories/')).toBe(false);
+    expect(isListingPage('https://rule34video.com/playlists/')).toBe(false);
+    expect(isListingPage('https://rule34video.com/models/')).toBe(false);
+    expect(isListingPage('https://rule34video.com/tags/')).toBe(false);
+    expect(isListingPage('https://rule34video.com/album/123/')).toBe(false);
     expect(isListingPage('https://rule34video.com/login/')).toBe(false);
   });
 });
@@ -53,6 +61,7 @@ describe('pageNumberFromPath', () => {
   it('reads trailing page numbers from listing paths only', () => {
     expect(pageNumberFromPath('/latest-updates/2/')).toBe(2);
     expect(pageNumberFromPath('/tags/futa/2/')).toBe(2);
+    expect(pageNumberFromPath('/search/overwatch/2/')).toBe(2);
     expect(pageNumberFromPath('/latest-updates/')).toBeNull();
     expect(pageNumberFromPath('/tags/5568/')).toBeNull();
     expect(pageNumberFromPath('/video/123/')).toBeNull();

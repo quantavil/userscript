@@ -2,6 +2,9 @@ import { DEFAULT_FILTER } from './parse';
 import type { FilterState } from './types';
 
 const STORAGE_KEY = 'better_rule34_console_v2';
+const DUR_PRESET_ATTR = 'data-br34-dur';
+const DUR_MIN_MINUTES = '1';
+const DUR_MAX_MINUTES = '60';
 
 export const RATING_PRESETS = [0, 50, 60, 70, 75, 80, 85, 90, 95] as const;
 export const VIEWS_PRESETS = [
@@ -148,4 +151,52 @@ export class SheetFilter {
     );
     this.root.querySelector('[data-out="views"]')!.textContent = viewsLabel(this.filter.minViews);
   }
+}
+
+function setFieldValue(input: HTMLInputElement | null, value: string): void {
+  if (!input) return;
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * Adds a "1–60 min" quick preset into the site's Duration section inside ALL FILTERS.
+ * Uses the site's native custom duration inputs (`dmin`/`dmax`) so server filtering applies.
+ */
+export function mountDurationPreset(body: HTMLElement): void {
+  const durSec = body.querySelector<HTMLElement>('[data-sec="dur"]');
+  const opts = durSec?.querySelector<HTMLElement>('.fs-opts');
+  if (!durSec || !opts) return;
+
+  let btn = opts.querySelector<HTMLButtonElement>(`[${DUR_PRESET_ATTR}="1-60"]`);
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fs-opt radio';
+    btn.setAttribute(DUR_PRESET_ATTR, '1-60');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = '1–60 min';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const customBtn = durSec.querySelector<HTMLButtonElement>('[data-set="dur|custom"]');
+      customBtn?.click();
+      const applyRange = (): void => {
+        const sec = body.querySelector<HTMLElement>('[data-sec="dur"]') ?? durSec;
+        setFieldValue(sec.querySelector<HTMLInputElement>('[data-field="dmin"]'), DUR_MIN_MINUTES);
+        setFieldValue(sec.querySelector<HTMLInputElement>('[data-field="dmax"]'), DUR_MAX_MINUTES);
+        mountDurationPreset(body);
+      };
+      if (durSec.querySelector('[data-field="dmin"]')) applyRange();
+      else queueMicrotask(applyRange);
+    });
+    const customBtn = opts.querySelector('[data-set="dur|custom"]');
+    opts.insertBefore(btn, customBtn);
+  }
+
+  const dmin = durSec.querySelector<HTMLInputElement>('[data-field="dmin"]')?.value.trim();
+  const dmax = durSec.querySelector<HTMLInputElement>('[data-field="dmax"]')?.value.trim();
+  const active = dmin === DUR_MIN_MINUTES && dmax === DUR_MAX_MINUTES;
+  btn.classList.toggle('is-on', active);
+  btn.setAttribute('aria-pressed', String(active));
 }

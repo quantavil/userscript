@@ -173,7 +173,7 @@ ins.adsbyjuicy {
 
 /* Autopager status: loading, end of list, retry */
 .br34-sentinel { height: 1px; }
-.br34-autopager-container { width: 100%; margin: 30px 0 50px; text-align: center; clear: both; }
+.br34-autopager-container { width: 100%; margin: 20px 0; text-align: center; clear: both; }
 .br34-autopager-loading {
   display: inline-flex; align-items: center; gap: 10px;
   background: rgba(9, 6, 13, 0.95); border: 1px solid #ff0055; border-radius: 6px;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Better Rule34Video
 // @namespace    https://github.com/quantavil/userscript/
-// @version      2.0.1
+// @version      2.1.0
 // @author       quantavil
 // @description  Rule34Video enhancements: in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup.
 // @license      GPL-3.0-or-later
@@ -19,7 +19,8 @@
 		"categories",
 		"models",
 		"channels",
-		"playlists"
+		"playlists",
+		"search"
 	];
 	var NON_LISTING_SEGMENTS = new Set([
 		...ENTITY_SEGMENTS,
@@ -113,7 +114,7 @@
 	}
 	function isAdCard(el) {
 		if (el.classList.contains("spot-thumb") || el.closest(".spots")) return true;
-		if (el.querySelector("iframe")) return true;
+		if (el.querySelector("iframe") || el.querySelector("template[data-r34c=\"ads\"]")) return true;
 		const header = el.querySelector("header");
 		if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? "")) return true;
 		const href = el.querySelector("a.th, a[href]")?.getAttribute("href") || "";
@@ -203,7 +204,8 @@
 		"iframe[src*=\"juicy\"]",
 		"iframe[src*=\"gentlefieldpattern\"]",
 		"iframe[src*=\"trialhd\"]",
-		".item.thumb a[href*=\"/v1/d.php\"]"
+		".item.thumb a[href*=\"/v1/d.php\"]",
+		"template[data-r34c=\"ads\"]"
 	].join(",");
 	function cleanAds(root = document) {
 		for (const el of root.querySelectorAll(AD_SELECTOR)) (el.closest(".item.thumb") ?? el).remove();
@@ -215,20 +217,25 @@
 		try {
 			const { pathname } = new URL(urlStr);
 			if (/^\/video(\/|$)|^\/videos\/\d+(?:\/|$)/.test(pathname)) return false;
-			return !/^\/(login|signup|invite|premium|static|info|feedback)/.test(pathname);
+			if (/^\/albums?(\/|$)/.test(pathname)) return false;
+			if (/^\/(tags|categories|models|channels|playlists|search)\/?$/.test(pathname)) return false;
+			return !/^\/(login|signup|invite|premium|static|info|feedback|members|my|upload|support)(\/|$)/.test(pathname);
 		} catch {
 			return true;
 		}
 	}
+	var NON_VIDEO_CONTAINER_EXCLUSION = ":not([id^=\"list_categories_\"]):not([id^=\"list_playlists_\"]):not([id^=\"list_models_\"]):not([id^=\"list_tags_\"]):not([id^=\"list_albums_\"])";
 	function findVideosContainer(root = document) {
-		return root.querySelector(".content_general .thumbs") || root.querySelector("[id^=\"custom_list_videos_\"][id$=\"_items\"].thumbs") || root.querySelector(".twocolumns .thumbs") || root.querySelector(".thumbs") || root.querySelector("[id$=\"_items\"]");
+		return root.querySelector(`[id*="list_videos"][id$="_items"].thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) || root.querySelector(`.content_general .thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) || root.querySelector(`.twocolumns .thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) || root.querySelector(`.thumbs${NON_VIDEO_CONTAINER_EXCLUSION}`) || root.querySelector("[id*=\"list_videos\"][id$=\"_items\"]");
 	}
 	function unclipBodyOverflow() {
 		for (const w of document.querySelectorAll("body > div")) if (w.style.overflow === "hidden") w.style.overflow = "visible";
 	}
 	function readActiveSort(root = document) {
 		const activeBtn = root.querySelector(".filters-panel__section--sort .btn.active, .filters-panel .btn.active[data-parameters*=\"sort_by\"]");
-		return /(?:^|;)sort_by:([^;]*)(?:;|$)/.exec(activeBtn?.getAttribute("data-parameters") || "")?.[1] || null;
+		const match = /(?:^|;)sort_by:([^;]*)(?:;|$)/.exec(activeBtn?.getAttribute("data-parameters") || "");
+		if (match?.[1]) return match[1];
+		return root.querySelector(".fs-sortlinks .is-on[data-sort]")?.getAttribute("data-sort") || null;
 	}
 	function computeNextPageUrl(currentUrlStr, nextPageNum, sortBy) {
 		try {
@@ -238,6 +245,7 @@
 				else url.searchParams.delete("sort_by");
 			}
 			if (url.pathname.includes("/search/")) {
+				url.pathname = stripPageSegment(url.pathname);
 				for (const k of Array.from(url.searchParams.keys())) if (isPaginationKey(k) && k !== "from_videos") url.searchParams.delete(k);
 				url.searchParams.set("from_videos", String(nextPageNum));
 				return url.toString();
@@ -255,7 +263,7 @@
 			fromParam: null,
 			sortBy: null
 		};
-		const nextLink = root.querySelector(".pagination .item.pager.next a, .pagination .item.active + .item a, .pagination a.next, .fs-pager a[rel=\"next\"]");
+		const nextLink = root.querySelector(".fs-pager a[rel=\"next\"]:not([aria-disabled=\"true\"]), .pagination .item.pager.next a, .pagination .item.active + .item:not(.jump_to):not(.pager) a, .pagination a.next");
 		if (!nextLink) return none;
 		const raw = nextLink.getAttribute("href") || "";
 		if (raw && !raw.startsWith("#") && !raw.startsWith("javascript:")) return {
@@ -272,14 +280,8 @@
 			sortBy
 		};
 	}
-	function resolveNextUrl(root, baseUrl, currentPage) {
-		const activeSort = readActiveSort(document);
-		const { url } = parseNextLink(root, baseUrl, activeSort);
-		if (url) return url;
-		try {
-			if (!new URL(baseUrl).pathname.includes("/search/")) return computeNextPageUrl(baseUrl, currentPage + 1, activeSort);
-		} catch {}
-		return null;
+	function resolveNextUrl(root, baseUrl) {
+		return parseNextLink(root, baseUrl, readActiveSort(document)).url;
 	}
 	var AutoPager = class {
 		container = null;
@@ -309,8 +311,7 @@
 			if (!this.container) return;
 			this.currentPage = this.detectCurrentPageNumber();
 			this.indexExistingCards();
-			this.nextUrl = resolveNextUrl(document, window.location.href, this.currentPage);
-			this.hideNativePagination();
+			this.nextUrl = resolveNextUrl(document, window.location.href);
 			this.mountStatusElements();
 			this.setupObserver();
 			if (!this.scrollBound) {
@@ -341,11 +342,10 @@
 			for (const sep of document.querySelectorAll(".br34-page-sep")) sep.remove();
 			this.container = findVideosContainer();
 			this.indexExistingCards();
-			this.currentPage = 1;
+			this.currentPage = this.detectCurrentPageNumber();
 			this.isLoading = false;
 			this.isAppending = false;
-			this.nextUrl = resolveNextUrl(document, window.location.href, 1);
-			this.hideNativePagination();
+			this.nextUrl = resolveNextUrl(document, window.location.href);
 			this.mountStatusElements();
 			this.setupObserver();
 		}
@@ -379,9 +379,6 @@
 			} catch {
 				return 1;
 			}
-		}
-		hideNativePagination() {
-			for (const el of document.querySelectorAll(".pagination, .fs-ui.fs-pager, .fs-ui.fs-pages")) el.style.display = "none";
 		}
 		mountStatusElements() {
 			if (!this.container) return;
@@ -420,9 +417,11 @@
 				});
 				if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${url}`);
 				const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+				const finalUrl = response.url || url;
 				if (gen !== this.generation) return {
 					doc,
-					cards: []
+					cards: [],
+					finalUrl
 				};
 				cleanAds(doc);
 				const scope = findVideosContainer(doc) ?? doc;
@@ -437,7 +436,8 @@
 				}
 				return {
 					doc,
-					cards
+					cards,
+					finalUrl
 				};
 			} finally {
 				window.clearTimeout(timer);
@@ -455,7 +455,7 @@
 			let added = [];
 			let failed = false;
 			try {
-				const { doc, cards } = await this.fetchCards(fetchUrl, gen);
+				const { doc, cards, finalUrl } = await this.fetchCards(fetchUrl, gen);
 				if (gen !== this.generation) return;
 				this.currentPage++;
 				if (cards.length === 0) this.nextUrl = null;
@@ -469,7 +469,7 @@
 					} finally {
 						window.setTimeout(() => this.isAppending = false, 50);
 					}
-					this.nextUrl = resolveNextUrl(doc, fetchUrl, this.currentPage);
+					this.nextUrl = resolveNextUrl(doc, finalUrl);
 					added = cards;
 				}
 			} catch (err) {
@@ -793,6 +793,9 @@
 		}, true);
 	}
 	var STORAGE_KEY = "better_rule34_console_v2";
+	var DUR_PRESET_ATTR = "data-br34-dur";
+	var DUR_MIN_MINUTES = "1";
+	var DUR_MAX_MINUTES = "60";
 	var RATING_PRESETS = [
 		0,
 		50,
@@ -925,6 +928,45 @@
 			this.root.querySelector("[data-out=\"views\"]").textContent = viewsLabel(this.filter.minViews);
 		}
 	};
+	function setFieldValue(input, value) {
+		if (!input) return;
+		input.value = value;
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	}
+	function mountDurationPreset(body) {
+		const durSec = body.querySelector("[data-sec=\"dur\"]");
+		const opts = durSec?.querySelector(".fs-opts");
+		if (!durSec || !opts) return;
+		let btn = opts.querySelector(`[${DUR_PRESET_ATTR}="1-60"]`);
+		if (!btn) {
+			btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "fs-opt radio";
+			btn.setAttribute(DUR_PRESET_ATTR, "1-60");
+			btn.setAttribute("aria-pressed", "false");
+			btn.textContent = "1–60 min";
+			btn.addEventListener("click", (e) => {
+				e.stopPropagation();
+				durSec.querySelector("[data-set=\"dur|custom\"]")?.click();
+				const applyRange = () => {
+					const sec = body.querySelector("[data-sec=\"dur\"]") ?? durSec;
+					setFieldValue(sec.querySelector("[data-field=\"dmin\"]"), DUR_MIN_MINUTES);
+					setFieldValue(sec.querySelector("[data-field=\"dmax\"]"), DUR_MAX_MINUTES);
+					mountDurationPreset(body);
+				};
+				if (durSec.querySelector("[data-field=\"dmin\"]")) applyRange();
+				else queueMicrotask(applyRange);
+			});
+			const customBtn = opts.querySelector("[data-set=\"dur|custom\"]");
+			opts.insertBefore(btn, customBtn);
+		}
+		const dmin = durSec.querySelector("[data-field=\"dmin\"]")?.value.trim();
+		const dmax = durSec.querySelector("[data-field=\"dmax\"]")?.value.trim();
+		const active = dmin === DUR_MIN_MINUTES && dmax === DUR_MAX_MINUTES;
+		btn.classList.toggle("is-on", active);
+		btn.setAttribute("aria-pressed", String(active));
+	}
 	var CSS = `
 /* ==========================================================================
    Better Rule34Video - Industrial Brutalism + Erotic Latex Edition
@@ -1100,7 +1142,7 @@ ins.adsbyjuicy {
 
 /* Autopager status: loading, end of list, retry */
 .br34-sentinel { height: 1px; }
-.br34-autopager-container { width: 100%; margin: 30px 0 50px; text-align: center; clear: both; }
+.br34-autopager-container { width: 100%; margin: 20px 0; text-align: center; clear: both; }
 .br34-autopager-loading {
   display: inline-flex; align-items: center; gap: 10px;
   background: rgba(9, 6, 13, 0.95); border: 1px solid #ff0055; border-radius: 6px;
@@ -1399,6 +1441,7 @@ ins.adsbyjuicy {
 	function mountSheetControls() {
 		if (!filterBar) return;
 		for (const body of document.querySelectorAll(".fs-sheet__body")) if (body.querySelector("[data-sec=\"date\"]") && body.querySelector("[data-sec=\"dur\"]")) {
+			mountDurationPreset(body);
 			filterBar.mount(body);
 			return;
 		}

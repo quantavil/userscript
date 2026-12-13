@@ -171,6 +171,21 @@ describe('parsers', () => {
       fromParam: null,
       sortBy: null,
     });
+
+    const elLastPage = domEl(`
+      <div>
+        <div class="fs-ui fs-pager"><span class="is-off" aria-disabled="true">Next ›</span></div>
+        <div class="pagination">
+          <div class="item active"><a href="#videos" data-parameters="sort_by:post_date;from:02">02</a></div>
+          <div class="item jump_to"><input type="number"><a href="#videos" data-parameters="sort_by:post_date;from:3">OK</a></div>
+        </div>
+      </div>
+    `);
+    expect(parseNextLink(elLastPage, 'https://rule34video.com/models/jackerman/2/')).toEqual({
+      url: null,
+      fromParam: null,
+      sortBy: null,
+    });
   });
 });
 
@@ -214,7 +229,7 @@ describe('isAdCard', () => {
           return opts.headerText !== undefined
             ? ({ textContent: opts.headerText } as HTMLElement)
             : null;
-        if (sel.includes('a')) {
+        if (sel.startsWith('a')) {
           return opts.href !== undefined
             ? ({
                 getAttribute: (attr: string) => (attr === 'href' ? opts.href : null),
@@ -237,6 +252,13 @@ describe('isAdCard', () => {
     expect(isAdCard(makeMockCard({ href: '/v1/d.php?z=123' }))).toBe(true);
     expect(isAdCard(makeMockCard({ href: 'https://s.ku34bh9la09.com/traffic' }))).toBe(true);
     expect(isAdCard(makeMockCard({ href: 'https://external-adnetwork.com/click' }))).toBe(true);
+    expect(
+      isAdCard(
+        domEl(
+          '<div class="item thumb video_6"><template data-r34c="ads"><header>AD</header><a class="th" href="https://s.ku34bh9la09.com/v1/d.php"></a></template></div>',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('never falsely flags legitimate non-video, mirror-host, or album cards as ads', () => {
