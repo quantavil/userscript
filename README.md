@@ -28,7 +28,7 @@ A curated, production-grade monorepo of modern userscripts, browser extensions, 
 | **[reddit-reels](./reddit-reels)** | Mobile-first full-screen reels for Reddit feeds: swipe, one stream with sound, Reddit video and RedGifs, native voting. |
 | **[GlideVideo](./GlideVideo)** | Touch gesture controller for mobile web video (playback speed, volume, brightness, pinch-to-zoom, 3 themes). Available as both a userscript and a Firefox MV3 extension. |
 | **[StreamGrabber](./StreamGrabber)** | High-performance HLS (`.m3u8`) and fMP4 stream downloader with AES-128 decryption, adaptive quality selection, and direct blob extraction. |
-| **[universal-preview](./universal-preview)** | Viewport-driven video preview autoplay across websites with $O(N)$ grid detection, adaptive hover discovery, decoder pooling, and a slide-over settings drawer. |
+| **[universal-preview](./universal-preview)** | Viewport-driven video preview autoplay across websites with adaptive static/hover grid discovery, decoder pooling, and a top-right settings inspector (mobile bottom sheet). |
 | **[youtube-filter](./youtube-filter)** | Advanced YouTube filtering by view count, upload date, video duration, keywords, and channels, with watched video dimming and customizable preset profiles. |
 | **[better-wallhaven](./better-wallhaven)** | Wallhaven browsing suite featuring a resizable metadata sidebar, instant lightbox overlay, grid keyboard navigation, and full-resolution downloads. |
 | **[imdb-torrent](./imdb-torrent)** | Injects IMDb ratings, metascores, cast, and plot metadata directly into torrent index listings with direct magnet integration. |
@@ -117,11 +117,11 @@ cd GlideVideo
 # Install dependencies
 bun install
 
-# Start Vite dev server with Hot Userscript Reloading
+# Start dev server with hot reload
 bun run dev
 
-# Build production userscript bundle to dist/
-bun run build
+# Verify types, tests, lint, unused exports, and production build
+bun run check
 ```
 
 ---
