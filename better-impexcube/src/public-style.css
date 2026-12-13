@@ -1,0 +1,106 @@
+/* Public marketing site (impexcube.in) and the export login page share the
+   palette from site-style.css; only layout and hard-coded light colors differ. */
+
+/* Header, top bar, footer and nav: one dark chrome for both sites. */
+.top-bar, .site-navbar, nav.navbar[style*="337ab7" i], footer[style*="337ab7" i] {
+  background: var(--bic-panel) !important; color: var(--bic-text) !important;
+  border-color: var(--bic-border) !important; box-shadow: none !important;
+}
+.site-navbar { border-bottom: 1px solid var(--bic-border) !important; }
+:root .top-bar a, :root .site-navbar .site-navigation .site-menu > li > a, :root .sticky-wrapper .site-navbar ul li a, :root .site-navbar .site-menu .nav-link,
+:root nav.navbar .nav-link { color: var(--bic-text) !important; }
+:root .top-bar a:hover, :root .site-navbar .site-navigation .site-menu > li > a:hover, :root .sticky-wrapper .site-navbar ul li a:hover,
+:root .site-navbar .site-navigation .site-menu .active, :root nav.navbar .nav-link:hover,
+:root nav.navbar .nav-link.active { color: var(--bic-accent) !important; }
+.site-navbar .site-navigation .site-menu .has-children .dropdown {
+  background: var(--bic-raised) !important; border: 1px solid var(--bic-border) !important;
+  border-top: 2px solid var(--bic-accent) !important; border-radius: 0 0 8px 8px; box-shadow: 0 10px 25px #0009 !important;
+}
+.site-navbar .site-navigation .site-menu .has-children .dropdown a { color: var(--bic-text) !important; }
+.site-menu .has-children .dropdown > li > a:hover, .site-menu .has-children .dropdown a.active {
+  background: #473e31 !important; color: var(--bic-accent) !important;
+}
+/* Both sites' logo images are drawn for light backgrounds: use one text wordmark. */
+.site-logo img { display: none !important; }
+.site-logo a::after { content: "IMPEX CUBE"; display: inline-block; padding: 6px 0; color: var(--bic-accent); font: 700 20px/1.4 system-ui, sans-serif; letter-spacing: 0.12em; }
+nav.navbar .site-logo { padding: 4px 8px; }
+/* Social links and the empty footer are noise. */
+.top-bar .float-right, footer[style*="337ab7" i] { display: none !important; }
+/* Minimal: decorative banners, partner art and the chat shortcut add nothing. */
+.benefits-image, .benefit-image, .scm-logo, .bg-overlay, #mainContent .slideshow { display: none !important; }
+#mainContent > div:has(> .slideshow) { display: none !important; }
+
+/* Home: headings, copy and the benefits card were navy on dark. */
+:is(.about, .get-touch) { color: var(--bic-accent) !important; }
+:is(.scm-content, .get-content) { color: var(--bic-muted) !important; }
+.box { margin-top: 0 !important; height: auto !important; background: var(--bic-panel) !important; border: 1px solid var(--bic-border); border-radius: 12px; }
+.listing, .listing li { color: var(--bic-text) !important; }
+.listing strong { color: var(--bic-accent); }
+.col-md-3 hr { background: var(--bic-border) !important; height: 1px; border: 0; }
+button.button { background: var(--bic-accent) !important; border: 1px solid var(--bic-accent-edge) !important; border-radius: 6px !important; color: var(--bic-on-accent) !important; }
+button.button:hover { background: var(--bic-accent-hover) !important; }
+
+/* Login chooser: a centered grid of product tiles instead of a white slab. */
+.container-fluid > div[style*="background-color:#fff" i] { background: transparent !important; max-width: 560px; margin: 0 auto; }
+.container-fluid > div[style*="background-color:#fff" i] > br { display: none; }
+.container-fluid > div[style*="background-color:#fff" i] > .row { justify-content: center; gap: 24px; margin: 0 0 24px; }
+.container-fluid > div[style*="background-color:#fff" i] > .row > [class*="col-"] { flex: 0 0 auto; width: auto; max-width: none; padding: 0; }
+.container-fluid > div[style*="background-color:#fff" i] a img {
+  width: 180px !important; height: 180px; object-fit: contain; padding: 16px; background: #fff; border: 1px solid var(--bic-border);
+  border-radius: 14px; transition: transform 0.15s, box-shadow 0.15s;
+}
+.container-fluid > div[style*="background-color:#fff" i] a:is(:hover, :focus-visible) img { transform: translateY(-3px); box-shadow: 0 10px 24px #0008; }
+
+/* export.impexcube.in sign-in and company/branch/year selection. */
+#mainContent { background: transparent !important; height: auto !important; min-height: 420px; align-items: center; }
+#mainContent { justify-content: center; }
+#mainContent > .col-md-4 { flex: 0 0 auto; width: min(100%, 400px); }
+#mainContent .card {
+  background: var(--bic-panel) !important; color: var(--bic-text) !important;
+  border: 1px solid var(--bic-border) !important; border-radius: 12px; box-shadow: 0 12px 30px #0006; padding: 24px 0;
+}
+#mainContent .card :is(label, h3, .form-label) { display: block; color: var(--bic-text); }
+#mainContent .card label { margin-bottom: 4px; color: var(--bic-muted); font-size: 13px; }
+#mainContent .card :is(select, input.form-control) { width: 100%; min-height: 38px; font-size: 13px !important; }
+#mainContent .card :is(.btn, input[type="submit"], #btnGo) {
+  width: 100%; min-height: 38px; border: 1px solid var(--bic-accent-edge) !important; border-radius: 6px;
+  background: var(--bic-accent) !important; color: var(--bic-on-accent) !important; font-weight: 600; box-shadow: none;
+}
+#mainContent .card :is(.btn, input[type="submit"], #btnGo):hover { background: var(--bic-accent-hover) !important; }
+#mainContent .card a { color: var(--bic-accent) !important; }
+#mainContent .card ::placeholder { color: var(--bic-muted); opacity: 0.7; }
+
+/* Duty Calculator (Export/Import): white card-box under light labels. */
+.card-box { background: var(--bic-panel) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-border); border-radius: 12px; box-shadow: none !important; }
+.card-box :is(h1, h2, h3, h4, h5, .card-title) { color: var(--bic-text) !important; border-color: var(--bic-border) !important; }
+.card-box :is(h1, h2, h3, h4, h5, div, hr)[style*="box-shadow"], .card-box :is(h1, h2, h3, h4, h5) { box-shadow: none !important; }
+.card-box label { display: block; color: var(--bic-muted) !important; font-size: 13px; margin-bottom: 4px; }
+.card-box :is(select, input.form-control, input[type="text"]) { width: 100%; min-height: 38px; font-size: 13px; }
+.card-box .bd-wrapper { display: block; min-height: 38px; }
+.card-box :is(.btn, input[type="submit"], button[type="submit"]):not(.bd-trigger) { background: var(--bic-accent) !important; color: var(--bic-on-accent) !important; border: 1px solid var(--bic-accent-edge) !important; font-weight: 600; }
+.card-box :is(.btn, input[type="submit"]):not(.bd-trigger):hover { background: var(--bic-accent-hover) !important; }
+.card-box a { color: var(--bic-accent) !important; }
+.card-box :is(p, span, small)[style*="color"], .card-box :is(p, span, div)[class*="text-"] { color: var(--bic-muted) !important; }
+.card-box table { color: var(--bic-text); border-color: var(--bic-border); }
+.card-box :is(th, td) { background: transparent !important; color: var(--bic-text) !important; border-color: var(--bic-border) !important; }
+.card-box th { background: var(--bic-head) !important; }
+.card-box :is(.head_card, .head_card h2) { background: transparent !important; color: var(--bic-text) !important; }
+.card-box :is(input.form-control, input.cls_inp, input[type="text"]) { background: var(--bic-field) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-field-edge) !important; border-radius: 4px; }
+.card-box input::placeholder { color: var(--bic-muted); opacity: 0.8; }
+.card-box { padding-bottom: 14px; }
+.card-box > .row, .card-box > form > .row { padding-left: 14px; padding-right: 14px; }
+.card-box .head_card > * { box-shadow: none !important; }
+/* Duty result page: nested white rows, light table panels, slate section bars. */
+:root .card-box .row, :root .card-box .main_Duty_content2, :root .card-box [class*="col-"] { background: transparent !important; color: var(--bic-text) !important; }
+:root .card-box summary { background: var(--bic-head) !important; color: var(--bic-accent) !important; border: 1px solid var(--bic-border); border-radius: 4px; }
+:root .card-box summary * { color: inherit !important; }
+:root .card-box :is(.tariff, .first-table) :is(td, label, strong) { color: var(--bic-muted) !important; }
+:root .card-box .first-table td:not(.tariff) , :root .card-box .first-table label { color: var(--bic-text) !important; }
+:root .card-box :is(td, th) { border-color: var(--bic-border) !important; }
+:root .card-box :is(h2, .head_card) { box-shadow: none !important; border-bottom: 0; }
+/* Specificity bumps: sticky header and Bootstrap tabs on the duty pages. */
+:root header.site-navbar, :root .site-navbar.js-sticky-header, :root .site-navbar.shrink, :root .sticky-wrapper .site-navbar { background: var(--bic-panel) !important; }
+:root .nav-tabs { border-bottom: 1px solid var(--bic-border) !important; }
+:root .nav-tabs .nav-link { background: transparent !important; color: var(--bic-muted) !important; border: 1px solid transparent !important; }
+:root .nav-tabs .nav-link:hover { color: var(--bic-accent) !important; }
+:root .nav-tabs .nav-link.active { background: var(--bic-raised) !important; color: var(--bic-accent) !important; border-color: var(--bic-border) var(--bic-border) var(--bic-raised) !important; }

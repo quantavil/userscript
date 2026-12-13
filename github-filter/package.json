@@ -1,0 +1,32 @@
+{
+  "name": "github-filter",
+  "version": "11.0.0",
+  "private": true,
+  "description": "Filter GitHub repository search with sliders for stars and forks, date pickers, saved presets and a local hide list.",
+  "homepage": "https://github.com/quantavil/userscript",
+  "license": "GPL-3.0-or-later",
+  "author": "quantavil (https://github.com/quantavil)",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "tsc": "tsc",
+    "test": "vp test run",
+    "knip": "knip",
+    "lint": "biome check src/",
+    "lint:fix": "biome check --write src/",
+    "check": "bun run tsc && bun run test && bun run lint && bun run knip && bun run build"
+  },
+  "dependencies": {
+    "preact": "^11.2.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^26.6.6",
+    "happy-dom": "^21.0.4",
+    "knip": "^6.46.1",
+    "typescript": "~7.0.2",
+    "vite-plugin-monkey": "^8.1.1",
+    "vite-plus": "1.7.0"
+  }
+}

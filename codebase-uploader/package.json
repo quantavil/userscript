@@ -1,0 +1,29 @@
+{
+  "name": "codebase-uploader",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Fully customizable codebase uploader for AI chats. Editable limits, ignore lists, binary file support. Power-user tool.",
+  "homepage": "https://github.com/quantavil/userscript",
+  "license": "GPL-3.0-or-later",
+  "author": "quantavil (https://github.com/quantavil)",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "tsc": "tsc",
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@types/greasemonkey": "^4.0.7",
+    "@types/node": "^26.6.5",
+    "happy-dom": "^20.14.6",
+    "typescript": "~7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.2.0",
+    "vite-plugin-monkey": "^8.1.1",
+    "vite-plus": "1.2.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.2.0"
+  }
+}

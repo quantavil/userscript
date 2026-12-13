@@ -1,0 +1,91 @@
+import { CONTAINER_SIZE_SHORT, CONTAINER_TYPE_SHORT } from './constants';
+import type { VgmContainerRow } from './types';
+
+/** Parses user weight strings safely, stripping grouping commas and rejecting NaN/Infinity. */
+export function parseWeight(raw: string): number {
+  const cleaned = raw.trim().replace(/,/g, '');
+  if (!cleaned) return Number.NaN;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : Number.NaN;
+}
+
+export function sanitizeContainerNo(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 11);
+}
+
+export function formatDateDDMMYYYY(date = new Date()): string {
+  const d = String(date.getDate()).padStart(2, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const y = date.getFullYear();
+  return `${d}-${m}-${y}`;
+}
+
+export function formatTimestampDDMMYYYYHHMM(date = new Date()): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${formatDateDDMMYYYY(date)} ${hh}:${mm}`;
+}
+
+export function formatWeight(val: string): string {
+  const num = parseWeight(val);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  return `${Number.isInteger(num) ? String(num) : num.toFixed(2)} Kgs`;
+}
+
+export function hasMatchingMethodBreakdown(row: Pick<VgmContainerRow, 'cargoWt' | 'tareWt' | 'vgmWt'>): boolean {
+  const cargo = parseWeight(row.cargoWt);
+  const tare = parseWeight(row.tareWt);
+  const vgm = parseWeight(row.vgmWt);
+  if (!(cargo > 0 && tare > 0 && vgm > 0)) return false;
+  return Math.abs(cargo + tare - vgm) < 0.05;
+}
+
+export function summarizeContainerSizes(rows: VgmContainerRow[]): string {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const sizeLabel = CONTAINER_SIZE_SHORT[row.containerSize] || row.containerSize;
+    const typeLabel = CONTAINER_TYPE_SHORT[row.containerType] || row.containerType;
+    const key = `${sizeLabel} ${typeLabel}`.trim();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([label, count]) => `${count} X ${label}`)
+    .join(', ');
+}
+
+function wrapTo35Chunks(address: string): string[] {
+  const clean = address.trim().replace(/\s+/g, ' ');
+  if (!clean) return [];
+
+  const chunks: string[] = [];
+  let remaining = clean;
+  while (remaining.length > 0 && chunks.length < 4) {
+    if (remaining.length <= 35) {
+      chunks.push(remaining);
+      remaining = '';
+      break;
+    }
+    let splitAt = remaining.lastIndexOf(' ', 35);
+    if (splitAt < 10) splitAt = 35;
+    chunks.push(remaining.slice(0, splitAt).trim());
+    remaining = remaining.slice(splitAt).trim();
+  }
+  return chunks;
+}
+
+/** Splits a weighbridge address into 3 ODeX-compatible lines (<= 35 chars each). */
+export function splitAddressLines(address: string): [string, string, string] {
+  const chunks = wrapTo35Chunks(address);
+  return [chunks[0] ?? '', chunks[1] ?? '', chunks[2] ?? ''];
+}
+
+export function doesAddressOverflow3x35(address: string): boolean {
+  const clean = address.trim().replace(/\s+/g, ' ');
+  if (!clean) return false;
+  const [l1, l2, l3] = splitAddressLines(clean);
+  const reconstructed = [l1, l2, l3].filter(Boolean).join(' ');
+  return clean.replace(/\s+/g, '').length > reconstructed.replace(/\s+/g, '').length;
+}

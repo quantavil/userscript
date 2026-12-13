@@ -1,0 +1,27 @@
+{
+  "name": "better-gmail",
+  "version": "0.8.0",
+  "private": true,
+  "description": "Readable inbox rows, copy tools, and expanded-message printing for Gmail.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "knip": "knip",
+    "verify": "vp check && vp test && knip && vp build"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "knip": "^6.44.1",
+    "typescript": "^7.0.2",
+    "vite-plugin-monkey": "^8.1.1",
+    "vite-plus": "^1.5.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0",
+    "vitest": "5.1.0"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "packageManager": "bun@1.4.3"
+}

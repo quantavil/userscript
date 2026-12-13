@@ -1,0 +1,154 @@
+.bgm-address-line {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.bgm-enhanced-row .bgm-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgm-enhanced-row .bgm-sender {
+  letter-spacing: 0.005em;
+}
+
+/* Gmail hides its paperclip in preview mode; keep attachments easy to spot. */
+tr.bgm-enhanced-row .yf img.yE {
+  display: block;
+}
+
+.bgm-sender-address {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.72;
+}
+
+.bgm-enhanced-row .bgm-sender-container {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  height: auto;
+  min-width: 0;
+}
+
+.bgm-enhanced-row .bgm-address-line {
+  flex-basis: 100%;
+}
+
+tr.bgm-enhanced-row > .bgm-sender-cell {
+  align-items: flex-start;
+  height: auto;
+}
+
+/* Match Gmail's light theme even when the operating system uses dark mode. */
+tr.bgm-light-row.yO:not(.x7):not(:hover) {
+  background-color: #f8faff;
+}
+.bgm-copy-target {
+  cursor: pointer;
+}
+.bgm-copy-target:hover {
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.bgm-copy-target:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.bgm-copy-notice {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1001;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: rgb(248 250 255 / 92%);
+  color: #202124;
+  border: 1px solid rgb(95 99 104 / 25%);
+  font:
+    13px/1.3 Arial,
+    sans-serif;
+  pointer-events: none;
+}
+
+/* Keep Gmail's message headers and actions intact while separating replies. */
+.bgm-conversation-message {
+  border-bottom: 1px solid rgb(127 127 127 / 20%);
+}
+.bgm-conversation-message .a3s {
+  line-height: 1.5;
+}
+.bgm-reveal {
+  display: inline-block;
+  margin: 4px 0;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font:
+    12px/1.5 Arial,
+    sans-serif;
+}
+.bgm-reveal:hover {
+  background: rgb(127 127 127 / 10%);
+}
+.bgm-reveal:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+}
+.bgm-conversation-message .a3s .bgm-collapsed-section[hidden] {
+  display: none !important;
+}
+
+.bgm-print-button {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font:
+    12px/1.5 Arial,
+    sans-serif;
+  opacity: 0.75;
+  vertical-align: middle;
+}
+.bgm-print-button:hover {
+  background: rgb(127 127 127 / 10%);
+  opacity: 1;
+}
+.bgm-print-button:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+}
+.bgm-print-frame {
+  border: 0;
+}
+
+tr.zA[style*='--bgm-sender-color'] .yW {
+  box-sizing: border-box;
+  padding: 3px 8px;
+  background: radial-gradient(
+    ellipse 95% 85% at 12% 50%,
+    color-mix(in srgb, var(--bgm-sender-color) 16%, transparent),
+    transparent 100%
+  );
+}
