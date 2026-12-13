@@ -1,0 +1,27 @@
+{
+  "name": "universal-preview",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Smart viewport-driven video preview autoplay with adaptive static & hover discovery.",
+  "license": "GPL-3.0-or-later",
+  "author": "quantavil",
+  "type": "module",
+  "scripts": {
+    "build": "vp build",
+    "dev": "vp dev",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint": "vp lint",
+    "knip": "knip",
+    "check": "tsc --noEmit && bun test && vp check && knip && vp build"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/jsdom": "^30.0.0",
+    "jsdom": "31.0.1",
+    "knip": "^6.56.0",
+    "typescript": "^7.0.2",
+    "vite-plugin-monkey": "^8.1.1",
+    "vite-plus": "^1.10.0"
+  }
+}

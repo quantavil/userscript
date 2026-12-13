@@ -173,3 +173,11 @@ Guidance for work in this repository (`~/Documents/userscript`).
 - Single and multi-container PDFs are drawn with `jsPDF` + `jspdf-autotable` (`src/pdf/vgm.ts`), so text is selectable. Built-in fonts are Latin only; other characters stop the export with a message.
 - With no letterhead uploaded, the top 3 cm stays blank for adding one by hand. The search report PDF is still a screenshot.
 - **Verification**: 26 tests, strict TypeScript, Biome, Knip, and production build passed; sample PDFs checked by eye. Live ODeX auto-attach and search export not re-tested.
+
+
+## Universal Preview v2.0.0
+
+- **O(N) Grid & Adaptive Discovery (`src/detect.ts`, `src/pool.ts`, `src/rules.ts`)**: Replaced $O(N^3)$ nested card lookups with a bottom-up `WeakMap` pass plus a structural thumbnail-grid fallback for hover-driven tube sites while keeping `SITE_RULES` in [`universal-preview/src/rules.ts`](universal-preview/src/rules.ts) empty (`[]`).
+- **Source Extraction, Scoring & Pooled Playback**: Added codec/resolution scoring (`canPlayType`), `\u002F`/delimiter unescaping, lazy native `<video data-src>` hydration, main player exclusion (`video.controls`), viewport-center + hysteresis ranking, user-gesture `NotAllowedError` unlock, `effectiveDirective` CSP filtering, SPA history hooks, and adaptive 1-card hover probing.
+- **Docked Slide-Over Drawer (`src/settings-ui.ts`)**: Trusted-Types-safe (`createElement` / `textContent`, zero `innerHTML`) Shadow DOM `<dialog closedby="any">` docked to the right viewport edge on desktop and a bottom sheet on mobile (`≤640px`), featuring authored inline SVG icons, accessible `role="switch"` toggles, live telemetry, `@starting-style` + `allow-discrete` transitions, and light-dismiss fallback.
+- **Verification**: `tsc --noEmit`, 27 unit tests across 4 suites (`bun test`, 123 `expect()` calls via `jsdom`), `vp check`, `bunx knip` (0 issues), and `vp build` passed (`dist/universal-preview.user.js`, 70.67 kB / 18.73 kB gzip).
