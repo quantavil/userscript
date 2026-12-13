@@ -5,6 +5,7 @@ import { gameReportSignal, resetGameReport } from '../../../src/game/report/anal
 import { REPORT_DEPTH_MAX, REPORT_DEPTH_MIN } from '../../../src/settings/schema.js';
 import { EvalTrendGraph, formatTrendValue } from '../../../src/ui/components/eval-trend-graph.js';
 import { atDepthLimit, GameReportPanel, stepReportDepth } from '../../../src/ui/components/game-report-panel.js';
+import { getHostPosition, registerHostLayout, setHostHidden, setHostPosition } from '../../../src/ui/host-layout.js';
 import { updatePanelSetting } from '../../../src/ui/panel.js';
 import {
   getStatusTone,
@@ -140,7 +141,7 @@ describe('settings actions', () => {
 });
 
 describe('game report header engine switcher', () => {
-  it('renders Stockfish 19, Julia 1.0 report engine toggles, and optional interactive review button', () => {
+  it('renders Stockfish 19, Julia 1.1 report engine toggles, and optional interactive review button', () => {
     const vnode = GameReportPanel({
       reportDepth: 18,
       reportEngine: 'julia',
@@ -152,7 +153,7 @@ describe('game report header engine switcher', () => {
     });
     const json = JSON.stringify(vnode);
     expect(json).toContain('SF 19');
-    expect(json).toContain('Julia 1.0');
+    expect(json).toContain('Julia 1.1');
     expect(json).toContain('Open interactive review');
     expect(json).toContain('"aria-pressed":true');
   });
@@ -179,5 +180,26 @@ describe('status classification and tone mapping', () => {
     expect(getStatusTone('Analyzing move', true)).toBe('working');
     expect(getStatusTone('Ready', true)).toBe('ready');
     expect(getStatusTone('Ready', false)).toBe('idle');
+  });
+
+  it('tracks panel layout and ghost visibility inside closed shadow styles without mutating host attributes', () => {
+    const hostStyle: Record<string, string> = {};
+    const host = { style: hostStyle } as unknown as HTMLElement;
+    const styleEl = { textContent: '' } as unknown as HTMLStyleElement;
+
+    registerHostLayout(host, styleEl, { top: '20px', left: '', hidden: false });
+    expect(styleEl.textContent).toBe(':host { top: 20px; right: 20px; }');
+    expect(hostStyle).toEqual({});
+
+    setHostPosition(host, '48px', '64px');
+    expect(styleEl.textContent).toBe(':host { top: 64px; right: auto; left: 48px; }');
+    expect(getHostPosition(host)).toEqual({ top: '64px', left: '48px' });
+    expect(hostStyle).toEqual({});
+
+    setHostHidden(host, true);
+    expect(styleEl.textContent).toContain('display: none;');
+    setHostHidden(host, false);
+    expect(styleEl.textContent).not.toContain('display: none;');
+    expect(hostStyle).toEqual({});
   });
 });

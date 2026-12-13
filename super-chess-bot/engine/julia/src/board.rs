@@ -529,6 +529,28 @@ impl Board {
         (self.occ[u] ^ self.pieces[u][PieceType::Pawn.index()] ^ self.pieces[u][PieceType::King.index()]) != 0
     }
 
+    #[inline(always)]
+    pub fn is_insufficient_material(&self) -> bool {
+        if (self.pieces[0][0]
+            | self.pieces[1][0]
+            | self.pieces[0][3]
+            | self.pieces[1][3]
+            | self.pieces[0][4]
+            | self.pieces[1][4])
+            != 0
+        {
+            return false;
+        }
+        let knights = self.pieces[0][1] | self.pieces[1][1];
+        let bishops = self.pieces[0][2] | self.pieces[1][2];
+        if knights != 0 {
+            bishops == 0 && knights.count_ones() == 1
+        } else {
+            const LIGHT_SQUARES: u64 = 0x55AA_55AA_55AA_55AA;
+            (bishops & LIGHT_SQUARES) == 0 || (bishops & !LIGHT_SQUARES) == 0
+        }
+    }
+
     pub fn print_ascii(&self) {
         for r in (0..8).rev() {
             print!("{}  ", r + 1);

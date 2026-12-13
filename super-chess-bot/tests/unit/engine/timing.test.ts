@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { calculateMoveDelay, computeShannonEntropy, sampleExGaussian } from '../../../src/engine/timing.js';
+import {
+  calculateMoveDelay,
+  computeShannonEntropy,
+  dynamicHumanBaseMs,
+  sampleCriticalPauseMs,
+  sampleExGaussian,
+} from '../../../src/engine/timing.js';
 
 describe('engine timing math & ex-gaussian distribution', () => {
   describe('sampleExGaussian', () => {
@@ -107,6 +113,89 @@ describe('engine timing math & ex-gaussian distribution', () => {
       });
 
       expect(delay).toBeLessThanOrEqual(300);
+    });
+
+    it('blends previous-turn latency into current delay when provided', () => {
+      const unseeded = calculateMoveDelay({
+        baseTimeMs: 500,
+        remainingMs: 60000,
+        legalMovesCount: 25,
+        candidateScores: [40, 35, 30],
+        randomFn: () => 0.5,
+      });
+      const smoothed = calculateMoveDelay({
+        baseTimeMs: 500,
+        remainingMs: 60000,
+        legalMovesCount: 25,
+        candidateScores: [40, 35, 30],
+        previousDelayMs: 700,
+        randomFn: () => 0.5,
+      });
+
+      expect(smoothed).toBeGreaterThan(unseeded);
+    });
+  });
+
+  describe('dynamicHumanBaseMs', () => {
+    it('scales pacing with remaining clock headroom and game phase while protecting low clocks', () => {
+      expect(dynamicHumanBaseMs({ searchBudgetMs: 100, remainingMs: null, ply: 20 })).toBe(100);
+
+      const opening = dynamicHumanBaseMs({ searchBudgetMs: 100, remainingMs: 300_000, ply: 4 });
+      const middlegame = dynamicHumanBaseMs({ searchBudgetMs: 100, remainingMs: 300_000, ply: 24 });
+      expect(middlegame).toBeGreaterThan(opening);
+      expect(opening).toBeGreaterThan(100);
+
+      const scramble = dynamicHumanBaseMs({ searchBudgetMs: 100, remainingMs: 4_000, ply: 40 });
+      expect(scramble).toBeLessThanOrEqual(100);
+    });
+
+    it('uses bounded jittered pacing for opening book moves', () => {
+      const slowBook = dynamicHumanBaseMs({
+        searchBudgetMs: 100,
+        remainingMs: 60_000,
+        ply: 2,
+        isBook: true,
+        randomFn: () => 1,
+      });
+      const fastBook = dynamicHumanBaseMs({
+        searchBudgetMs: 100,
+        remainingMs: 60_000,
+        ply: 2,
+        isBook: true,
+        randomFn: () => 0,
+      });
+      expect(slowBook).toBeGreaterThan(fastBook);
+      expect(fastBook).toBeGreaterThanOrEqual(100);
+    });
+  });
+
+  describe('sampleCriticalPauseMs', () => {
+    it('returns zero for missing clocks, low clocks, book moves, or forced positions', () => {
+      expect(sampleCriticalPauseMs({ remainingMs: null, legalMovesCount: 25, ply: 20, randomFn: () => 0 })).toBe(0);
+      expect(sampleCriticalPauseMs({ remainingMs: 12_000, legalMovesCount: 25, ply: 20, randomFn: () => 0 })).toBe(0);
+      expect(
+        sampleCriticalPauseMs({
+          remainingMs: 120_000,
+          legalMovesCount: 25,
+          ply: 20,
+          isBook: true,
+          randomFn: () => 0,
+        }),
+      ).toBe(0);
+      expect(sampleCriticalPauseMs({ remainingMs: 120_000, legalMovesCount: 2, ply: 20, randomFn: () => 0 })).toBe(0);
+    });
+
+    it('produces bounded critical-moment pauses when tension triggers under clock headroom', () => {
+      const pause = sampleCriticalPauseMs({
+        remainingMs: 180_000,
+        legalMovesCount: 28,
+        candidateScores: [45, 42, 40],
+        evalDeltaCp: 160,
+        ply: 22,
+        randomFn: () => 0.01,
+      });
+      expect(pause).toBeGreaterThanOrEqual(500);
+      expect(pause).toBeLessThanOrEqual(Math.floor(180_000 / 16));
     });
   });
 });

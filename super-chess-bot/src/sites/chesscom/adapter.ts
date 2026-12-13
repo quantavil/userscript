@@ -293,7 +293,7 @@ export function createChesscomAdapter(page: () => Window = pageWindow): SiteAdap
       try {
         listener();
       } catch (error) {
-        console.error('Super Chess Bot: site listener failed.', error);
+        console.error('Board listener failed.', error);
       }
     }
   };
@@ -373,7 +373,7 @@ export function createChesscomAdapter(page: () => Window = pageWindow): SiteAdap
         try {
           listener();
         } catch (error) {
-          console.error('Super Chess Bot: site listener failed.', error);
+          console.error('Board listener failed.', error);
         }
       };
       listeners.add(notifySubscribed);

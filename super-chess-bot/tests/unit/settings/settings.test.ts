@@ -295,4 +295,47 @@ describe('Settings.save', () => {
     expect(loadStoredSettings('{"reportEngine":"fairy"}')?.reportEngine).toBe('stockfish');
     expect(loadStoredSettings('{"reportEngine":"julia"}')?.reportEngine).toBe('julia');
   });
+
+  it('stores preferences in GM storage and scrubs page localStorage when GM APIs exist', async () => {
+    vi.useFakeTimers();
+    const gmStore: Record<string, string> = {};
+    const removeItem = vi.fn();
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem });
+    vi.stubGlobal('GM_getValue', (key: string, def: unknown) => gmStore[key] ?? def);
+    vi.stubGlobal('GM_setValue', (key: string, val: string) => {
+      gmStore[key] = val;
+    });
+
+    BotState.botPower = 14;
+    Settings.save();
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(setItem).not.toHaveBeenCalled();
+    expect(removeItem).toHaveBeenCalledWith('scb_settings_v2');
+    expect(gmStore.scb_settings_v2).toContain('"botPower":14');
+  });
+
+  it('migrates legacy localStorage preferences into GM storage and deletes the local key', () => {
+    const gmStore: Record<string, string> = {};
+    const pageStore: Record<string, string> = { scb_settings_v2: JSON.stringify({ botPower: 13 }) };
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => pageStore[key] ?? null,
+      setItem: (key: string, val: string) => {
+        pageStore[key] = val;
+      },
+      removeItem: (key: string) => {
+        delete pageStore[key];
+      },
+    });
+    vi.stubGlobal('GM_getValue', (key: string, def: unknown) => gmStore[key] ?? def);
+    vi.stubGlobal('GM_setValue', (key: string, val: string) => {
+      gmStore[key] = val;
+    });
+
+    const loaded = Settings.load();
+    expect(loaded?.botPower).toBe(13);
+    expect(gmStore.scb_settings_v2).toBe(JSON.stringify({ botPower: 13 }));
+    expect(pageStore.scb_settings_v2).toBeUndefined();
+  });
 });

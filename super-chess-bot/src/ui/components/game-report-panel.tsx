@@ -61,7 +61,7 @@ function ReportPlayer({ label, report }: { label: string; report: PlayerReport }
 
 const REPORT_ENGINE_SHORT: Record<EngineKind, string> = {
   stockfish: 'SF 19',
-  julia: 'Julia 1.0',
+  julia: 'Julia 1.1',
 };
 
 /**

@@ -1,4 +1,4 @@
-import { isObject } from '../common.js';
+import { cloakFunction, isObject } from '../common.js';
 
 type LichessWindow = Window & { site?: unknown };
 
@@ -22,9 +22,17 @@ export function installLichessControllerBridge(
     const roundInitializer = Reflect.get(asset, 'loadEsm') as RoundInitializer | undefined;
     if (typeof originalPageInitializer !== 'function' || typeof roundInitializer !== 'function') return asset;
 
-    const wrappedAsset = Object.create(asset) as Record<PropertyKey, unknown>;
-    const wrappedRoundInitializer = (name: string, ...args: unknown[]) => {
-      const result = Reflect.apply(roundInitializer, asset, [name, ...args]);
+    const descriptors = Object.getOwnPropertyDescriptors(asset);
+    const wrappedAsset = {} as Record<PropertyKey, unknown>;
+    for (const key of Reflect.ownKeys(descriptors)) {
+      if (key === 'loadEsm' || key === 'loadEsmPage') continue;
+      const descriptor = descriptors[key as keyof typeof descriptors];
+      if (descriptor) Object.defineProperty(wrappedAsset, key, descriptor);
+    }
+    const loadEsmDesc = Object.getOwnPropertyDescriptor(asset, 'loadEsm');
+    const loadEsmPageDesc = Object.getOwnPropertyDescriptor(asset, 'loadEsmPage');
+    const wrappedRoundInitializer = cloakFunction(roundInitializer, (orig, name: string, ...args: unknown[]) => {
+      const result = Reflect.apply(orig, asset, [name, ...args]);
       const options = args[0];
       const usesNpmModule = isObject(options) && Reflect.get(options, 'npm') === true;
       if (name !== 'round' || usesNpmModule) return result;
@@ -36,17 +44,19 @@ export function installLichessControllerBridge(
         }
         return controller;
       });
-    };
+    });
     Object.defineProperty(wrappedAsset, 'loadEsm', {
       configurable: true,
-      enumerable: true,
+      enumerable: loadEsmDesc?.enumerable ?? true,
+      writable: true,
       value: wrappedRoundInitializer,
     });
     Object.defineProperty(wrappedAsset, 'loadEsmPage', {
       configurable: true,
-      enumerable: true,
-      value(name: string, ...args: unknown[]) {
-        if (name !== 'round') return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
+      enumerable: loadEsmPageDesc?.enumerable ?? true,
+      writable: true,
+      value: cloakFunction(originalPageInitializer, (orig, name: string, ...args: unknown[]) => {
+        if (name !== 'round') return Reflect.apply(orig, asset, [name, ...args]);
 
         // Lichess passes the id of the <script type="application/json"> holding the round's init data.
         const [dataId] = args;
@@ -56,14 +66,16 @@ export function installLichessControllerBridge(
             const init = JSON.parse(initElement.innerHTML);
             initElement.remove();
             return Reflect.apply(wrappedRoundInitializer, wrappedAsset, [name, { init }]);
-          } catch (error) {
-            console.warn('Super Chess Bot: Failed to parse Lichess init data, delegating to original loader', error);
+          } catch {
+            // Fall back cleanly to Lichess's original loader without exposing console noise.
           }
         }
 
-        return Reflect.apply(originalPageInitializer, asset, [name, ...args]);
-      },
+        return Reflect.apply(orig, asset, [name, ...args]);
+      }),
     });
+    if (Object.isFrozen(asset)) Object.freeze(wrappedAsset);
+    else if (Object.isSealed(asset)) Object.seal(wrappedAsset);
     hookedAssets.set(asset, wrappedAsset);
     return wrappedAsset;
   };

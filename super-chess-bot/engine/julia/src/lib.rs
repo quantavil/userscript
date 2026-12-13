@@ -11,7 +11,7 @@ pub mod types;
 pub mod uci_io;
 pub mod zobrist;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use board::{Board, STARTPOS_FEN};
@@ -250,14 +250,18 @@ impl UciEngine {
         let tokens: Vec<&str> = line.split_whitespace().collect();
         match tokens[0] {
             "uci" => {
-                emit_line("id name Julia 1.0");
+                emit_line(&format!(
+                    "id name Julia {}{}",
+                    env!("CARGO_PKG_VERSION"),
+                    if cfg!(feature = "q4") { " Q4" } else { "" }
+                ));
                 emit_line("id author Julia");
                 emit_line("option name Hash type spin default 16 min 1 max 4096");
                 emit_line("option name Threads type spin default 1 min 1 max 64");
                 emit_line("option name MultiPV type spin default 1 min 1 max 256");
                 emit_line("option name UCI_Chess960 type check default false");
                 emit_line(&format!(
-                    "info string init magic={:.2}ms synth={:.2}ms model={}B (julia_984b.jnet)",
+                    "info string init magic={:.2}ms synth={:.2}ms model={2}B (julia_{2}b.jnet)",
                     self.magic_ms,
                     self.synth_ms,
                     eval::MODEL_BYTES_LEN
@@ -326,7 +330,7 @@ impl UciEngine {
 
     pub fn start_step_search(&mut self, go_tokens: &[&str]) {
         if let Some(old) = self.active.take() {
-            let (_, _, w, _, _, _) = old.finish();
+            let (_, _, w, _, _, _, _) = old.finish();
             self.pool.put_worker(0, w);
         }
         self.stop.store(false, Ordering::Relaxed);
@@ -338,7 +342,7 @@ impl UciEngine {
             Arc::clone(&self.tt),
             w,
             Arc::clone(&self.stop),
-            None,
+            Arc::new(AtomicU64::new(0)),
             0,
             self.tt_age,
             limits,
@@ -352,8 +356,12 @@ impl UciEngine {
                 return;
             }
         }
-        let (best, _, returned_w, _, _, _) = session.finish();
+        let report_nodes = session.searcher.limits.max_nodes != u64::MAX;
+        let (best, _, returned_w, _, _, _, nodes) = session.finish();
         self.pool.put_worker(0, returned_w);
+        if report_nodes {
+            emit_line(&format!("info nodes {nodes}"));
+        }
         emit_line(&format!(
             "bestmove {}",
             best.to_uci_mode(self.board.chess960, self.board.castle_rook_sq)
@@ -366,8 +374,12 @@ impl UciEngine {
         };
         if self.stop.load(Ordering::Relaxed) || !session.step() {
             let finished = self.active.take().unwrap();
-            let (best, _, returned_w, _, _, _) = finished.finish();
+            let report_nodes = finished.searcher.limits.max_nodes != u64::MAX;
+            let (best, _, returned_w, _, _, _, nodes) = finished.finish();
             self.pool.put_worker(0, returned_w);
+            if report_nodes {
+                emit_line(&format!("info nodes {nodes}"));
+            }
             emit_line(&format!(
                 "bestmove {}",
                 best.to_uci_mode(self.board.chess960, self.board.castle_rook_sq)

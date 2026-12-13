@@ -1,4 +1,4 @@
-//! Julia 1.0 Native UCI binary — delegates core UCI/search/eval to `julia` library.
+//! Julia Native UCI binary — delegates core UCI/search/eval to `julia` library.
 
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::Ordering;
@@ -75,8 +75,12 @@ fn main() {
                                 p,
                             )
                         };
-                        let (best, _, _) = search_smp(&tt, &mut pool, &board, stop, tt_age, limits, &rep, threads, true);
+                        let report_nodes = limits.max_nodes != u64::MAX;
+                        let (best, _, nodes) = search_smp(&tt, &mut pool, &board, stop, tt_age, limits, &rep, threads, true);
                         eng_c.lock().unwrap().pool = pool;
+                        if report_nodes {
+                            println!("info nodes {nodes}");
+                        }
                         println!("bestmove {}", best.to_uci_mode(board.chess960, board.castle_rook_sq));
                         let _ = io::stdout().flush();
                     }));

@@ -27,7 +27,7 @@ import type { AnalysisResult, BestLine, PositionHistory } from '../engine/servic
 import { cancelPonder, getAnalysis, parseBestLine, ponderPosition } from '../engine/service.js';
 import { isTablebaseEligible, lookupTablebase, type TablebaseResponse } from '../engine/tablebase.js';
 import { selectThrottledMove } from '../engine/throttle.js';
-import { calculateMoveDelay } from '../engine/timing.js';
+import { calculateMoveDelay, dynamicHumanBaseMs, sampleCriticalPauseMs } from '../engine/timing.js';
 import { confirmSiteMove, type MoveConfirmation } from '../game/confirmation.js';
 import { engineLabel, MAX_TARGET_ELO } from '../settings/schema.js';
 import { scoreToDisplay } from '../shared/utils.js';
@@ -55,6 +55,8 @@ let pendingConfirmation: { identity: object; requestController: AbortController 
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryIdentity: object | null = null;
 let lastEvalRecord: { identity: object; plyKey: string } | null = null;
+let lastMoveDelayMs: number | null = null;
+let lastTurnEvalCp: number | null = null;
 const retryCounts = new Map<string, number>();
 /** Position the visible suggestion and candidate lines were computed for. */
 let suggestionFen: string | null = null;
@@ -63,6 +65,8 @@ export function resetRecovery(): void {
   if (retryTimer !== null) clearTimeout(retryTimer);
   retryTimer = null;
   retryIdentity = null;
+  lastMoveDelayMs = null;
+  lastTurnEvalCp = null;
   retryCounts.clear();
   madmanPremoves.clear();
   armedPremove = null;
@@ -276,11 +280,13 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
     let isTablebase = false;
     let tbDisplay = '';
     const searchEngine = BotState.engine;
+    const allowSpeculativeOpponentPremove = BotState.targetElo <= 0 || BotState.targetElo >= 2200;
     const baseArmedEntries =
-      kind !== 'main' && !madman && BotState.premove && armedPremove
+      kind !== 'main' && !madman && BotState.premove && allowSpeculativeOpponentPremove && armedPremove
         ? Array.from(armedPremove.byExpectedFen.entries())
         : [];
     const mergeOpponentPremove = (lines: MultiPvLine[]) => {
+      if (!allowSpeculativeOpponentPremove) return;
       const armed = selectOpponentTurnPremove(fen, lines, snapshot.variant);
       if (!armed) return;
       const merged = new Map(baseArmedEntries);
@@ -603,18 +609,42 @@ export async function scheduleAnalysis(kind: string, fen: string): Promise<void>
     ui.updateDisplay();
     if (!BotState.autoMove || !current() || !currentPosition?.inputReady) return;
 
-    const isInstant = premoveHit || (BotState.premove && Boolean(bookMove));
+    const whiteScore = !bookMove ? scoreForWhite(best.score, snapshot.sideToMove) : null;
+    const whiteEvalCp =
+      typeof whiteScore?.mate === 'number' ? (whiteScore.mate > 0 ? 1000 : -1000) : (whiteScore?.cp ?? null);
+    const evalDeltaCp = whiteEvalCp !== null && lastTurnEvalCp !== null ? Math.abs(whiteEvalCp - lastTurnEvalCp) : null;
+    if (whiteEvalCp !== null) lastTurnEvalCp = whiteEvalCp;
+
+    const isInstant = premoveHit;
     if (!isInstant && !(madman && BotState.premove) && BotState.timingMode === 'dynamic') {
       const candidateScores = best.multiPv?.map((line) => {
         if (typeof line.evaluation.mate === 'number') return line.evaluation.mate > 0 ? 1000 : -1000;
         return line.evaluation.cp ?? 0;
       });
-      const delay = calculateMoveDelay({
-        baseTimeMs: bookMove ? 150 : budget,
+      const legalMovesCount = countLegalMoves(fen, snapshot.variant);
+      const ply = requestPly(snapshot);
+      const baseDelay = calculateMoveDelay({
+        baseTimeMs: dynamicHumanBaseMs({
+          searchBudgetMs: budget,
+          remainingMs: snapshot.remainingMs,
+          ply,
+          isBook: Boolean(bookMove),
+        }),
         remainingMs: snapshot.remainingMs,
-        legalMovesCount: countLegalMoves(fen, snapshot.variant),
+        legalMovesCount,
         candidateScores,
+        previousDelayMs: lastMoveDelayMs,
       });
+      const criticalPause = sampleCriticalPauseMs({
+        remainingMs: snapshot.remainingMs,
+        legalMovesCount,
+        candidateScores,
+        evalDeltaCp,
+        ply,
+        isBook: Boolean(bookMove),
+      });
+      const delay = baseDelay + criticalPause;
+      lastMoveDelayMs = delay;
       const elapsed = performance.now() - started;
       const remainingWait = Math.max(0, delay - elapsed);
       if (remainingWait > 0) {
@@ -761,7 +791,7 @@ async function executeConfirmedMove(params: {
         try {
           listener();
         } catch (error) {
-          console.error('Super Chess Bot: confirmation listener failed.', error);
+          console.error('Confirmation listener failed.', error);
         }
       }
     }

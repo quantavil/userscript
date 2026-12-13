@@ -3,7 +3,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { makeSquare, parseUci } from 'chessops/util';
 import { setupPosition } from 'chessops/variant';
 import { canonicalFen, parseRules, replaySanLine } from '../../chess/position.js';
-import { isVisibleBoard } from '../common.js';
+import { cloakFunction, isVisibleBoard } from '../common.js';
 import {
   type Color,
   type GameSnapshot,
@@ -207,11 +207,14 @@ function wrapMethod(target: Record<string, unknown>, key: string, after: () => v
   const original = target[key];
   if (typeof original !== 'function') return;
   try {
-    target[key] = function (this: unknown, ...args: unknown[]) {
-      const result = Reflect.apply(original, this, args);
-      queueMicrotask(after);
-      return result;
-    };
+    target[key] = cloakFunction(
+      original as (this: unknown, ...args: unknown[]) => unknown,
+      function (orig, ...args: unknown[]) {
+        const result = Reflect.apply(orig, this, args);
+        queueMicrotask(after);
+        return result;
+      },
+    );
   } catch {
     // Lichess may change or lock a private controller method in a future release.
   }
@@ -388,7 +391,7 @@ export function createLichessAdapter(page: () => Window = pageWindow): SiteAdapt
       try {
         listener();
       } catch (error) {
-        console.error('Super Chess Bot: Lichess listener failed.', error);
+        console.error('Round listener failed.', error);
       }
     }
   };

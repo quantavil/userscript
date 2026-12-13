@@ -200,7 +200,7 @@ export async function runGameReport(
       report: null,
       error: `Report analysis failed: ${message}`,
     };
-    console.warn('Super Chess Bot: game report analysis failed.', error);
+    console.warn('Game report analysis failed.', error);
   } finally {
     if (active === ctrl) {
       active = null;

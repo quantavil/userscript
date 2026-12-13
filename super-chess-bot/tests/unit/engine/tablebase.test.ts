@@ -168,6 +168,33 @@ describe('tablebase reliability', () => {
     // A 429 must not turn into one request per ply.
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it('holds a network-failed position out of the network until the cooldown passes', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network error'));
+    expect(await lookupTablebase(fen)).toBeNull();
+    expect(await lookupTablebase(fen)).toBeNull();
+    expect(await lookupTablebase(fen)).toBeNull();
+    // A rejected fetch must not turn into one request per ply either.
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('holds a timed-out position out of the network until the cooldown passes', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    expect(await lookupTablebase(fen, undefined, 10)).toBeNull();
+    expect(await lookupTablebase(fen, undefined, 10)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('holds a position with a malformed payload out of the network until the cooldown passes', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ moves: [] }), { status: 200 }));
+    expect(await lookupTablebase(fen)).toBeNull();
+    expect(await lookupTablebase(fen)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it('bounds and evicts cached results instead of growing with every position', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => respond());
     // More distinct positions than the cache holds, so the earliest entries must be dropped.

@@ -72,7 +72,7 @@ export class GameHistoryTracker {
       this.reset(gameId, historyStartFen, now, variant);
     }
     if (this.positionFailure) {
-      console.warn(`Super Chess Bot: ${this.positionFailure}; move recording is paused.`);
+      console.warn(`${this.positionFailure}; move recording is paused.`);
       return;
     }
     const currentPlyCount = this.moves.length;

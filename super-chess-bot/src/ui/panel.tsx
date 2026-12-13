@@ -16,6 +16,7 @@ import type {
 import { LIVE_MULTI_PV } from '../engine/uci-client.js';
 import { gameHistoryTracker, gameMovesSignal } from '../game/history.js';
 import { buildExternalReviewUrl } from '../game/report/external-review.js';
+import { readPersistentValue, writePersistentValue } from '../settings/gm-storage.js';
 import {
   ENGINE_KINDS,
   MAX_BOT_POWER,
@@ -31,6 +32,7 @@ import { scoreToDisplay } from '../shared/utils.js';
 import { EvalTrendGraph } from './components/eval-trend-graph.js';
 import { GameReportPanel } from './components/game-report-panel.js';
 import { MoveScoresheet } from './components/move-scoresheet.js';
+import { setHostHidden, setHostPosition } from './host-layout.js';
 import {
   BrainIcon,
   CheckIcon,
@@ -203,13 +205,9 @@ function clampPosition(left: number, top: number, width: number, height: number)
   };
 }
 
-/** Writes only values that changed, so resize observers do not churn the style attribute. */
+/** Writes only values that changed, so resize observers do not churn shadow style rules. */
 function placeHost(host: HTMLElement, left: number, top: number): void {
-  const nextLeft = `${left}px`;
-  const nextTop = `${top}px`;
-  if (host.style.left !== nextLeft) host.style.left = nextLeft;
-  if (host.style.top !== nextTop) host.style.top = nextTop;
-  if (host.style.right !== 'auto') host.style.right = 'auto';
+  setHostPosition(host, `${left}px`, `${top}px`);
 }
 
 function isDocked(): boolean {
@@ -220,7 +218,7 @@ function isDocked(): boolean {
 
 function readStoredCollapsed(): boolean | null {
   try {
-    const value = localStorage.getItem(COLLAPSED_KEY);
+    const value = readPersistentValue(COLLAPSED_KEY);
     return value === null ? null : value === '1';
   } catch {
     // Storage can be blocked by the host page; fall back to the viewport default.
@@ -230,7 +228,7 @@ function readStoredCollapsed(): boolean | null {
 
 function storeCollapsed(collapsed: boolean): void {
   try {
-    localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0');
+    writePersistentValue(COLLAPSED_KEY, collapsed ? '1' : '0');
   } catch {
     // Blocked storage only means the preference will not persist.
   }
@@ -365,8 +363,8 @@ const ENGINE_PRESENTATION: Record<EngineKind, { label: string; tooltip: string }
     tooltip: 'Stockfish 19 Lite WASM (~1.8 MB): strongest overall strength (>3190 UCI_Elo)',
   },
   julia: {
-    label: 'Julia 1.0',
-    tooltip: 'Julia 1.0 WASM (~400 KB, +simd128): ~890 kN/s, ~3x faster startup (~2866 UCI_Elo)',
+    label: 'Julia 1.1',
+    tooltip: 'Julia 1.1 WASM (~388 KiB, +simd128): ~646–707 kN/s, ~5x faster startup (~2832 UCI_Elo)',
   },
 };
 
@@ -463,9 +461,9 @@ function PanelGuide({ onClose }: { onClose?: () => void }) {
       <div class="panel-guide-section">
         <span class="panel-guide-heading">Move Pacing</span>
         <div class="panel-guide-item">
-          <strong>Engine (Stockfish 19 vs Julia 1.0)</strong>
+          <strong>Engine (Stockfish 19 vs Julia 1.1)</strong>
           <p>
-            Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.0 WASM (400 KB, +simd128, fast
+            Choose between Stockfish 19 Lite WASM (default, strongest) and Julia 1.1 WASM (388 KiB, +simd128, fast
             startup, 984 B fractal neural eval). Both support Multi-PV, Chess960, and cooperative stop.
           </p>
         </div>
@@ -535,6 +533,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
   const [collapsed, setCollapsed] = useState(() => readStoredCollapsed() ?? isDocked());
   const [helpOpen, setHelpOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [copied, setCopied] = useState(false);
   const logElement = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
@@ -554,7 +553,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
 
   useEffect(() => {
     if (host) {
-      host.style.display = settings.ghostMode ? 'none' : '';
+      setHostHidden(host, settings.ghostMode);
     }
   }, [host, settings.ghostMode]);
 
@@ -599,11 +598,11 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
     const drag = new AbortController();
     const finish = () => {
       drag.abort();
-      host.classList.remove('dragging');
+      setDragging(false);
       Settings.save();
     };
 
-    host.classList.add('dragging');
+    setDragging(true);
     window.addEventListener(
       'pointermove',
       (pointer) => {
@@ -674,7 +673,7 @@ function Panel({ host, actions }: { host: HTMLDivElement; actions: PanelActions 
 
   return (
     <aside
-      class="panel"
+      class={`panel${dragging ? ' dragging' : ''}`}
       data-state={collapsed ? 'collapsed' : 'open'}
       data-tone={tone}
       aria-label="Super Chess Bot controls"

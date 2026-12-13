@@ -97,4 +97,23 @@ describe('Lichess round controller bridge', () => {
     expect(brokenData.remove).not.toHaveBeenCalled();
     expect(captured).not.toHaveBeenCalled();
   });
+
+  it('cloaks wrapped loadEsm and loadEsmPage methods as native code', () => {
+    const loadEsm = vi.fn(async () => ({}));
+    const loadEsmPage = vi.fn(async () => ({}));
+    const page = {
+      document: { getElementById: () => null },
+    } as unknown as Window & { site?: Record<string, unknown> };
+
+    installLichessControllerBridge(page, vi.fn());
+    page.site = {};
+    page.site.asset = Object.freeze({ loadEsm, loadEsmPage });
+
+    const asset = page.site.asset as { loadEsm: () => unknown; loadEsmPage: () => unknown };
+    expect(Function.prototype.toString.call(asset.loadEsm)).toContain('[native code]');
+    expect(Function.prototype.toString.call(asset.loadEsmPage)).toContain('[native code]');
+    expect(Object.isFrozen(asset)).toBe(true);
+    expect(Object.hasOwn(asset, 'loadEsm')).toBe(true);
+    expect(Object.hasOwn(asset, 'loadEsmPage')).toBe(true);
+  });
 });

@@ -68,15 +68,48 @@ export interface MoveDelayOptions {
   remainingMs: number | null;
   legalMovesCount: number | null;
   candidateScores?: number[];
+  previousDelayMs?: number | null;
+  randomFn?: () => number;
+}
+
+export interface DynamicBaseOptions {
+  searchBudgetMs: number;
+  remainingMs: number | null;
+  ply: number | null;
+  isBook?: boolean;
   randomFn?: () => number;
 }
 
 /**
+ * Decouples human response pacing from short CPU search budgets (`moveTime`) using remaining clock,
+ * game phase (`ply`), and subtle opening-rhythm variation without slowing down low-clock scrambles.
+ */
+export function dynamicHumanBaseMs(options: DynamicBaseOptions): number {
+  const { searchBudgetMs, remainingMs, ply, isBook = false, randomFn = Math.random } = options;
+  if (isBook) {
+    const jitter = 0.85 + 0.35 * randomFn();
+    if (remainingMs !== null && remainingMs < 15_000) {
+      return Math.max(MIN_HUMAN_DELAY_MS, Math.round(90 * jitter));
+    }
+    return Math.round(160 * jitter);
+  }
+  if (remainingMs === null) return searchBudgetMs;
+  if (remainingMs <= 15_000) {
+    return Math.min(searchBudgetMs, Math.max(40, Math.round(remainingMs / 60)));
+  }
+
+  const clockBoost = Math.min(1800, Math.round((remainingMs - 15_000) / 300));
+  const phaseScale = ply !== null && ply <= 6 ? 0.55 : ply !== null && ply <= 16 ? 0.85 : 1.0;
+  const paced = Math.max(searchBudgetMs, Math.round((searchBudgetMs + clockBoost) * phaseScale));
+  return Math.min(paced, Math.max(searchBudgetMs, Math.floor(remainingMs / 35)));
+}
+
+/**
  * Calculates a realistic human move delay using Ex-Gaussian distribution scaled by
- * branching factor and Shannon entropy over top candidate moves.
+ * branching factor, Shannon entropy over top candidate moves, and previous-turn momentum.
  */
 export function calculateMoveDelay(options: MoveDelayOptions): number {
-  const { baseTimeMs, remainingMs, legalMovesCount, candidateScores, randomFn } = options;
+  const { baseTimeMs, remainingMs, legalMovesCount, candidateScores, previousDelayMs, randomFn } = options;
   const movesCount = legalMovesCount ?? 20;
 
   // Forced move (only 1 legal move)
@@ -97,9 +130,12 @@ export function calculateMoveDelay(options: MoveDelayOptions): number {
   // Composite complexity factor C in [0, 1]
   const complexity = 0.55 * entropy + 0.45 * branchingFactor;
 
-  // Scale Ex-Gaussian parameters with complexity
-  // mu: motor execution + baseline read time
-  const mu = baseTimeMs * (0.35 + 0.45 * complexity);
+  // Scale Ex-Gaussian parameters with complexity, adding subtle temporal momentum when available.
+  const baseMu = baseTimeMs * (0.35 + 0.45 * complexity);
+  const mu =
+    typeof previousDelayMs === 'number' && Number.isFinite(previousDelayMs) && previousDelayMs > 0
+      ? 0.85 * baseMu + 0.15 * Math.min(previousDelayMs, baseTimeMs * 1.5)
+      : baseMu;
   // sigma: motor variability
   const sigma = baseTimeMs * (0.1 + 0.15 * complexity);
   // tau: cognitive struggle exponential tail
@@ -107,6 +143,44 @@ export function calculateMoveDelay(options: MoveDelayOptions): number {
 
   const sample = sampleExGaussian(mu, sigma, tau, randomFn);
   return boundDelay(sample, remainingMs, baseTimeMs);
+}
+
+export interface CriticalPauseOptions {
+  remainingMs: number | null;
+  legalMovesCount: number | null;
+  candidateScores?: number[];
+  evalDeltaCp?: number | null;
+  ply: number | null;
+  isBook?: boolean;
+  randomFn?: () => number;
+}
+
+/**
+ * Generates occasional heavy-tail critical-moment pauses on tense middlegame/endgame turns
+ * when sufficient clock headroom exists, breaking uniform Ex-Gaussian cadence.
+ */
+export function sampleCriticalPauseMs(options: CriticalPauseOptions): number {
+  const {
+    remainingMs,
+    legalMovesCount,
+    candidateScores,
+    evalDeltaCp = 0,
+    ply,
+    isBook = false,
+    randomFn = Math.random,
+  } = options;
+  if (remainingMs === null || remainingMs <= 25_000 || isBook || (legalMovesCount ?? 20) <= 3) return 0;
+
+  const entropy = candidateScores ? computeShannonEntropy(candidateScores) : 0.4;
+  const swing = typeof evalDeltaCp === 'number' && Number.isFinite(evalDeltaCp) ? Math.abs(evalDeltaCp) : 0;
+  const tension = Math.min(1, 0.55 * entropy + Math.min(0.45, swing / 220));
+  const phaseFactor = ply !== null && ply <= 6 ? 0.4 : 1;
+  const triggerChance = (0.04 + 0.16 * tension) * phaseFactor;
+  if (randomFn() >= triggerChance) return 0;
+
+  const rawPause = (1100 + 2600 * tension) * (0.45 + 0.75 * randomFn());
+  const clockCap = Math.floor(remainingMs / 16);
+  return Math.max(0, Math.min(Math.round(rawPause), clockCap));
 }
 
 function boundDelay(delay: number, remainingMs: number | null, baseTimeMs: number): number {

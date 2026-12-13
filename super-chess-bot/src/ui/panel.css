@@ -48,8 +48,7 @@
   color: inherit;
 }
 
-.panel :is(button, input):focus-visible,
-.panel-log:focus-visible {
+.panel :is(button, input):focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 2px;
 }
@@ -79,7 +78,7 @@
   border-bottom: 1px solid var(--line);
 }
 
-:host(.dragging) .panel-bar {
+.panel.dragging .panel-bar {
   cursor: grabbing;
 }
 
@@ -1063,6 +1062,11 @@
   scrollbar-width: thin;
 }
 
+.panel-log:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
 .panel-log-empty {
   margin: 0;
   color: var(--muted);
@@ -1150,13 +1154,13 @@
   transition: background 0.15s ease;
 }
 
-.panel-report-step-btn:hover:not(:disabled) {
-  background: var(--wood-raised);
-}
-
 .panel-report-step-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+.panel-report-step-btn:hover:not(:disabled) {
+  background: var(--wood-raised);
 }
 
 .panel-report-depth-val {
@@ -1189,14 +1193,14 @@
   white-space: nowrap;
 }
 
-.panel-report-action-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
 .panel-report-action-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   filter: none;
+}
+
+.panel-report-action-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .panel-report-cancel-btn {
@@ -1239,14 +1243,14 @@
     background 0.15s ease;
 }
 
-.panel-report-external-btn:hover:not(:disabled) {
-  border-color: var(--brass);
-  background: var(--wood-raised);
-}
-
 .panel-report-external-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.panel-report-external-btn:hover:not(:disabled) {
+  border-color: var(--brass);
+  background: var(--wood-raised);
 }
 
 .panel-report-player {

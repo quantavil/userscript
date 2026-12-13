@@ -117,11 +117,19 @@ export async function lookupTablebase(
       moves?: TablebaseMove[];
     };
 
-    if (controller.signal.aborted || !data.moves || data.moves.length === 0) return null;
+    if (controller.signal.aborted || !data.moves || data.moves.length === 0) {
+      // A malformed or empty payload is a failed lookup: hold it out of the network like
+      // other failures, unless the caller cancelled (a later session may retry it).
+      if (!signal?.aborted) suppress(key);
+      return null;
+    }
 
     // The API returns moves sorted best first.
     const best = data.moves[0];
-    if (!best?.uci) return null;
+    if (!best?.uci) {
+      if (!signal?.aborted) suppress(key);
+      return null;
+    }
 
     const category = data.category ?? 'unknown';
     const dtz = data.dtz ?? null;
@@ -164,7 +172,10 @@ export async function lookupTablebase(
     trim(resultCache);
     return result;
   } catch {
-    // Network / timeout / parse error gracefully falls back
+    // Network, timeout, and parse failures fall back gracefully, and are held out of the
+    // network for the cooldown instead of retrying once per ply. Caller cancellation is
+    // not a failure, so it must not suppress a later legitimate lookup of this position.
+    if (!signal?.aborted) suppress(key);
     return null;
   } finally {
     clearTimeout(timer);

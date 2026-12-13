@@ -507,7 +507,7 @@ it('logs engine switches in the activity log when the selected engine finishes w
 
   BotState.engine = 'julia';
   controller.refreshSettings();
-  await vi.waitFor(() => expect(deps.log).toHaveBeenCalledWith('Switched engine to Julia 1.0', 'engine'));
+  await vi.waitFor(() => expect(deps.log).toHaveBeenCalledWith('Switched engine to Julia 1.1', 'engine'));
 });
 
 it('records moves and offers a game report when bot automation is disabled', () => {

@@ -100,4 +100,16 @@ describe('Chess.com board controller bridge', () => {
 
     expect(captured).toHaveBeenCalledWith(controller);
   });
+
+  it('cloaks wrapped define and prototype methods as native code', () => {
+    const proto = boardPrototype();
+    const { page } = makePage({ constructorPrototype: proto });
+    installChesscomControllerBridge(page, vi.fn());
+
+    expect(Function.prototype.toString.call(page.customElements.define)).toContain('[native code]');
+    expect(Function.prototype.toString.call((proto as { init: () => unknown }).init)).toContain('[native code]');
+    expect(Function.prototype.toString.call((proto as { createGame: () => unknown }).createGame)).toContain(
+      '[native code]',
+    );
+  });
 });

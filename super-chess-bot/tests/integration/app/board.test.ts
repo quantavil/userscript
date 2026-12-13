@@ -303,4 +303,72 @@ describe('arrow rendering', () => {
 
     expect(ctxCalls).toContain('moveTo(175,75)');
   });
+
+  it('keeps boardEl style and children untouched and places the canvas inside a closed shadow root', () => {
+    const bodyChildren: unknown[] = [];
+    const shadowChildren: unknown[] = [];
+    let shadowMode = '';
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      style: {} as Record<string, string>,
+      getContext: () => ({
+        beginPath: () => {},
+        arc: () => {},
+        fill: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        closePath: () => {},
+        clearRect: () => {},
+        setTransform: () => {},
+      }),
+      remove: vi.fn(),
+    };
+    const hostElement = {
+      style: {} as Record<string, string>,
+      attachShadow: ({ mode }: { mode: string }) => {
+        shadowMode = mode;
+        return {
+          appendChild: (node: unknown) => shadowChildren.push(node),
+        };
+      },
+      remove: vi.fn(),
+    };
+    const boardAppend = vi.fn();
+    const boardStyle: Record<string, string> = {};
+    const mockBoard = {
+      style: boardStyle,
+      getBoundingClientRect: () => ({ left: 10, top: 20, width: 400, height: 400 }),
+      appendChild: boardAppend,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    vi.stubGlobal('document', {
+      body: { appendChild: (node: unknown) => bodyChildren.push(node) },
+      createElement: (tag: string) => (tag === 'canvas' ? mockCanvas : hostElement),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+
+    board.attachToBoard(mockBoard as unknown as HTMLElement);
+    expect(boardAppend).not.toHaveBeenCalled();
+    expect(boardStyle).toEqual({});
+    expect(shadowMode).toBe('closed');
+    expect(bodyChildren).toEqual([hostElement]);
+    expect(shadowChildren).toContain(mockCanvas);
+    expect(mockCanvas.style.left).toBe('10px');
+    expect(mockCanvas.style.top).toBe('20px');
+
+    board.attachToBoard(null);
+    expect(hostElement.remove).toHaveBeenCalledOnce();
+  });
 });

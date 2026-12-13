@@ -7,7 +7,7 @@ const stockfishResourceUrl = `https://unpkg.com/stockfish@${stockfishPkg.version
 
 export const STOCKFISH_JS_HASH = '2ecba87750dc4dbd47085c1975610980f0cedba87ebab2e47a91f43ba5c3404c';
 export const STOCKFISH_WASM_HASH = 'ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de';
-export const JULIA_WASM_HASH = '603b24eaba920abd93f6a487ab92189cfd63cb839725bfc5d52fb81d6f5500cd';
+export const JULIA_WASM_HASH = 'c68bcf962bd8d83914f3b74ea43058e5daf1949419a86b61b8e9cecb0275bd53';
 export const JULIA_WASM_RESOURCE_URL =
   'https://raw.githubusercontent.com/quantavil/userscript/main/super-chess-bot/engine/julia.wasm';
 
@@ -28,7 +28,14 @@ export function getUserscriptMetadata(target: BuildTarget = 'all'): MonkeyUserSc
       : ['https://lichess.org/*', 'https://www.lichess.org/*', 'https://chess.com/*', 'https://www.chess.com/*'],
     'run-at': 'document-start',
     'inject-into': 'page',
-    grant: ['GM_getResourceText', 'GM_getResourceURL', 'GM_registerMenuCommand', 'unsafeWindow'],
+    grant: [
+      'GM_getResourceText',
+      'GM_getResourceURL',
+      'GM_getValue',
+      'GM_setValue',
+      'GM_registerMenuCommand',
+      'unsafeWindow',
+    ],
     resource: {
       'stockfish.js': `${stockfishResourceUrl}.js#sha256=${STOCKFISH_JS_HASH}`,
       'stockfish.wasm': `${stockfishResourceUrl}.wasm#sha256=${STOCKFISH_WASM_HASH}`,

@@ -4,6 +4,7 @@ import { uciListToSan, uciSequenceToSan, uciToSan } from '../chess/notation.js';
 import type { CandidateLine } from '../chess/types.js';
 import { Settings, setMenuPositionGetter } from '../settings/storage.js';
 import { readSite } from '../sites/registry.js';
+import { getHostPosition, registerHostLayout } from './host-layout.js';
 import panelCss from './panel.css?inline';
 import {
   appendPanelLog,
@@ -111,30 +112,26 @@ export async function buildUI(actions: PanelActions = {}): Promise<void> {
 
   const host = document.createElement('div');
   markBotNode(host);
-  host.style.top = '20px';
-  host.style.right = '20px';
 
   const saved = Settings.load();
   syncPanelSettings();
-  if (saved?.menuPosition) {
-    host.style.top = saved.menuPosition.top || '20px';
-    host.style.left = saved.menuPosition.left || '';
-    host.style.right = saved.menuPosition.left ? 'auto' : '20px';
-  }
-  if (BotState.ghostMode) {
-    host.style.display = 'none';
-  }
 
   const shadowRoot = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   style.textContent = panelCss;
+  const layoutStyle = document.createElement('style');
+  registerHostLayout(host, layoutStyle, {
+    top: saved?.menuPosition?.top || '20px',
+    left: saved?.menuPosition?.left || '',
+    hidden: BotState.ghostMode,
+  });
   const appRoot = document.createElement('div');
   appRoot.id = 'panelRoot';
-  shadowRoot.append(style, appRoot);
+  shadowRoot.append(style, layoutStyle, appRoot);
 
   document.body.appendChild(host);
   ui.menuWrap = host;
-  setMenuPositionGetter(() => (ui.menuWrap ? { top: ui.menuWrap.style.top, left: ui.menuWrap.style.left } : null));
+  setMenuPositionGetter(() => getHostPosition(ui.menuWrap));
   mountPanel(appRoot, host, {
     ...actions,
     clearConsole: () => ui.clearConsole(),

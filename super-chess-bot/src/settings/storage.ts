@@ -1,6 +1,7 @@
 import { BotState } from '../app/state.js';
 import type { PanelPosition, SettingsData } from '../chess/types.js';
 import { debounce } from '../shared/utils.js';
+import { readPersistentValue, writePersistentValue } from './gm-storage.js';
 import { type PersistedSettingKey, persistedSettingKeys, settingsModel } from './model.js';
 import { DEFAULT_SETTINGS, loadSettings } from './schema.js';
 
@@ -36,14 +37,14 @@ export const Settings = {
         hackEnabled: false,
         menuPosition: menuPositionGetter?.() ?? null,
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      writePersistentValue(STORAGE_KEY, JSON.stringify(settings));
     } catch (e) {
-      console.warn('Failed to save settings:', e);
+      console.warn('Failed to save preferences:', e);
     }
   }, 200),
   load(): SettingsData | null {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = readPersistentValue(STORAGE_KEY);
       if (!saved) {
         BotState.hackEnabled = false;
         return null;

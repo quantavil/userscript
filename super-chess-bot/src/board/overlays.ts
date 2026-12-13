@@ -17,6 +17,7 @@ interface ActiveArrow {
 interface BoardContext {
   boardEl: HTMLElement;
   orientation: 'white' | 'black';
+  overlayHost: HTMLElement | null;
   drawingBoard: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   detachListeners: () => void;
@@ -29,36 +30,74 @@ let activeArrows: ActiveArrow[] = [];
 export function attachToBoard(boardEl: HTMLElement | null): void {
   detachFromBoard();
 
-  if (!boardEl) {
+  if (!boardEl || typeof document === 'undefined') {
     return;
   }
-  if (getComputedStyle(boardEl).position === 'static') boardEl.style.position = 'relative';
 
   const drawingBoard = document.createElement('canvas');
   markBotNode(drawingBoard);
-  drawingBoard.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;z-index:100;';
+  drawingBoard.style.cssText = 'position:fixed;top:0;left:0;pointer-events:none;margin:0;padding:0;';
   if (BotState.ghostMode) drawingBoard.style.display = 'none';
   const ctx = drawingBoard.getContext('2d');
   if (!ctx) {
-    console.error('Super Chess Bot: Failed to get 2D context.');
     return;
   }
 
-  boardEl.appendChild(drawingBoard);
+  // Mount inside an attribute-less closed Shadow DOM outside boardEl so the site's board DOM
+  // and inline styles remain completely untouched and document.querySelectorAll('canvas') stays clean.
+  const overlayHost = document.createElement('div');
+  markBotNode(overlayHost);
+  if (typeof overlayHost.attachShadow === 'function') {
+    const shadow = overlayHost.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = ':host{all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483646;}';
+    shadow.appendChild(style);
+    shadow.appendChild(drawingBoard);
+  } else {
+    overlayHost.appendChild(drawingBoard);
+  }
+  const container = document.body ?? document.documentElement ?? null;
+  container?.appendChild?.(overlayHost);
 
-  const resizeCanvas = () => {
+  let lastWidth = -1;
+  let lastHeight = -1;
+  let lastDpr = -1;
+  let lastLeft = '';
+  let lastTop = '';
+
+  const syncOverlay = () => {
     const rect = boardEl.getBoundingClientRect();
     const dpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;
-    drawingBoard.width = rect.width * dpr;
-    drawingBoard.height = rect.height * dpr;
-    drawingBoard.style.width = `${rect.width}px`;
-    drawingBoard.style.height = `${rect.height}px`;
-    ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
-    redrawActiveArrows();
+    const nextLeft = `${rect.left ?? 0}px`;
+    const nextTop = `${rect.top ?? 0}px`;
+    if (nextLeft !== lastLeft) {
+      drawingBoard.style.left = nextLeft;
+      lastLeft = nextLeft;
+    }
+    if (nextTop !== lastTop) {
+      drawingBoard.style.top = nextTop;
+      lastTop = nextTop;
+    }
+    if (rect.width !== lastWidth || rect.height !== lastHeight || dpr !== lastDpr) {
+      lastWidth = rect.width;
+      lastHeight = rect.height;
+      lastDpr = dpr;
+      drawingBoard.width = rect.width * dpr;
+      drawingBoard.height = rect.height * dpr;
+      drawingBoard.style.width = `${rect.width}px`;
+      drawingBoard.style.height = `${rect.height}px`;
+      ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
+      redrawActiveArrows();
+    }
   };
-  resizeCanvas();
-  const ro = new ResizeObserver(resizeCanvas);
-  ro.observe(boardEl);
+  syncOverlay();
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(syncOverlay) : null;
+  ro?.observe(boardEl);
+
+  const win = typeof window !== 'undefined' ? window : null;
+  const doc = typeof document !== 'undefined' ? document : null;
+  win?.addEventListener?.('resize', syncOverlay);
+  doc?.addEventListener?.('scroll', syncOverlay, { capture: true, passive: true });
 
   const cancelPendingOnUserAction = (event: Event) => {
     notifyBoardInput(event);
@@ -69,14 +108,18 @@ export function attachToBoard(boardEl: HTMLElement | null): void {
   boardCtx = {
     boardEl,
     orientation: observedOrientation ?? (isBoardFlipped() ? 'black' : 'white'),
+    overlayHost,
     drawingBoard,
     ctx,
     detachListeners() {
       for (const eventName of userInputEvents) {
         boardEl.removeEventListener(eventName, cancelPendingOnUserAction, true);
       }
-      ro.disconnect();
-      drawingBoard.remove();
+      win?.removeEventListener?.('resize', syncOverlay);
+      doc?.removeEventListener?.('scroll', syncOverlay, { capture: true });
+      ro?.disconnect();
+      overlayHost.remove?.();
+      drawingBoard.remove?.();
     },
   };
 
@@ -128,7 +171,6 @@ function getSquareCenterCanvasXY(square: string): Coordinates | null {
 
   const result = { x: offsetX + (x + 0.5) * tile, y: offsetY + (y + 0.5) * tile };
   if (Number.isNaN(result.x) || Number.isNaN(result.y)) {
-    console.warn(`Super Chess Bot: Invalid coordinates for square ${square}. Board size: ${rect.width}x${rect.height}`);
     return null;
   }
   return result;

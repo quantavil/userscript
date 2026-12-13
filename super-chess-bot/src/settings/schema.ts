@@ -28,7 +28,7 @@ export function engineLabel(kind: EngineKind): string {
 }
 
 export function engineDisplayName(kind: EngineKind): string {
-  return kind === 'julia' ? 'Julia 1.0' : 'Stockfish 19';
+  return kind === 'julia' ? 'Julia 1.1' : 'Stockfish 19';
 }
 
 const panelPositionSchema = v.object({

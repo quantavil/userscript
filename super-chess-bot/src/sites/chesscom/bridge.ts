@@ -1,4 +1,4 @@
-import { isObject } from '../common.js';
+import { cloakFunction, isObject } from '../common.js';
 
 type ChesscomWindow = Window & { customElements?: CustomElementRegistry | undefined };
 
@@ -37,44 +37,48 @@ export function installChesscomControllerBridge(
     if (!isObject(proto) || wrappedPrototypes.has(proto)) return;
     wrappedPrototypes.add(proto);
 
+    const initDesc = Object.getOwnPropertyDescriptor(proto, 'init');
     const originalInit = Reflect.get(proto, 'init');
     if (typeof originalInit === 'function') {
       const init = originalInit as BoardMethod;
       try {
         Object.defineProperty(proto, 'init', {
           configurable: true,
+          enumerable: initDesc?.enumerable ?? false,
           writable: true,
-          value(this: BoardElement, ...args: unknown[]) {
-            const result = Reflect.apply(init, this, args);
+          value: cloakFunction(init, function (this: BoardElement, orig, ...args: unknown[]) {
+            const result = Reflect.apply(orig, this, args);
             try {
               notify(controllerFrom(this, result));
             } catch {
               // Capture must not break board setup.
             }
             return result;
-          },
+          }),
         });
       } catch {
         // A locked prototype keeps its original initializer.
       }
     }
 
+    const createGameDesc = Object.getOwnPropertyDescriptor(proto, 'createGame');
     const originalCreateGame = Reflect.get(proto, 'createGame');
     if (typeof originalCreateGame === 'function') {
       const createGame = originalCreateGame as BoardMethod;
       try {
         Object.defineProperty(proto, 'createGame', {
           configurable: true,
+          enumerable: createGameDesc?.enumerable ?? false,
           writable: true,
-          value(this: BoardElement, ...args: unknown[]) {
-            const result = Reflect.apply(createGame, this, args);
+          value: cloakFunction(createGame, function (this: BoardElement, orig, ...args: unknown[]) {
+            const result = Reflect.apply(orig, this, args);
             try {
               notify(controllerFrom(this, result));
             } catch {
               // Capture must not break board setup.
             }
             return result;
-          },
+          }),
         });
       } catch {
         // A locked prototype keeps its original factory.
@@ -92,16 +96,25 @@ export function installChesscomControllerBridge(
     const registry = page.customElements;
     if (registry && typeof registry.define === 'function' && !hookedRegistries.has(registry)) {
       hookedRegistries.add(registry);
-      const originalDefine = registry.define.bind(registry);
+      const originalDefine = registry.define as CustomElementRegistry['define'];
       try {
-        registry.define = ((name: string, ctor: CustomElementConstructor, options?: ElementDefinitionOptions) => {
-          try {
-            if (name === 'wc-chess-board') wrapConstructor(ctor);
-          } catch {
-            // A board definition failure must not block registration.
-          }
-          return originalDefine(name, ctor, options);
-        }) as CustomElementRegistry['define'];
+        registry.define = cloakFunction(
+          originalDefine,
+          function (
+            this: unknown,
+            orig,
+            name: string,
+            ctor: CustomElementConstructor,
+            options?: ElementDefinitionOptions,
+          ) {
+            try {
+              if (name === 'wc-chess-board') wrapConstructor(ctor);
+            } catch {
+              // A board definition failure must not block registration.
+            }
+            return Reflect.apply(orig, this ?? registry, [name, ctor, options]);
+          },
+        );
       } catch {
         // A locked registry keeps its original define.
       }

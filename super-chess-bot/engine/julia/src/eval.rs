@@ -1,5 +1,4 @@
-//! Julia 1.0 Evaluator — 984-Byte (< 1 KB) Zero-PST Fractal Neural Network
-//! Persistent model size: 984 bytes (`julia_984b.jnet`), ZERO Piece-Square Tables, ZERO hardcoded eval weights.
+//! Julia evaluator: 984-byte or packed 512-byte zero-PST fractal neural network.
 //!
 //! Architecture:
 //!   x_pos[67] --(U: 67x8 INT8, fast_tanh)--> z[8]
@@ -25,8 +24,33 @@ pub const H_HIDDEN: usize = 128; // 4 exact 32-neuron AVX2 blocks!
 pub const H_BLOCKS: usize = 4;
 pub const H_PAD: usize = 128;
 
-pub const MODEL_BYTES_LEN: usize = 24 + 1 + 8 + 5 + 2 + 10 + K_BOT * D_POS + K_BOT + 2 * H_HIDDEN + 2 * D_POS; // 984 bytes (< 1,000 B!)
-pub static DEFAULT_MODEL_BYTES: &[u8; MODEL_BYTES_LEN] = include_bytes!("../assets/julia_984b.jnet");
+const EXPANDED_LEN: usize = 50 + K_BOT * D_POS + K_BOT + 2 * H_HIDDEN + 2 * D_POS;
+#[cfg(not(feature = "q4"))]
+static MODEL: &[u8; EXPANDED_LEN] = include_bytes!("../assets/julia_984b.jnet");
+#[cfg(feature = "q4")]
+static MODEL: &[u8; 512] = include_bytes!("../assets/julia_512b.jnet");
+pub const MODEL_BYTES_LEN: usize = MODEL.len();
+
+#[cfg(feature = "q4")]
+fn expand_q4() -> [u8; EXPANDED_LEN] {
+    let mut dst = [0; EXPANDED_LEN];
+    // The real coordinate lacks its least significant byte. The other two are f32.
+    dst[1..8].copy_from_slice(&MODEL[..7]);
+    for (src, out) in [(7, 8), (11, 16)] {
+        let value = f32::from_le_bytes(MODEL[src..src + 4].try_into().unwrap());
+        dst[out..out + 8].copy_from_slice(&(value as f64).to_le_bytes());
+    }
+    dst[24..50].copy_from_slice(&MODEL[15..41]);
+    dst[586..594].copy_from_slice(&MODEL[309..317]); // Full precision bottleneck biases.
+    // Signed, low nibble first. The calibrated scales assume steps of 15 INT8 units.
+    for (packed, offset) in [(&MODEL[41..309], 50), (&MODEL[317..], 594)] {
+        for (pair, &byte) in dst[offset..].chunks_exact_mut(2).zip(packed) {
+            pair[0] = (((byte << 4) as i8 >> 4) * 15) as u8;
+            pair[1] = ((byte as i8 >> 4) * 15) as u8;
+        }
+    }
+    dst
+}
 
 const GOLDEN_ANGLE: f64 = 2.399_963_229_728_653_3;
 const BAILOUT_R2: f64 = 256.0 * 256.0;
@@ -415,12 +439,17 @@ pub struct JuliaEvaluator {
 static DEFAULT_EVAL: OnceLock<JuliaEvaluator> = OnceLock::new();
 
 pub fn evaluator() -> &'static JuliaEvaluator {
-    DEFAULT_EVAL.get_or_init(|| JuliaEvaluator::from_bytes(DEFAULT_MODEL_BYTES))
+    DEFAULT_EVAL.get_or_init(|| {
+        #[cfg(feature = "q4")]
+        let bytes = &expand_q4();
+        #[cfg(not(feature = "q4"))]
+        let bytes = MODEL;
+        JuliaEvaluator::from_bytes(bytes)
+    })
 }
 
 impl JuliaEvaluator {
-    pub fn from_bytes(bytes: &[u8]) -> Self {
-        assert_eq!(bytes.len(), MODEL_BYTES_LEN, "Invalid 984-byte Julia model size");
+    fn from_bytes(bytes: &[u8; EXPANDED_LEN]) -> Self {
 
         // [0..24] Mandelbrot boundary seed
         let cx = f64::from_le_bytes(bytes[0..8].try_into().unwrap());
@@ -618,7 +647,7 @@ impl JuliaEvaluator {
             skip_eg_sum += v;
         }
         off += D_POS;
-        debug_assert_eq!(off, MODEL_BYTES_LEN);
+        debug_assert_eq!(off, bytes.len());
 
         Self {
             u_blocks,
@@ -682,7 +711,7 @@ impl JuliaEvaluator {
         self.eval_from_features(&x_raw, phase)
     }
 
-    /// Cached pure static evaluation (NO halfmove decay here — applied cleanly once in search.rs!).
+    /// Cached static evaluation. Search applies halfmove decay separately.
     #[inline]
     pub fn evaluate_search_cached(
         &self,
@@ -695,11 +724,11 @@ impl JuliaEvaluator {
         } else {
             0u64
         };
-        let eval_key = (board.pawn_hash ^ board.non_pawn_hash[0] ^ board.non_pawn_hash[1] ^ side_salt) | 1;
+        let eval_key = board.pawn_hash ^ board.non_pawn_hash[0] ^ board.non_pawn_hash[1] ^ side_salt;
         let idx = (eval_key as usize) & (EVAL_CACHE_SIZE - 1);
-        let key_hi = eval_key & !0xFFFFu64;
+        let key_hi = (eval_key & !0xFFFFu64) | (1u64 << 63);
         let entry = eval_cache.entries[idx];
-        if (entry & !0xFFFFu64) == key_hi && entry != 0 {
+        if (entry & !0xFFFFu64) == key_hi {
             return (entry as u16) as i16 as i32;
         }
         let (x_raw, phase) = extract_72_features_cached(board, pawn_cache);
@@ -1725,7 +1754,7 @@ fn extract_72_features_impl(board: &Board, pawn_cache: Option<&mut PawnCache>) -
     const INV_7: f32 = 1.0 / 7.0;
 
     let p_salt = if us == Color::Black { 0xA5A5_5A5A_1234_5678u64 } else { 0u64 };
-    let pawn_key = (board.pawn_hash ^ p_salt) | 1;
+    let pawn_key = (board.pawn_hash ^ p_salt) | (1u64 << 63);
     let computed_pe;
     let pe: &PawnCacheEntry = if let Some(pc) = pawn_cache {
         let p_idx = (pawn_key as usize) & (PAWN_CACHE_SIZE - 1);
@@ -2186,7 +2215,7 @@ mod tests {
 
     #[test]
     fn test_julia_model_size_under_1kb() {
-        assert_eq!(MODEL_BYTES_LEN, 984);
+        assert_eq!(MODEL_BYTES_LEN, if cfg!(feature = "q4") { 512 } else { 984 });
         assert!(MODEL_BYTES_LEN < 1000, "Model is strictly < 1,000 bytes (< 1 KiB)!");
     }
 
@@ -2197,7 +2226,8 @@ mod tests {
         let mut tested = 0usize;
         for block in json_str.split("\"fen\": \"").skip(1) {
             let fen = block.split('"').next().unwrap();
-            let cp_part = block.split("\"stm_cp\": ").nth(1).unwrap();
+            let key = if cfg!(feature = "q4") { "\"q4_stm_cp\": " } else { "\"stm_cp\": " };
+            let cp_part = block.split(key).nth(1).unwrap();
             let expected_cp: f64 = cp_part.split(',').next().unwrap().trim().parse().unwrap();
             let x_part = block.split("\"x_raw\": [").nth(1).unwrap().split(']').next().unwrap();
             let exp_x: Vec<f32> = x_part.split(',').map(|s| s.trim().parse().unwrap()).collect();
@@ -2239,5 +2269,25 @@ mod tests {
             let mut fresh_eval = EvalCache::new();
             assert_eq!(ev.evaluate_search_cached(&board, &mut fresh_eval, &mut pawn_cache), expected);
         }
+    }
+
+    #[test]
+    fn test_eval_and_pawn_caches_use_even_and_odd_slots() {
+        let ev = evaluator();
+        let mut eval_cache = EvalCache::new();
+        let mut pawn_cache = PawnCache::new();
+        let json_str = include_str!("../assets/parity_cases.json");
+        for block in json_str.split("\"fen\": \"").skip(1) {
+            let fen = block.split('"').next().unwrap();
+            let board = Board::from_fen(fen).unwrap();
+            let _ = ev.evaluate_search_cached(&board, &mut eval_cache, &mut pawn_cache);
+        }
+        let eval_even = eval_cache.entries.iter().enumerate().filter(|(i, e)| i % 2 == 0 && **e != 0).count();
+        let eval_odd = eval_cache.entries.iter().enumerate().filter(|(i, e)| i % 2 == 1 && **e != 0).count();
+        assert!(eval_even > 0 && eval_odd > 0, "EvalCache must use both even ({eval_even}) and odd ({eval_odd}) slots");
+
+        let pawn_even = pawn_cache.entries.iter().enumerate().filter(|(i, e)| i % 2 == 0 && e.key != 0).count();
+        let pawn_odd = pawn_cache.entries.iter().enumerate().filter(|(i, e)| i % 2 == 1 && e.key != 0).count();
+        assert!(pawn_even > 0 && pawn_odd > 0, "PawnCache must use both even ({pawn_even}) and odd ({pawn_odd}) slots");
     }
 }

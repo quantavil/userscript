@@ -1,8 +1,11 @@
 [package]
 name = "julia"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
-description = "Julia — 984-byte fractal neural chess engine"
+description = "Julia: chess engine with a sub-1 KiB fractal neural evaluator"
+
+[features]
+q4 = []
 
 [lib]
 crate-type = ["cdylib", "rlib"]
