@@ -15,6 +15,9 @@ Domain-specific architecture and engineering constraints for `better-odex`.
 5. **Pure Domain Isolation:** Keep `src/domain/` free of `window`, `document`, and Web Storage APIs. Isolate all ODeX form/DOM adapters inside `src/odex/` (page-level CSS suppression rules live in `src/styles/pageStyles.ts`).
 6. **Normalizer Isolation:** `src/odex/normalizer.ts` (`KHATEMA FIBRES LIMITED` -> `VISHAL LOGISTICS SOLUTIONS`) is required by the target account. Always mark any offscreen DOM wrappers with `data-better-odex-ignore="1"` so customer names are not rewritten unintentionally.
 
+7. **Field Presence & Limits:** Only the structural fields are mandatory for a successful fill; Authorized Person inputs (`#authPrsn*`) are optional because some ODeX layouts prefill them from the login profile. `trySetInput` clips values to the field's `maxlength` and warns. `#weighBridgeNm` is filled unless an integrated e-Weighbridge (`encVgmWbId`) already supplied one.
+8. **DOCX Import:** `src/pdf/docxRead.ts` (zip + WordprocessingML, no DOM) and `src/domain/vgmImport.ts` (pure parsing and master matching) must never invent data: a weighing date without a time stays date-only and is flagged. Replacing populated rows needs explicit confirmation. Session persistence uses a layout effect so a page change right after a state update cannot save a stale batch.
+
 ## Verification
 
 Run `bun run check` (`tsc --noEmit`, `bun test`, `biome check`, `knip`, and `vp build`).

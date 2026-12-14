@@ -35,6 +35,11 @@ export function cloneRowForNewContainer(source: VgmContainerRow): VgmContainerRo
   });
 }
 
+/** True once the operator has keyed anything meaningful into a row (used to guard destructive replacement). */
+export function rowHasData(row: VgmContainerRow): boolean {
+  return Boolean(row.containerNo || row.vgmWt || row.weighBridgeSlip);
+}
+
 export function clampActiveIndex(index: number, length: number): number {
   if (length <= 0) return 0;
   return Math.max(0, Math.min(index, length - 1));

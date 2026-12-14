@@ -1,6 +1,6 @@
-# Better ODeX (`v1.8.2`)
+# Better ODeX (`v1.9.1`)
 
-Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF & DOCX generator for **ODeX** (`odexglobal.com` / `odex.co`).
+Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Report PDF exporter, and SOLAS Annexure-1 PDF & DOCX generator and importer for **ODeX** (`odexglobal.com` / `odex.co`).
 
 > Built with **Preact + TypeScript + Vite+ (`vite-plugin-monkey`)** and bundled for Tampermonkey / Violentmonkey.
 
@@ -11,11 +11,14 @@ Docked eVGM workspace, Customer directory, DWR-safe ODeX auto-fill, Search Repor
 1. **Docked Slide-Over eVGM Workspace** (`newPyrVGM.do`, `editPyrVGM.do`, `copyPyrVGM.do`)
    - **Compact / Expanded Width Toggle:** Switch cleanly between `540px` and `820px` (persisted via `localStorage`).
    - **Multi-Container Batch Roster:** Manage single or multiple containers under one booking, duplicate container specifications cleanly without carrying over weights/slips, confirm-guard deletions on populated rows, toggle explicit `Saved` (`done`) marks, and auto-advance to the next `Pending` container on fresh `newPyrVGM.do` forms.
+   - **New container (+):** starts an entirely new container: a blank row becomes active and, when a saved VGM is still showing, a blank `/newPyrVGM.do` opens.
+   - **Import DOCX** (small icon at the end of the export row): loads containers, booking, method, shipper and weighbridge from a Word VGM sheet, whether exported by this tool or typed by hand with the usual Annexure-1 labels. Shipper and weighbridge are matched to your masters; a weighing date without a time is kept as-is and flagged, never invented. Replacing already-entered rows asks first.
    - **Saved-Form Overwrite Guard:** Detects populated `#encVgmId` forms and prompts to open a fresh `/newPyrVGM.do` before risking unintended overwrites.
 
 2. **DWR-Safe ODeX Form Auto-Fill (`src/odex/autofill.ts`)**
    - Polls ODeX's global DWR batch queue (`dwr.engine._batchesLength` / `_batches` / `_batchQueue`) across shipping line, booking lookup, third-party shipper lookup, and container weighbridge steps, aborting on timeout or unexpected `#encVgmId` changes.
-   - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and warns on missing `AUTH_LETTER`, Booking Line, or Vessel fields.
+   - **Weighbridge Block:** fills Reg. No., **Name**, the 3×35 address lines, slip and weighing time. Values are clipped to each field's `maxlength` (with a warning), and an e-Weighbridge name already supplied by ODeX is kept.
+   - **Respects ODeX Locks:** Never forces `readOnly` or `disabled` fields; reports skipped locks (integrated e-Weighbridge `encVgmWbId`, `isWbDataOnly`, registered `#shipperId`, disabled Method 2) and warns on missing `AUTH_LETTER`, Booking Line, or Vessel fields. Authorized Person inputs that a given ODeX layout omits (profile-prefilled) are skipped, not treated as failures.
    - **Manual Attachment & Submission Boundary:** Only fills form fields; never auto-attaches files or clicks ODeX's `Save` / `Send To Liner` buttons.
 
 3. **Shared-Model SOLAS Annexure-1 PDF & DOCX Generators (`src/domain/vgmDocument.ts`, `src/pdf/`)**
@@ -45,7 +48,8 @@ src/
 │   ├── formatters.ts
 │   ├── validators.ts
 │   ├── batch.ts
-│   └── vgmDocument.ts     # Shared SOLAS Annexure-1 single/multi document model
+│   ├── vgmDocument.ts     # Shared SOLAS Annexure-1 single/multi document model
+│   └── vgmImport.ts       # Word VGM sheet text -> containers, plus master matching
 ├── storage/               # localStorage / sessionStorage / image compression
 │   ├── history.ts         # Persistent activity history log & clear helpers
 │   ├── masters.ts         # Customer/Weighbridge CRUD + validated backup restore
@@ -60,7 +64,8 @@ src/
 ├── pdf/                   # Portrait A4 SOLAS Annexure-1 PDF/DOCX & search table PDFs
 │   ├── engine.ts
 │   ├── vgm.ts
-│   └── vgmDocx.ts
+│   ├── vgmDocx.ts
+│   └── docxRead.ts        # .docx (zip + WordprocessingML) -> table/paragraph text
 ├── styles/
 │   ├── pageStyles.ts
 │   └── workspaceStyles.ts

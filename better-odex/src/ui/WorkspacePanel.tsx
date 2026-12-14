@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import pkg from '../../package.json';
 import {
   clampActiveIndex,
@@ -9,6 +9,7 @@ import {
   patchContainerRow,
   removeContainerRow,
   resetFilledStatuses,
+  rowHasData,
 } from '../domain/batch';
 import { formatDateDDMMYYYY, parseWeight } from '../domain/formatters';
 import type {
@@ -25,8 +26,10 @@ import type {
   WorkspaceTab,
 } from '../domain/types';
 import { validateBatchForAction } from '../domain/validators';
+import { applyParsedVgm, parseVgmDocument, type VgmImportResult } from '../domain/vgmImport';
 import { fillOdexNewVgm, openFreshNewVgm } from '../odex/autofill';
 import { getOdexShippingLines, readDomAuthPerson, readOdexPageContext } from '../odex/selectors';
+import { readDocxText } from '../pdf/docxRead';
 import { buildMultiVgmDoc, buildSingleVgmDoc, finishVgmPdf } from '../pdf/vgm';
 import { generateVgmDocx } from '../pdf/vgmDocx';
 import { appendHistoryEntry, clearHistory, deleteHistoryEntry, loadHistory } from '../storage/history';
@@ -94,8 +97,12 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
   const [expanded, setExpanded] = useState(() => loadPanelExpanded());
   const [history, setHistory] = useState<HistoryEntry[]>(() => loadHistory());
   const [notice, setNotice] = useState<StatusNotice | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [pendingImport, setPendingImport] = useState<(VgmImportResult & { fileName: string }) | null>(null);
 
-  useEffect(() => {
+  // Layout effect: persists in the same tick as the render, so a page change right after an update (Done & New
+  // opening a blank ODeX form) can never leave the previous batch in session storage.
+  useLayoutEffect(() => {
     saveSessionBatch(batch);
   }, [batch]);
 
@@ -201,6 +208,47 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
     }
   };
 
+  const commitImport = (imported: VgmImportResult & { fileName: string }) => {
+    setBatch(imported.batch);
+    setPendingImport(null);
+    setTab('entry');
+    const summary = `Imported ${imported.fileName}: ${imported.notes.join(', ')}.`;
+    notify(imported.warnings.length > 0 ? 'warn' : 'ok', [summary, ...imported.warnings.map((w) => `Note: ${w}`)].join('\n'));
+  };
+
+  const handleImportDocx = async (file: File) => {
+    if (busy) return;
+    if (!/\.docx$/i.test(file.name)) {
+      notify('err', 'Choose a Word .docx file. Older .doc files must be re-saved as .docx first.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const parsed = parseVgmDocument(readDocxText(new Uint8Array(await file.arrayBuffer())));
+      const imported = { ...applyParsedVgm(batch, parsed, customers, weighbridges), fileName: file.name };
+      if (batch.rows.some(rowHasData)) {
+        setPendingImport(imported);
+        setNotice(null);
+      } else {
+        commitImport(imported);
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not read the DOCX file.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** "+": an entirely new container. A blank row becomes active, and a saved ODeX form is replaced by a blank one. */
+  const handleAddRow = () => {
+    if (busy) return;
+    setBatch((prev) => {
+      const rows = [...prev.rows, createEmptyRow()];
+      return { ...prev, rows, activeIndex: rows.length - 1 };
+    });
+    if (readOdexPageContext().encVgmId) openFreshNewVgm();
+  };
+
   const handleFillOdex = async () => {
     if (busy) return;
     const ctxNow = readOdexPageContext();
@@ -243,16 +291,12 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
 
       if (fillResult.ok) {
         const parsedVgm = parseWeight(row.vgmWt);
-        let snapshotForHistory = batch;
-        setBatch((prev) => {
-          const idx = clampActiveIndex(prev.activeIndex, prev.rows.length);
-          const nextBatch: VgmBatch = {
-            ...prev,
-            rows: prev.rows.map((r, i) => (i === idx ? patchContainerRow(r, { status: 'filled' }) : r)),
-          };
-          snapshotForHistory = nextBatch;
-          return nextBatch;
-        });
+        // The UI is locked while filling, so `batch` is still current here.
+        const filledBatch: VgmBatch = {
+          ...batch,
+          rows: batch.rows.map((r, i) => (i === activeIndex ? patchContainerRow(r, { status: 'filled' }) : r)),
+        };
+        setBatch(filledBatch);
         setHistory(
           appendHistoryEntry({
             action: 'fill',
@@ -262,7 +306,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             weighbridgeName: activeWeighbridge.name,
             containers: [row.containerNo.trim().toUpperCase()].filter(Boolean),
             totalVgmKg: Number.isFinite(parsedVgm) ? parsedVgm : 0,
-            batchSnapshot: snapshotForHistory,
+            batchSnapshot: filledBatch,
           }),
         );
       }
@@ -396,6 +440,23 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
             </div>
           )}
 
+          {pendingImport && (
+            <div class="odex-banner">
+              <div>
+                <strong>Replace current containers?</strong> {pendingImport.fileName} has {pendingImport.batch.rows.length}{' '}
+                container(s); your {batch.rows.length} entered row(s) would be overwritten.
+              </div>
+              <div class="btn-row">
+                <button type="button" class="mini-btn primary" disabled={busy} onClick={() => commitImport(pendingImport)}>
+                  Replace
+                </button>
+                <button type="button" class="mini-btn" disabled={busy} onClick={() => setPendingImport(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           {showOdexHintBanner && (
             <div class="odex-banner">
               <div>
@@ -424,6 +485,7 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
               onUpdateRow={updateRow}
               onRemoveRow={handleRemoveRow}
               onNavigateTab={setTab}
+              onAddRow={handleAddRow}
             />
           )}
 
@@ -547,6 +609,28 @@ export function WorkspacePanel({ open, onClose }: WorkspacePanelProps) {
               {busy ? <Icons.Spinner size={14} /> : <Icons.Download />}{' '}
               {busy ? 'Working...' : batch.rows.length > 1 ? 'Export Multi-DOCX' : 'Export Single DOCX'}
             </button>
+            <button
+              type="button"
+              class="btn-import"
+              disabled={busy}
+              title="Import a VGM Word file (.docx)"
+              aria-label="Import DOCX"
+              onClick={() => importInputRef.current?.click()}
+            >
+              <Icons.Upload />
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              hidden
+              onChange={(e) => {
+                const input = e.target as HTMLInputElement;
+                const file = input.files?.[0];
+                input.value = '';
+                if (file) handleImportDocx(file);
+              }}
+            />
           </div>
           <button type="button" class="btn-fill" disabled={busy} onClick={handleFillOdex}>
             {busy ? <Icons.Spinner size={14} /> : <Icons.Fill />}{' '}

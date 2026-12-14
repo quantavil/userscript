@@ -83,8 +83,42 @@ describe('ODeX autofill & selector safety', () => {
     expect(res.ok).toBe(true);
     expect(doc.querySelectorAll('#table-bodyAttch tr').length).toBe(0);
     expect((doc.getElementById('weighBridgeRegNo') as HTMLInputElement).value).toBe('WB-UK-102');
+    expect((doc.getElementById('weighBridgeNm') as HTMLInputElement).value).toBe('ANSHIKA DHARAM KANTA');
     expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('8710');
     expect(res.warnings.some((w) => w.includes('AUTH_LETTER'))).toBe(true);
+  });
+
+  it('does not fail when this ODeX layout has no Authorized Person inputs (profile-prefilled)', async () => {
+    const { doc } = createMockOdexNewVgmDom();
+    for (const id of ['authPrsnNm', 'authPrsnDesg', 'authPrsnCntctNo']) doc.getElementById(id)?.remove();
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+    });
+    expect(res.failed).toEqual([]);
+    expect(res.ok).toBe(true);
+  });
+
+  it('clips values to the ODeX field maxlength instead of overflowing it', async () => {
+    const { doc } = createMockOdexNewVgmDom();
+    const res = await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: { ...TEST_WB, name: 'W'.repeat(120) },
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+    });
+    expect((doc.getElementById('weighBridgeNm') as HTMLInputElement).value).toBe('W'.repeat(90));
+    expect(res.warnings.some((w) => w.includes('Weighbridge Name') && w.includes('90'))).toBe(true);
   });
 
   it('reports locked fields when e-Weighbridge encVgmWbId overrides weights and locks fields', async () => {
@@ -120,6 +154,42 @@ describe('ODeX autofill & selector safety', () => {
     expect(res.ok).toBe(true);
     expect(res.locked.some((l) => l.field === 'totWt' && l.actual === '9999')).toBe(true);
     expect((doc.getElementById('totWt') as HTMLInputElement).value).toBe('9999');
+  });
+
+  it('keeps the e-Weighbridge name that ODeX supplied instead of overwriting it with the master record', async () => {
+    const { doc } = createMockOdexNewVgmDom({
+      grossWtResult: {
+        encVgmWbId: 'WB_777',
+        totWt: '9999',
+        cntnrSize: '1X40',
+        cntnrTp: 'HC',
+        cargoTp: 'GEN',
+        cscPlateMaxWtLimit: '32500',
+        weighBridgeRegNo: 'E-WB-999',
+        weighBridgeAddrLn1: 'PORT GATE',
+        weighBridgeAddrLn2: '',
+        weighBridgeAddrLn3: '',
+        weighBridgeSlipNo: '99999',
+        weighBridgeWtTs: '20-11-2026 10:00',
+      },
+    });
+    doc.getElementById('cntnrNo')?.addEventListener('change', () => {
+      setTimeout(() => {
+        (doc.getElementById('weighBridgeNm') as HTMLInputElement).value = 'PORT E-WEIGHBRIDGE';
+      }, 10);
+    });
+
+    await fillOdexNewVgm({
+      doc,
+      shippingLineId: '12',
+      bookingNo: 'EBKG195',
+      method: '1',
+      customer: TEST_CUSTOMER,
+      weighbridge: TEST_WB,
+      authDefaults: { name: '', designation: '', contactNo: '' },
+      row: TEST_ROW,
+    });
+    expect((doc.getElementById('weighBridgeNm') as HTMLInputElement).value).toBe('PORT E-WEIGHBRIDGE');
   });
 
   it('aborts cleanly when checkBkgExists populates #encVgmId mid-fill', async () => {

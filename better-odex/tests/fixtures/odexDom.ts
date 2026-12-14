@@ -84,6 +84,7 @@ export function createMockOdexNewVgmDom(config: MockOdexConfig = {}) {
     <input type="text" id="weighBridgeAddrLn1" value="" readonly />
     <input type="text" id="weighBridgeAddrLn2" value="" readonly />
     <input type="text" id="weighBridgeAddrLn3" value="" readonly />
+    <input type="text" id="weighBridgeNm" value="" maxlength="90" />
     <input type="text" id="weighBridgeSlipNo" value="" readonly />
     <input type="text" id="weighBridgeWtTs" value="" readonly />
 

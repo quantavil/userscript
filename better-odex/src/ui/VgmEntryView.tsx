@@ -4,6 +4,7 @@ import {
   computeBatchTotals,
   createEmptyRow,
   resetFilledStatuses,
+  rowHasData,
 } from '../domain/batch';
 import { CARGO_TYPE_DOC_LABEL } from '../domain/constants';
 import type {
@@ -30,6 +31,7 @@ interface VgmEntryViewProps {
   onUpdateRow: (index: number, patch: Partial<VgmContainerRow>) => void;
   onRemoveRow: (index: number) => void;
   onNavigateTab: (tab: WorkspaceTab) => void;
+  onAddRow: () => void;
 }
 
 function statusBadgeMeta(status: VgmRowStatus): { cls: string; label: string } {
@@ -49,6 +51,7 @@ export function VgmEntryView({
   onUpdateRow,
   onRemoveRow,
   onNavigateTab,
+  onAddRow,
 }: VgmEntryViewProps) {
   const activeIndex = clampActiveIndex(batch.activeIndex, batch.rows.length);
   const activeRow = batch.rows[activeIndex] ?? createEmptyRow();
@@ -74,9 +77,11 @@ export function VgmEntryView({
       <div class="section-card">
         <div class="section-head">
           <span class="section-title">Shipment &amp; Party Details</span>
-          <span class="badge neutral">
-            {batch.rows.length} {batch.rows.length === 1 ? 'Container' : 'Containers'}
-          </span>
+          <div class="btn-row">
+            <span class="badge neutral">
+              {batch.rows.length} {batch.rows.length === 1 ? 'Container' : 'Containers'}
+            </span>
+          </div>
         </div>
 
         <div class="grid-2">
@@ -222,16 +227,13 @@ export function VgmEntryView({
             </button>
             <button
               type="button"
-              class="mini-btn primary"
+              class="mini-btn primary icon-only"
               disabled={busy}
-              onClick={() =>
-                onUpdateBatch((prev) => {
-                  const rows = [...prev.rows, createEmptyRow()];
-                  return { ...prev, rows, activeIndex: rows.length - 1 };
-                })
-              }
+              title="New container (blank row; opens a blank ODeX form if a saved VGM is showing)"
+              aria-label="New container"
+              onClick={onAddRow}
             >
-              <Icons.Plus /> Add Row
+              <Icons.Plus />
             </button>
           </div>
         </div>
@@ -240,7 +242,7 @@ export function VgmEntryView({
           {batch.rows.map((row, idx) => {
             const isActive = idx === activeIndex;
             const badge = statusBadgeMeta(row.status);
-            const hasData = Boolean(row.containerNo || row.vgmWt || row.weighBridgeSlip);
+            const hasData = rowHasData(row);
             return (
               <div key={row.id} class={`roster-row${isActive ? ' active' : ''}`}>
                 <button

@@ -68,7 +68,8 @@ export const WORKSPACE_CSS = /* css */ `
   .check-inline input:focus-visible,
   .btn-pdf:focus-visible,
   .btn-docx:focus-visible,
-  .btn-fill:focus-visible {
+  .btn-fill:focus-visible,
+  .btn-import:focus-visible {
     outline: 2px solid #0284c7;
     outline-offset: 2px;
   }
@@ -548,8 +549,8 @@ export const WORKSPACE_CSS = /* css */ `
     flex-shrink: 0;
     min-width: 0;
   }
-  .footer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
-  .btn-pdf, .btn-docx, .btn-fill {
+  .footer-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; min-width: 0; }
+  .btn-pdf, .btn-docx, .btn-fill, .btn-import {
     min-width: 0;
     min-height: 36px;
     padding: 6px 12px;
@@ -572,7 +573,9 @@ export const WORKSPACE_CSS = /* css */ `
   .btn-docx:hover:not(:disabled) { background: #dbeafe; }
   .btn-fill { width: 100%; min-height: 38px; background: #0f2942; color: #ffffff; border: 1.5px solid #0f2942; }
   .btn-fill:hover:not(:disabled) { background: #163a5f; }
-  .btn-pdf:disabled, .btn-docx:disabled, .btn-fill:disabled { opacity: 0.6; cursor: wait; }
+  .btn-import { flex: 0 0 auto; min-height: 36px; width: 36px; padding: 0; background: #ffffff; color: #0f2942; border: 1.5px solid #94a3b8; }
+  .btn-import:hover:not(:disabled) { background: #f1f5f9; }
+  .btn-pdf:disabled, .btn-docx:disabled, .btn-fill:disabled, .btn-import:disabled { opacity: 0.6; cursor: wait; }
   .footer-sub-row {
     display: flex;
     justify-content: space-between;
@@ -590,8 +593,7 @@ export const WORKSPACE_CSS = /* css */ `
   @media (max-width: 520px) {
     .grid-2,
     .grid-3,
-    .datetime-row,
-    .footer-grid {
+    .datetime-row {
       grid-template-columns: minmax(0, 1fr);
     }
   }

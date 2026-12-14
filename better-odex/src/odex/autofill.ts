@@ -80,16 +80,19 @@ function trySetInput(
   label: string,
   value: string,
   result: OdexFillResult,
-  options?: { dispatchChange?: boolean; normalizeNumericCompare?: boolean },
+  options?: { dispatchChange?: boolean; normalizeNumericCompare?: boolean; optional?: boolean },
 ): boolean {
   const el = doc.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
   if (!el) {
-    result.failed.push(`${label} (#${id} missing)`);
+    if (!options?.optional) result.failed.push(`${label} (#${id} missing)`);
     return false;
   }
 
-  const desired = value;
   const current = el.value ?? '';
+  // Programmatic `.value` writes bypass the field's `maxlength`; clip so ODeX never receives an over-long value.
+  const maxLen = el.maxLength;
+  const desired = maxLen > 0 && value.length > maxLen ? value.slice(0, maxLen) : value;
+  const clipped = desired.length < value.length;
   if (el.disabled || ('readOnly' in el && el.readOnly)) {
     const matches = options?.normalizeNumericCompare
       ? Math.abs(parseWeight(current) - parseWeight(desired)) < 0.01
@@ -107,6 +110,7 @@ function trySetInput(
   }
   dispatchDocEvent(doc, el, 'blur');
   result.filled.push(id);
+  if (clipped) result.warnings.push(`${label} was longer than ODeX allows (${maxLen} chars) and was shortened.`);
   return true;
 }
 
@@ -291,9 +295,10 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
   trySetInput(doc, 'shipRegNo', 'Registration No', options.customer.regNo.trim(), result);
 
   const auth = resolveAuthorisedPerson(options.customer, options.authDefaults);
-  trySetInput(doc, 'authPrsnNm', 'Authorised Person Name', auth.name, result);
-  trySetInput(doc, 'authPrsnDesg', 'Designation', auth.designation, result);
-  trySetInput(doc, 'authPrsnCntctNo', '24x7 Contact No', auth.contact, result);
+  // Some ODeX layouts prefill the Authorized Person from the login profile and omit these inputs; that is not a failure.
+  trySetInput(doc, 'authPrsnNm', 'Authorised Person Name', auth.name, result, { optional: true });
+  trySetInput(doc, 'authPrsnDesg', 'Designation', auth.designation, result, { optional: true });
+  trySetInput(doc, 'authPrsnCntctNo', '24x7 Contact No', auth.contact, result, { optional: true });
 
   // Phase 4: Container No -> getGrossWt() DWR.
   const cleanCntnr = options.row.containerNo.trim().toUpperCase();
@@ -378,6 +383,11 @@ export async function fillOdexNewVgm(options: FillOdexOptions): Promise<OdexFill
   // Weighbridge details (never force-unlock when ODeX locks them).
   const [line1, line2, line3] = splitAddressLines(options.weighbridge.address);
   trySetInput(doc, 'weighBridgeRegNo', 'Weighbridge Reg No', options.weighbridge.regNo.trim(), result);
+  // An integrated e-Weighbridge supplies its own identity; keep it rather than overwrite with the master record.
+  const wbNameEl = doc.getElementById('weighBridgeNm') as HTMLInputElement | null;
+  if (!(result.encVgmWbIdMatched && wbNameEl?.value.trim())) {
+    trySetInput(doc, 'weighBridgeNm', 'Weighbridge Name', options.weighbridge.name.trim(), result);
+  }
   trySetInput(doc, 'weighBridgeAddrLn1', 'Weighbridge Addr Line 1', line1, result);
   trySetInput(doc, 'weighBridgeAddrLn2', 'Weighbridge Addr Line 2', line2, result);
   trySetInput(doc, 'weighBridgeAddrLn3', 'Weighbridge Addr Line 3', line3, result);
