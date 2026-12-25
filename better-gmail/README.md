@@ -1,16 +1,14 @@
 # Better Gmail
 
-Version 0.8.0 is a local Tampermonkey userscript that improves Gmail message rows and opened conversations.
+Version 0.9.0 is a local Tampermonkey userscript that improves Gmail message rows and opened conversations.
 
 ## Features
 
-- Rows align the sender with the top of the message, keep thread counts beside the sender when space permits, and show the address underneath. Gmail controls subject truncation.
-- A soft gradient behind the sender name and address is determined by the sender’s email address.
-- Gmail's attachment indicator remains visible alongside its attachment previews.
-- Click the sender address to copy it, or focus it and press Enter or Space. Click the subject or elsewhere on the row to open the message.
-- Opened conversations separate expanded replies and collapse Gmail-marked signatures and quoted history. Use the Show/Hide buttons to reveal each section; greetings and unmarked text stay visible. Use the userscript manager menu to disable or enable minimal email view. The toggle and reveal state last only for the current page session.
-- Click **Print** beside the thread subject to print only the messages you expanded, with their signatures and quoted history shown in full. The same action is available as **Print expanded messages** in the userscript manager menu (access key `p`).
-- Focus indicators preserve keyboard navigation and Gmail's unread styling.
+- Rows show the sender's address under the name, on a soft tint derived from that address. In a conversation this is the latest unread participant other than you; your own address is never shown.
+- Click the address to copy it, or focus it and press Enter or Space. Click elsewhere on the row to open the message.
+- When a subject or preview announces a one-time code (OTP, verification or sign-in code), a **Copy 123456** chip appears before the subject, so you can copy it without opening the mail.
+- Opened messages collapse Gmail-marked signatures and trailing quoted history behind Show/Hide buttons. Forwarded messages, inline replies and quote-only messages stay visible. The userscript-manager menu turns collapsing off for the current page session.
+- **Print open**, beside Gmail's own print icon, prints only the messages you expanded, with recipients, attachment names and their full signatures and quotes. The same action is **Print expanded messages** in the userscript-manager menu (access key `p`).
 
 The script does not store data. Clipboard access occurs only when you choose a copy action and depends on browser permissions.
 

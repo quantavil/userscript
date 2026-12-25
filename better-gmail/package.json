@@ -1,6 +1,6 @@
 {
   "name": "better-gmail",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Readable inbox rows, copy tools, and expanded-message printing for Gmail.",
   "license": "GPL-3.0-or-later",

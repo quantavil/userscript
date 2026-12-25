@@ -6,21 +6,6 @@
   box-sizing: border-box;
 }
 
-.bgm-enhanced-row .bgm-snippet {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bgm-enhanced-row .bgm-sender {
-  letter-spacing: 0.005em;
-}
-
-/* Gmail hides its paperclip in preview mode; keep attachments easy to spot. */
-tr.bgm-enhanced-row .yf img.yE {
-  display: block;
-}
-
 .bgm-sender-address {
   display: block;
   max-width: 100%;
@@ -49,9 +34,17 @@ tr.bgm-enhanced-row > .bgm-sender-cell {
   height: auto;
 }
 
-/* Match Gmail's light theme even when the operating system uses dark mode. */
-tr.bgm-light-row.yO:not(.x7):not(:hover) {
-  background-color: #f8faff;
+.bgm-code {
+  display: inline-block;
+  flex: none;
+  margin-right: 6px;
+  padding: 0 7px;
+  border: 1px solid rgb(127 127 127 / 45%);
+  border-radius: 10px;
+  font:
+    500 12px/1.5 Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 .bgm-copy-target {
   cursor: pointer;
@@ -75,22 +68,14 @@ tr.bgm-light-row.yO:not(.x7):not(:hover) {
   z-index: 1001;
   padding: 7px 12px;
   border-radius: 6px;
-  background: rgb(248 250 255 / 92%);
-  color: #202124;
-  border: 1px solid rgb(95 99 104 / 25%);
+  background: #202124;
+  color: #fff;
   font:
     13px/1.3 Arial,
     sans-serif;
   pointer-events: none;
 }
 
-/* Keep Gmail's message headers and actions intact while separating replies. */
-.bgm-conversation-message {
-  border-bottom: 1px solid rgb(127 127 127 / 20%);
-}
-.bgm-conversation-message .a3s {
-  line-height: 1.5;
-}
 .bgm-reveal {
   display: inline-block;
   margin: 4px 0;
@@ -111,14 +96,14 @@ tr.bgm-light-row.yO:not(.x7):not(:hover) {
   outline: 2px solid #1a73e8;
   outline-offset: 2px;
 }
-.bgm-conversation-message .a3s .bgm-collapsed-section[hidden] {
+.a3s .bgm-collapsed-section[hidden] {
   display: none !important;
 }
 
 .bgm-print-button {
   display: inline-flex;
   align-items: center;
-  margin-left: 8px;
+  margin-right: 8px;
   padding: 2px 9px;
   border: 1px solid currentColor;
   border-radius: 12px;
@@ -128,21 +113,16 @@ tr.bgm-light-row.yO:not(.x7):not(:hover) {
   font:
     12px/1.5 Arial,
     sans-serif;
-  opacity: 0.75;
-  vertical-align: middle;
+  align-self: center;
+  white-space: nowrap;
 }
 .bgm-print-button:hover {
   background: rgb(127 127 127 / 10%);
-  opacity: 1;
 }
 .bgm-print-button:focus-visible {
   outline: 2px solid #1a73e8;
   outline-offset: 2px;
 }
-.bgm-print-frame {
-  border: 0;
-}
-
 tr.zA[style*='--bgm-sender-color'] .yW {
   box-sizing: border-box;
   padding: 3px 8px;

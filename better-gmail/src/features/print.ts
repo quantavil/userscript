@@ -1,3 +1,4 @@
+import { showNotice } from '../core/notice';
 import { selectors } from '../selectors';
 
 export interface PrintThread {
@@ -9,6 +10,8 @@ interface PrintMessage {
   sender: string;
   email: string;
   date: string;
+  recipients: string[];
+  attachments: string[];
   body: HTMLElement;
 }
 
@@ -42,6 +45,9 @@ const printStyles = `
   .bgm-print-from strong { font-size: 14px; }
   .bgm-print-email { margin-left: 6px; color: #5f6368; font-size: 12px; }
   .bgm-print-date { color: #5f6368; font-size: 12px; white-space: nowrap; }
+  .bgm-print-to, .bgm-print-files { color: #5f6368; font-size: 12px; overflow-wrap: anywhere; }
+  .bgm-print-to { flex-basis: 100%; }
+  .bgm-print-files { margin: 10px 0 0; }
   .bgm-print-body { overflow-wrap: anywhere; }
   .bgm-print-body img { max-width: 100% !important; height: auto !important; }
   .bgm-print-body table { width: auto !important; max-width: 100% !important; }
@@ -86,6 +92,8 @@ function printableBody(body: HTMLElement): HTMLElement {
   )) {
     node.remove();
   }
+  // A lazy image never loads in the off-screen frame and would print blank.
+  for (const image of clone.querySelectorAll('img')) image.setAttribute('loading', 'eager');
   for (const node of clone.querySelectorAll<HTMLElement>('*')) {
     for (const attribute of Array.from(node.attributes)) {
       if (attribute.name.toLowerCase().startsWith('on')) node.removeAttribute(attribute.name);
@@ -111,7 +119,16 @@ export function collectPrintThread(root: Document = document): PrintThread | nul
     const email = senderNode?.getAttribute('email')?.trim() || emailNode?.textContent?.trim() || '';
     const sender = senderNode?.textContent?.trim() || email || 'Unknown sender';
     const date = dateNode?.getAttribute('title')?.trim() || dateNode?.textContent?.trim() || '';
-    messages.push({ sender, email, date, body: printableBody(body) });
+    const recipients = Array.from(
+      node.querySelectorAll(selectors.messageRecipient),
+      (recipient) => recipient.getAttribute('email') ?? '',
+    ).filter(Boolean);
+    // Gmail describes each attachment as "type:filename:url".
+    const attachments = Array.from(
+      node.querySelectorAll(selectors.attachment),
+      (file) => file.getAttribute('download_url')?.split(':')[1] ?? '',
+    ).filter(Boolean);
+    messages.push({ sender, email, date, recipients, attachments, body: printableBody(body) });
   }
   return messages.length ? { subject, messages } : null;
 }
@@ -155,15 +172,42 @@ export function buildPrintDocument(doc: Document, thread: PrintThread): void {
     date.className = 'bgm-print-date';
     date.textContent = message.date;
     head.append(from, date);
+    if (message.recipients.length) {
+      const to = doc.createElement('div');
+      to.className = 'bgm-print-to';
+      to.textContent = `To: ${message.recipients.join(', ')}`;
+      head.append(to);
+    }
     const body = doc.createElement('div');
     body.className = 'bgm-print-body';
     body.append(message.body);
     article.append(head, body);
+    if (message.attachments.length) {
+      const files = doc.createElement('p');
+      files.className = 'bgm-print-files';
+      files.textContent = `Attachments: ${message.attachments.join(', ')}`;
+      article.append(files);
+    }
     doc.body.append(article);
   }
 }
 
-export function openPrintView(thread: PrintThread, doc: Document = document): boolean {
+// Printing before cloned images arrive leaves blank boxes on paper.
+async function imagesSettled(doc: Document, view: Window): Promise<void> {
+  const pending = Array.from(doc.images, (image) =>
+    image.complete
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          image.addEventListener('load', () => resolve(), { once: true });
+          image.addEventListener('error', () => resolve(), { once: true });
+        }),
+  );
+  const timeout = new Promise<void>((resolve) => view.setTimeout(resolve, 4000));
+  await Promise.race([Promise.all(pending), timeout]);
+}
+
+async function openPrintView(thread: PrintThread, doc: Document = document): Promise<boolean> {
+  doc.querySelector('.bgm-print-frame')?.remove();
   const frame = doc.createElement('iframe');
   frame.className = 'bgm-print-frame';
   frame.setAttribute('aria-hidden', 'true');
@@ -174,29 +218,37 @@ export function openPrintView(thread: PrintThread, doc: Document = document): bo
 
   const view = frame.contentWindow;
   const printDoc = frame.contentDocument;
-  if (!view || !printDoc) {
+  if (!view || !printDoc || typeof view.print !== 'function') {
     frame.remove();
     return false;
   }
 
   buildPrintDocument(printDoc, thread);
   const active = doc.activeElement;
+  // Browsers name a saved PDF after the top page, not the printed frame.
+  const pageTitle = doc.title;
   const cleanup = (): void => {
+    if (!frame.isConnected) return;
     frame.remove();
+    doc.title = pageTitle;
     if (active instanceof HTMLElement && active.isConnected) active.focus({ preventScroll: true });
   };
   view.addEventListener('afterprint', cleanup, { once: true });
-  doc.defaultView?.setTimeout(cleanup, 30_000);
-  if (typeof view.print !== 'function') {
-    cleanup();
-    return false;
-  }
   try {
+    await imagesSettled(printDoc, view);
+    doc.title = thread.subject;
     view.focus();
     view.print();
   } catch {
     cleanup();
     return false;
   }
+  doc.defaultView?.setTimeout(cleanup, 60_000);
   return true;
+}
+
+export async function printExpanded(root: Document = document): Promise<void> {
+  const thread = collectPrintThread(root);
+  if (!thread) showNotice('Open a message to print');
+  else if (!(await openPrintView(thread, root))) showNotice('Could not open the print view');
 }

@@ -73,6 +73,7 @@ describe('print expanded thread', () => {
           <p onclick="alert(1)">Hello</p>
           <script>alert(1)</script>
           <button>Reply</button>
+          <img loading="lazy" src="x.png">
           <a href="https://example.com">Link</a>
         </div>
       </div>
@@ -82,6 +83,7 @@ describe('print expanded thread', () => {
     expect(body?.querySelector('script')).toBeNull();
     expect(body?.querySelector('button')).toBeNull();
     expect(body?.querySelector('[onclick]')).toBeNull();
+    expect(body?.querySelector('img')?.getAttribute('loading')).toBe('eager');
     expect(body?.querySelector('a')?.getAttribute('href')).toBe('https://example.com');
   });
 
@@ -90,7 +92,9 @@ describe('print expanded thread', () => {
       <div class="adn">
         <span class="gD" email="alice@example.com">Alice</span>
         <span class="g3">Today</span>
+        <span class="hb">to <span email="bob@example.com">Bob</span></span>
         <div class="a3s"><p>Hello</p></div>
+        <span download_url="application/pdf:invoice.pdf:https://mail.google.com/x"></span>
       </div>
     `);
     const thread = collectPrintThread();
@@ -105,5 +109,9 @@ describe('print expanded thread', () => {
     expect(printDoc.querySelector('.bgm-print-email')?.textContent).toBe('alice@example.com');
     expect(printDoc.querySelector('.bgm-print-date')?.textContent).toBe('Today');
     expect(printDoc.querySelector('.bgm-print-body p')?.textContent).toBe('Hello');
+    expect(printDoc.querySelector('.bgm-print-to')?.textContent).toBe('To: bob@example.com');
+    expect(printDoc.querySelector('.bgm-print-files')?.textContent).toBe(
+      'Attachments: invoice.pdf',
+    );
   });
 });

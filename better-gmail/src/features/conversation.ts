@@ -4,16 +4,45 @@ const sections = '.gmail_signature, .gmail_quote';
 const controls = new WeakMap<Element, HTMLButtonElement>();
 let enabled = true;
 
+// Whether the sender wrote anything outside signatures and quotes, after `from` if given.
+function hasOwnText(body: HTMLElement, from?: Node): boolean {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  if (from) walker.currentNode = from;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.textContent?.trim() && !node.parentElement?.closest(`${sections}, .bgm-reveal`))
+      return true;
+  }
+  return false;
+}
+
+// A forwarded message is the content being sent, not repeated history.
+function isForward(section: Element): boolean {
+  return /^\s*-{5,}/.test(section.querySelector(':scope > .gmail_attr')?.textContent ?? '');
+}
+
+// Gmail trims some quotes itself; a second control inside its hidden block is useless.
+function hiddenByGmail(section: HTMLElement, body: HTMLElement): boolean {
+  for (let node = section.parentElement; node && node !== body; node = node.parentElement) {
+    if (node.hidden || getComputedStyle(node).display === 'none') return true;
+  }
+  return false;
+}
+
 function enhanceBody(body: HTMLElement): void {
-  if (!body.closest('[role="main"]')) return;
-  body.closest('.adn')?.classList.add('bgm-conversation-message');
+  if (!body.closest(selectors.thread)) return;
   const candidates = body.querySelectorAll<HTMLElement>(sections);
+  if (!candidates.length || !hasOwnText(body)) return;
   for (const section of candidates) {
-    if (section.parentElement?.closest(`${sections}, .bgm-collapsed-section`)) continue;
+    if (section.parentElement?.closest(sections)) continue;
     const existing = controls.get(section);
     if (existing?.isConnected) continue;
     if (section.hidden && !existing) continue;
-    const kind = section.matches('.gmail_quote') ? 'quoted text' : 'signature';
+    const quote = section.matches('.gmail_quote');
+    // Text below a quote means an inline reply, which needs the quote for context.
+    if (quote && (isForward(section) || hasOwnText(body, section))) continue;
+    if (hiddenByGmail(section, body)) continue;
+    const kind = quote ? 'quoted text' : 'signature';
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'bgm-reveal';
@@ -41,18 +70,14 @@ export function enhanceConversation(root: ParentNode): void {
     restoreConversation(root);
     return;
   }
-  if (root instanceof HTMLElement && root.matches(selectors.messageBody)) enhanceBody(root);
   for (const body of root.querySelectorAll<HTMLElement>(selectors.messageBody)) enhanceBody(body);
 }
 
 export function setConversationEnabled(value: boolean): void {
   if (enabled === value) return;
   enabled = value;
-  if (enabled) {
-    enhanceConversation(document);
-    return;
-  }
-  restoreConversation(document);
+  if (enabled) enhanceConversation(document);
+  else restoreConversation(document);
 }
 
 function restoreConversation(root: ParentNode): void {
@@ -63,11 +88,5 @@ function restoreConversation(root: ParentNode): void {
     section.classList.remove('bgm-collapsed-section');
     button.remove();
     controls.delete(section);
-  }
-  if (root instanceof HTMLElement) {
-    root.closest('.bgm-conversation-message')?.classList.remove('bgm-conversation-message');
-  }
-  for (const message of root.querySelectorAll('.bgm-conversation-message')) {
-    message.classList.remove('bgm-conversation-message');
   }
 }

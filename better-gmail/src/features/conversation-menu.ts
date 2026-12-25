@@ -8,7 +8,7 @@ export function registerConversationMenu(
 ): void {
   let enabled = true;
   const install = (): void => {
-    const id = register(`${enabled ? 'Disable' : 'Enable'} minimal email view`, () => {
+    const id = register(`${enabled ? 'Show' : 'Collapse'} signatures and quoted text`, () => {
       enabled = !enabled;
       setEnabled(enabled);
       unregister(id);

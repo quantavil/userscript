@@ -1,54 +1,45 @@
 import { selectors } from '../selectors';
 
-const own = '.bgm-copy-notice, .bgm-address-line, .bgm-reveal, .bgm-print-frame, .bgm-print-button';
+const own =
+  '.bgm-copy-notice, .bgm-address-line, .bgm-code, .bgm-reveal, .bgm-print-frame, .bgm-print-button';
 
+// Changed inbox rows are refreshed one by one; any other change refreshes the open
+// thread once per frame.
 export function observeUpdates(
   updateRow: (row: HTMLElement) => void,
-  updateConversation: (body: HTMLElement) => void = () => {},
+  updatePage: () => void = () => {},
 ): () => void {
   const rows = new Set<HTMLElement>();
-  const bodies = new Set<HTMLElement>();
+  let pageChanged = false;
   let frame: number | undefined;
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       const target =
         mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
       if (!target || target.closest(own)) continue;
-      if (mutation.type === 'childList') {
-        const changed = [...mutation.addedNodes, ...mutation.removedNodes];
-        if (changed.length && changed.every((node) => node instanceof Element && node.matches(own)))
-          continue;
-      }
+      const changed = [...mutation.addedNodes, ...mutation.removedNodes];
+      if (changed.length && changed.every((node) => node instanceof Element && node.matches(own)))
+        continue;
       const row = target.closest<HTMLElement>(selectors.row);
       if (row) {
         // Gmail updates this selection announcement for every selected row.
-        if (target.closest('.afn')) continue;
-        rows.add(row);
+        if (!target.closest('.afn')) rows.add(row);
         continue;
       }
-      const body = target.closest<HTMLElement>(selectors.messageBody);
-      if (body) bodies.add(body);
-      if (mutation.type !== 'childList') continue;
-      for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
-        if (!(node instanceof Element) || node.matches(own)) continue;
-        if (node.matches(selectors.messageBody) && node.isConnected)
-          bodies.add(node as HTMLElement);
-        for (const addedBody of node.querySelectorAll<HTMLElement>(selectors.messageBody)) {
-          if (addedBody.isConnected) bodies.add(addedBody);
-        }
-        if (node.matches(selectors.row) && node.isConnected) rows.add(node as HTMLElement);
-        for (const addedRow of node.querySelectorAll<HTMLElement>(selectors.row)) {
-          if (addedRow.isConnected) rows.add(addedRow);
-        }
+      pageChanged = true;
+      for (const node of mutation.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches(selectors.row)) rows.add(node as HTMLElement);
+        for (const added of node.querySelectorAll<HTMLElement>(selectors.row)) rows.add(added);
       }
     }
-    if (frame !== undefined || (!rows.size && !bodies.size)) return;
+    if (frame !== undefined || (!rows.size && !pageChanged)) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
       for (const row of rows) if (row.isConnected) updateRow(row);
       rows.clear();
-      for (const body of bodies) if (body.isConnected) updateConversation(body);
-      bodies.clear();
+      if (pageChanged) updatePage();
+      pageChanged = false;
     });
   });
   observer.observe(document.body, {

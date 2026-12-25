@@ -1,13 +1,18 @@
 import { element } from '../core/dom';
 import { showNotice } from '../core/notice';
 import { selectors } from '../selectors';
+import { findCode } from './code';
 
 type Copy = (value: string) => Promise<void>;
 const enhancedTargets = new WeakSet<HTMLElement>();
-const colorsByHue = new Map<number, string>();
-const encoder = new TextEncoder();
 
-function copyTarget(target: HTMLElement, label: string, value: () => string, copy: Copy): void {
+function copyTarget(
+  target: HTMLElement,
+  label: string,
+  done: string,
+  value: () => string,
+  copy: Copy,
+): void {
   target.classList.add('bgm-copy-target');
   target.tabIndex = 0;
   target.setAttribute('role', 'button');
@@ -21,7 +26,7 @@ function copyTarget(target: HTMLElement, label: string, value: () => string, cop
     const text = value();
     if (!text) return;
     void copy(text).then(
-      () => showNotice('Address copied'),
+      () => showNotice(done),
       () => showNotice('Copy failed'),
     );
   };
@@ -33,50 +38,78 @@ function copyTarget(target: HTMLElement, label: string, value: () => string, cop
 
 function senderColor(address: string): string {
   let hash = 2166136261;
-  for (const byte of encoder.encode(address.trim().toLowerCase())) {
-    hash = Math.imul(hash ^ byte, 16777619);
+  for (const char of address.toLowerCase()) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   }
-  const hue = (hash >>> 0) % 360;
-  const cached = colorsByHue.get(hue);
-  if (cached) return cached;
-  // Adjust HSL lightness to a consistent relative luminance, keeping the color
-  // visible on both light and dark backgrounds while retaining the hashed hue.
-  const channels = (lightness: number): number[] => {
-    const chroma = (1 - Math.abs(2 * lightness - 1)) * 0.75;
-    const x = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
-    const offset = lightness - chroma / 2;
-    const parts =
-      hue < 60
-        ? [chroma, x, 0]
-        : hue < 120
-          ? [x, chroma, 0]
-          : hue < 180
-            ? [0, chroma, x]
-            : hue < 240
-              ? [0, x, chroma]
-              : hue < 300
-                ? [x, 0, chroma]
-                : [chroma, 0, x];
-    return parts.map((part) => part + offset);
-  };
-  let low = 0;
-  let high = 1;
-  for (let i = 0; i < 16; i++) {
-    const mid = (low + high) / 2;
-    const rgb = channels(mid).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    const luminance = rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
-    if (luminance < 0.18) low = mid;
-    else high = mid;
+  // Fixed OKLCH lightness keeps every hue equally visible on light and dark themes.
+  return `oklch(62% 0.15 ${(hash >>> 0) % 360})`;
+}
+
+// Gmail titles the page "<view> - <your address> - Gmail".
+function ownAddress(): string {
+  return /(\S+@\S+) - [^-]*$/.exec(document.title)?.[1]?.toLowerCase() ?? '';
+}
+
+// In a conversation, the person worth naming is the latest unread one, never yourself.
+function otherSender(row: HTMLElement): HTMLElement | undefined {
+  const own = ownAddress();
+  const others = Array.from(row.querySelectorAll<HTMLElement>(selectors.visibleSender)).filter(
+    (sender) => sender.getAttribute('email')?.toLowerCase() !== own,
+  );
+  return others.filter((sender) => sender.matches(selectors.unreadSender)).at(-1) ?? others.at(-1);
+}
+
+function addressOf(row: HTMLElement): string {
+  return otherSender(row)?.getAttribute('email')?.trim() ?? '';
+}
+
+function codeOf(row: HTMLElement): string | null {
+  const subject = row.querySelector(selectors.subject)?.textContent ?? '';
+  const snippet = row.querySelector(selectors.snippet)?.textContent ?? '';
+  return findCode(`${subject} ${snippet}`);
+}
+
+function enhanceAddress(row: HTMLElement, copy: Copy): void {
+  const address = addressOf(row);
+  const color = address ? senderColor(address) : '';
+  if (row.style.getPropertyValue('--bgm-sender-color') !== color) {
+    if (color) row.style.setProperty('--bgm-sender-color', color);
+    else row.style.removeProperty('--bgm-sender-color');
   }
-  const color = `#${channels((low + high) / 2)
-    .map((v) =>
-      Math.round(v * 255)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`;
-  colorsByHue.set(hue, color);
-  return color;
+  const container = row.querySelector<HTMLElement>(selectors.senderContainer);
+  if (!container) return;
+  let line = container.querySelector<HTMLElement>('.bgm-address-line');
+  container.classList.toggle('bgm-sender-container', !!address);
+  container.parentElement?.classList.toggle('bgm-sender-cell', !!address);
+  if (!address) {
+    line?.remove();
+    return;
+  }
+  if (!line) {
+    line = element('span', 'bgm-address-line');
+    line.append(element('span', 'bgm-sender-address'));
+    container.append(line);
+  }
+  const text = line.firstElementChild as HTMLElement;
+  if (text.textContent !== address) text.textContent = address;
+  copyTarget(text, 'sender address', 'Address copied', () => addressOf(row), copy);
+}
+
+function enhanceCode(row: HTMLElement, copy: Copy): void {
+  const subject = row.querySelector<HTMLElement>(selectors.subject);
+  let chip = row.querySelector<HTMLElement>('.bgm-code');
+  const code = codeOf(row);
+  if (!code || !subject) {
+    chip?.remove();
+    return;
+  }
+  if (!chip) {
+    chip = element('span', 'bgm-code');
+    subject.before(chip);
+  }
+  const label = `Copy ${code}`;
+  if (chip.textContent !== label) chip.textContent = label;
+  copyTarget(chip, 'verification code', 'Code copied', () => codeOf(row) ?? '', copy);
 }
 
 export function enhanceRows(root: ParentNode, copy: Copy): void {
@@ -84,60 +117,9 @@ export function enhanceRows(root: ParentNode, copy: Copy): void {
     root instanceof HTMLElement && root.matches(selectors.row)
       ? [root]
       : root.querySelectorAll<HTMLElement>(selectors.row);
-  // Read styles before changing any rows to avoid repeated layout work.
-  const rowBackgrounds = Array.from(rows, (row) =>
-    getComputedStyle(row).backgroundColor.match(/rgba?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)/),
-  );
-  let index = 0;
   for (const row of rows) {
-    const background = rowBackgrounds[index++];
-    if (background) {
-      const [, red = '0', green = '0', blue = '0'] = background;
-      row.classList.toggle(
-        'bgm-light-row',
-        Number(red) * 0.299 + Number(green) * 0.587 + Number(blue) * 0.114 > 160,
-      );
-    }
-    const sender = row.querySelector<HTMLElement>(selectors.visibleSender);
-    sender?.classList.add('bgm-sender');
-    const senderContainer = row.querySelector<HTMLElement>(selectors.senderContainer);
-    const address = sender?.getAttribute('email') ?? '';
-    const color = address.trim() ? senderColor(address) : '';
-    if (row.style.getPropertyValue('--bgm-sender-color') !== color) {
-      if (color) row.style.setProperty('--bgm-sender-color', color);
-      else row.style.removeProperty('--bgm-sender-color');
-    }
-    const subject = row.querySelector<HTMLElement>(selectors.subject);
-    if (!subject) continue;
-    if (senderContainer && address) {
-      senderContainer.classList.add('bgm-sender-container');
-      senderContainer.parentElement?.classList.add('bgm-sender-cell');
-      let addressLine = senderContainer.querySelector<HTMLElement>('.bgm-address-line');
-      if (!addressLine) {
-        addressLine = element('span', 'bgm-address-line');
-        addressLine.append(element('span', 'bgm-sender-address'));
-        senderContainer.append(addressLine);
-      }
-      const addressText = addressLine.querySelector<HTMLElement>('.bgm-sender-address');
-      if (addressText) {
-        if (addressText.textContent !== address) addressText.textContent = address;
-        copyTarget(
-          addressText,
-          'sender address',
-          () => row.querySelector(selectors.visibleSender)?.getAttribute('email') ?? '',
-          copy,
-        );
-      }
-    } else if (senderContainer) {
-      senderContainer.querySelector('.bgm-address-line')?.remove();
-      senderContainer.classList.remove('bgm-sender-container');
-      senderContainer.parentElement?.classList.remove('bgm-sender-cell');
-    }
-    const parent = subject.parentElement;
-    if (!parent) continue;
-    const line = parent.parentElement;
-    const snippet = line?.querySelector<HTMLElement>(selectors.snippet);
-    snippet?.classList.add('bgm-snippet');
     row.classList.add('bgm-enhanced-row');
+    enhanceAddress(row, copy);
+    enhanceCode(row, copy);
   }
 }

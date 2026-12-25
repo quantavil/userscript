@@ -30,7 +30,7 @@ describe('inbox enhancements', () => {
     const sender = document.querySelector('.yW [email]')!;
     enhanceRows(document, vi.fn());
     const color = row.style.getPropertyValue('--bgm-sender-color');
-    expect(color).toMatch(/^#[0-9a-f]{6}$/);
+    expect(color).toMatch(/^oklch\(62% 0\.15 \d+\)$/);
     sender.setAttribute('email', 'ops@example.com');
     enhanceRows(document, vi.fn());
     expect(row.style.getPropertyValue('--bgm-sender-color')).toBe(color);
@@ -40,25 +40,6 @@ describe('inbox enhancements', () => {
     sender.removeAttribute('email');
     enhanceRows(document, vi.fn());
     expect(row.style.getPropertyValue('--bgm-sender-color')).toBe('');
-  });
-
-  test('keeps sender colors visible against both light and dark backgrounds', () => {
-    document.body.innerHTML =
-      '<table><tbody><tr class="zA"><td><div class="yW"><span email="a@example.com">Sender</span></div></td><td><span class="bog">Subject</span></td></tr></tbody></table>';
-    const sender = document.querySelector('.yW [email]')!;
-    const row = document.querySelector('tr')!;
-    for (let i = 0; i < 100; i++) {
-      sender.setAttribute('email', `sender${i}@example.com`);
-      enhanceRows(document, vi.fn());
-      const color = row.style.getPropertyValue('--bgm-sender-color');
-      const rgb = color.match(/[0-9a-f]{2}/g)!.map((c) => {
-        const v = Number.parseInt(c, 16) / 255;
-        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-      });
-      const luminance = rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
-      expect(luminance).toBeGreaterThan(0.17);
-      expect(luminance).toBeLessThan(0.19);
-    }
   });
 
   test('clears a stale color even while the subject is temporarily absent', () => {
@@ -101,17 +82,31 @@ describe('inbox enhancements', () => {
     expect(copy).toHaveBeenCalledWith('new@example.com');
   });
 
-  test('leaves Gmail subject formatting intact and keeps the snippet in place', () => {
+  test('names the latest unread sender and never your own address', () => {
+    document.title = 'Inbox - me@example.com - Gmail';
     document.body.innerHTML =
-      '<table><tbody><tr class="zA"><td><div class="xS"><div class="xT"><div class="y6"><span class="bog">Invoice 123</span></div><span class="y2"> - Payment received</span></div></div></td></tr></tbody></table>';
+      '<table><tbody><tr class="zA"><td><div class="yW"><span class="zF" email="ann@example.com">Ann</span><span class="yP" email="bob@example.com">Bob</span><span email="me@example.com">me</span></div></td><td><span class="bog">Re: plan</span></td></tr><tr class="zA"><td><div class="yW"><span email="me@example.com">me</span></div></td><td><span class="bog">Sent note</span></td></tr></tbody></table>';
+    enhanceRows(document, vi.fn());
+    const lines = [...document.querySelectorAll('.bgm-sender-address')];
+    expect(lines.map((line) => line.textContent)).toEqual(['ann@example.com']);
+    document.title = '';
+  });
+
+  test('offers a one-time code from the subject or preview without opening the row', () => {
+    document.body.innerHTML =
+      '<table><tbody><tr class="zA"><td><div><span class="bog">Sign in</span><span class="y2"> - Your verification code is 482 913</span></div></td></tr></tbody></table>';
     const copy = vi.fn().mockResolvedValue(undefined);
+    const open = vi.fn();
+    document.querySelector('tr')!.addEventListener('click', open);
     enhanceRows(document, copy);
-    const subject = document.querySelector<HTMLElement>('.bog')!;
-    expect(subject.classList.contains('bgm-subject')).toBe(false);
-    expect(subject.hasAttribute('title')).toBe(false);
-    expect(document.querySelector('.bgm-subject-cell')).toBeNull();
-    const snippet = document.querySelector('.bgm-snippet');
-    expect(snippet).not.toBeNull();
-    expect(snippet?.textContent).toBe(' - Payment received');
+    enhanceRows(document, copy);
+    const chips = document.querySelectorAll<HTMLElement>('.bgm-code');
+    expect(chips).toHaveLength(1);
+    chips[0]!.click();
+    expect(copy).toHaveBeenCalledWith('482913');
+    expect(open).not.toHaveBeenCalled();
+    document.querySelector('.y2')!.textContent = ' - Welcome';
+    enhanceRows(document, copy);
+    expect(document.querySelector('.bgm-code')).toBeNull();
   });
 });
