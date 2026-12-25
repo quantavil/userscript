@@ -66,12 +66,23 @@ export const CSS = `
   border-color: var(--gray300, #ccc);
 }
 .bat-chip-social::before { content: "\\1F4AC"; }
+.bat-chip-button {
+  cursor: pointer;
+  font-family: inherit;
+  background: transparent;
+  color: var(--meta, #888);
+  border: 1px dashed var(--gray300, #ccc);
+}
+.bat-note { font-size: 0.9em; font-weight: 400; opacity: 0.7; }
+.bat-note::before { content: "\\00B7  "; }
+.bat-note-stale { opacity: 1; font-weight: 600; color: #d97706; }
 
 /* ----------- pinned compact filter bar -----------
    Everything below is keyed off the site's own data-testid attributes rather
    than classes added from JS: React owns className on these nodes and wipes
    anything this script adds on its next re-render. */
-html.bat-on:not(.bat-panel-open) nav:has(> [data-testid="app-filter-bar-wrapper"]) {
+html.bat-on:not(.bat-panel-open) nav:has(> [data-testid="app-filter-bar-wrapper"]),
+html.bat-on nav:has(> [data-testid="app-filter-bar-wrapper"]):not(:has([data-testid="app-filter-bar"])) {
   display: none !important;
 }
 html.bat-on.bat-panel-open nav:has(> [data-testid="app-filter-bar-wrapper"]) {
@@ -94,11 +105,14 @@ html.bat-on [data-testid="app-filter-bar-wrapper"] { display: none !important; }
   border: 1px solid var(--gray300, #d8dde3);
   border-radius: 12px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07);
-  margin: 0 0 10px;
+  margin: 8px 0 10px;
   font-size: 14px;
   color: var(--mainFg, #222);
 }
+.bat-tools { display: contents; }
+.bat-bar [hidden] { display: none; }
 .bat-bar input,
+.bat-bar select,
 .bat-bar button {
   font: inherit;
   color: inherit;
@@ -110,6 +124,7 @@ html.bat-on [data-testid="app-filter-bar-wrapper"] { display: none !important; }
   box-sizing: border-box;
 }
 .bat-bar input:focus-visible,
+.bat-bar select:focus-visible,
 .bat-bar button:focus-visible { outline: 2px solid var(--linkColor, #0b6fb8); outline-offset: 1px; }
 .bat-search { flex: 1 1 190px; min-width: 130px; }
 .bat-likes { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -118,6 +133,9 @@ html.bat-on [data-testid="app-filter-bar-wrapper"] { display: none !important; }
 .bat-likes span { color: var(--meta, #888); }
 
 .bat-toggle { cursor: pointer; white-space: nowrap; }
+.bat-bar .bat-sort { cursor: pointer; padding: 0 4px; }
+/* Options don't inherit the theme on their own in every browser. */
+.bat-sort option { background: var(--mainBg, #fff); color: var(--mainFg, #222); }
 /* Fixed colours on purpose: --linkColor is a pale blue in dark mode, so white
    text on it was unreadable. This pair works against either theme. */
 .bat-toggle[aria-pressed="true"] {
@@ -181,15 +199,25 @@ html.bat-on:not(.bat-panel-open) [data-testid="app-filter-bar"] { display: none 
 }
 .bat-theme:hover { background: rgba(255, 255, 255, 0.16); }
 
+/* Phones: two rows. The second scrolls sideways, so the pinned bar stays short. */
 @media (max-width: 640px) {
-  .bat-bar { gap: 6px; padding: 6px 10px; border-radius: 10px; }
+  .bat-bar { gap: 6px; padding: 6px 8px; border-radius: 10px; }
   /* 16px or iOS zooms the whole page in when the field is focused. */
-  .bat-bar input { font-size: 16px; }
-  .bat-bar input, .bat-bar button { height: 34px; }
-  .bat-search { flex-basis: 100%; min-width: 0; }
-  .bat-likes { flex: 1 1 130px; }
-  .bat-likes input { width: 100%; min-width: 0; }
-  .bat-toggle, .bat-filters-btn { flex: 1 1 auto; }
-  .bat-count { margin-left: 0; width: 100%; text-align: right; }
+  .bat-bar input, .bat-bar select { font-size: 16px; }
+  .bat-bar input, .bat-bar select, .bat-bar button { height: 34px; }
+  .bat-search { flex: 1 1 0; min-width: 0; }
+  .bat-tools {
+    display: flex;
+    order: 1;
+    width: 100%;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bat-tools > * { flex: none; }
+  .bat-likes input { width: 58px; }
+  .bat-count { order: 2; margin-left: 0; width: 100%; text-align: right; }
+  .bat-count:not([data-filtering]) { display: none; }
+  .bat-chips { order: 3; }
 }
 `;

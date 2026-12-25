@@ -1,7 +1,7 @@
 {
   "name": "better-alternativeto",
-  "version": "1.1.0",
-  "description": "Card links, a pinned compact filter bar and a real dark-mode button for AlternativeTo.",
+  "version": "1.2.0",
+  "description": "Website, GitHub and app-store links on every card (with last-push age), a pinned filter and sort bar, and a header dark-mode button for AlternativeTo.",
   "license": "GPL-3.0-or-later",
   "author": "quantavil",
   "type": "module",
@@ -9,7 +9,8 @@
     "build": "bunx vp build",
     "dev": "bunx vp dev",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && bun test && vp check && bunx knip && vp build"
   },
   "devDependencies": {
     "@types/bun": "^1.4.2",
@@ -20,5 +21,10 @@
   },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@1.2.0"
+  },
+  "knip": {
+    "ignore": [
+      "dist/**"
+    ]
   }
 }

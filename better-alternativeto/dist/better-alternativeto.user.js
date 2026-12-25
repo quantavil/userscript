@@ -1,24 +1,78 @@
 // ==UserScript==
 // @name         Better AlternativeTo
 // @namespace    https://github.com/quantavil/userscript/
-// @version      1.1.0
+// @version      1.2.0
 // @author       quantavil
-// @description  Shows website/GitHub/app-store/social links straight on the cards, pins a compact filter bar with search + likes range, and puts dark mode in the header.
+// @description  Website, GitHub and app-store links on every card (with last-push age), a pinned filter and sort bar, and a header dark-mode button for AlternativeTo.
 // @license      GPL-3.0-or-later
+// @downloadURL  https://raw.githubusercontent.com/quantavil/userscript/main/better-alternativeto/dist/better-alternativeto.user.js
+// @updateURL    https://raw.githubusercontent.com/quantavil/userscript/main/better-alternativeto/dist/better-alternativeto.user.js
 // @match        *://*.alternativeto.net/*
+// @noframes
 // ==/UserScript==
 
 (function() {
 	"use strict";
-	var EXTERNAL_LINKS = /"externalLinks":(\[[^\]]*\])/;
-	function extractLinks(rsc) {
-		const m = rsc.match(EXTERNAL_LINKS);
-		if (!m) return [];
-		try {
-			return JSON.parse(m[1]).filter((l) => Boolean(l && l.url && l.type));
-		} catch {
-			return [];
+	var LINKS_KEY = "\"externalLinks\":";
+	function readArray(text, from) {
+		if (text[from] !== "[") return null;
+		let depth = 0;
+		let quoted = false;
+		for (let i = from; i < text.length; i++) {
+			const c = text[i];
+			if (quoted) {
+				if (c === "\\") i++;
+				else if (c === "\"") quoted = false;
+			} else if (c === "\"") quoted = true;
+			else if (c === "[") depth++;
+			else if (c === "]" && --depth === 0) return text.slice(from, i + 1);
 		}
+		return null;
+	}
+	function parseRepo(rsc) {
+		const main = rsc.indexOf("\"mainItem\":{");
+		if (main < 0) return void 0;
+		const meta = /"itemMetaData":(\{[^{}]*\})/.exec(rsc.slice(main));
+		if (!meta) return void 0;
+		try {
+			const raw = JSON.parse(meta[1]);
+			const pushedAt = Date.parse(raw.ghPushedAt ?? "");
+			if (!(pushedAt > 0)) return void 0;
+			return {
+				pushedAt,
+				archived: raw.ghArchived === true
+			};
+		} catch {
+			return;
+		}
+	}
+	function parseAbout(rsc) {
+		const at = rsc.indexOf(LINKS_KEY);
+		const array = at < 0 ? null : readArray(rsc, at + 16);
+		if (!array) return null;
+		try {
+			return {
+				links: JSON.parse(array).filter((l) => Boolean(l?.name && l.type && /^https?:\/\//i.test(l.url ?? ""))),
+				repo: parseRepo(rsc)
+			};
+		} catch {
+			return null;
+		}
+	}
+	function repoNote(repo, now) {
+		if (repo.archived) return {
+			text: "archived",
+			stale: true
+		};
+		const days = Math.max(0, Math.floor((now - repo.pushedAt) / 864e5));
+		let text = "today";
+		if (days >= 365) text = `${Math.floor(days / 365)}y`;
+		else if (days >= 30) text = `${Math.floor(days / 30)}mo`;
+		else if (days >= 1) text = `${days}d`;
+		return {
+			text,
+			stale: days >= 365
+		};
 	}
 	function slugFromHref(href) {
 		const m = /\/software\/([^/?#]+)/.exec(href ?? "");
@@ -35,13 +89,29 @@
 		needsSource: false,
 		needsOfficial: false
 	};
+	function restoreFilter(raw) {
+		try {
+			const saved = JSON.parse(raw ?? "");
+			return {
+				query: typeof saved.query === "string" ? saved.query : "",
+				minLikes: typeof saved.minLikes === "number" ? saved.minLikes : 0,
+				maxLikes: typeof saved.maxLikes === "number" ? saved.maxLikes : NaN,
+				needsSource: saved.needsSource === true,
+				needsOfficial: saved.needsOfficial === true
+			};
+		} catch {
+			return { ...EMPTY_FILTER };
+		}
+	}
 	function isFilterActive(f) {
 		return f.query !== "" || f.minLikes > 0 || !Number.isNaN(f.maxLikes) || f.needsSource || f.needsOfficial;
 	}
 	function matchesFilter(card, f) {
 		if (f.query) {
 			const hay = `${card.title} ${card.description}`.toLowerCase();
-			for (const term of f.query.toLowerCase().split(/\s+/)) if (term && !hay.includes(term)) return false;
+			for (const term of f.query.toLowerCase().split(/\s+/)) if (term.startsWith("-")) {
+				if (term.length > 1 && hay.includes(term.slice(1))) return false;
+			} else if (term && !hay.includes(term)) return false;
 		}
 		if (card.likes < f.minLikes) return false;
 		if (!Number.isNaN(f.maxLikes) && card.likes > f.maxLikes) return false;
@@ -64,14 +134,18 @@
 		property: "Property",
 		origin: "Origin",
 		tag: "Tag",
-		sort: "Sort",
 		other: "Other",
 		q: "Search"
 	};
+	var NOT_FACETS = new Set([
+		"p",
+		"page",
+		"sort"
+	]);
 	function activeFacets(search) {
 		const out = [];
 		for (const [key, value] of new URLSearchParams(search)) {
-			if (key === "p" || key === "page" || !value) continue;
+			if (NOT_FACETS.has(key) || !value) continue;
 			out.push({
 				key,
 				value,
@@ -80,37 +154,301 @@
 		}
 		return out;
 	}
-	function urlWithoutFacet(href, key, value) {
-		const url = new URL(href);
-		const kept = [...url.searchParams.entries()].filter(([k, v]) => !(k === key && v === value));
-		url.search = new URLSearchParams(kept).toString();
+	function firstPage(url) {
 		url.searchParams.delete("p");
 		url.searchParams.delete("page");
 		return url.toString();
 	}
-	var CACHE_PREFIX = "bat:links:";
-	var CACHE_TTL_MS = 6048e5;
-	var MAX_CONCURRENT = 4;
-	function readCache(slug) {
+	function urlWithoutFacet(href, key, value) {
+		const url = new URL(href);
+		const kept = [...url.searchParams].filter(([k, v]) => !(k === key && v === value));
+		url.search = new URLSearchParams(kept).toString();
+		return firstPage(url);
+	}
+	function urlWithSort(href, sort) {
+		const url = new URL(href);
+		if (sort) url.searchParams.set("sort", sort);
+		else url.searchParams.delete("sort");
+		return firstPage(url);
+	}
+	var FILTER_KEY = "bat:filter";
+	var COMPACT_KEY = "bat:compact";
+	var SORTS = [
+		["", "Rank"],
+		["likes", "Likes"],
+		["popular", "Popular"],
+		["addeddate", "Added"],
+		["views", "Views"]
+	];
+	function el(tag, props = {}, children = []) {
+		const node = Object.assign(document.createElement(tag), props);
+		node.append(...children);
+		return node;
+	}
+	function readStore(store, key) {
 		try {
-			const raw = localStorage.getItem(CACHE_PREFIX + slug);
-			if (!raw) return null;
-			const entry = JSON.parse(raw);
-			if (Date.now() - entry.t > CACHE_TTL_MS) {
-				localStorage.removeItem(CACHE_PREFIX + slug);
-				return null;
-			}
-			return entry.l;
+			return window[store].getItem(key);
 		} catch {
 			return null;
 		}
 	}
-	function writeCache(slug, links) {
+	function writeStore(store, key, value) {
 		try {
-			localStorage.setItem(CACHE_PREFIX + slug, JSON.stringify({
-				t: Date.now(),
-				l: links
+			window[store].setItem(key, value);
+		} catch {}
+	}
+	function navigate(href) {
+		const router = window.next?.router;
+		const url = new URL(href);
+		if (router?.push) router.push(url.pathname + url.search);
+		else location.assign(href);
+	}
+	var panel = () => document.querySelector("[data-testid=\"app-filter-bar\"]");
+	function siteNav() {
+		return document.querySelector("[data-testid=\"app-filter-bar-wrapper\"]")?.closest("nav") ?? null;
+	}
+	var current = null;
+	function setPanelOpen(open) {
+		document.documentElement.classList.toggle("bat-panel-open", open);
+		current?.button.setAttribute("aria-expanded", String(open));
+	}
+	function closePanel() {
+		setPanelOpen(false);
+	}
+	var isOpen = () => document.documentElement.classList.contains("bat-panel-open");
+	document.addEventListener("click", (event) => {
+		if (!isOpen() || !current) return;
+		const path = event.composedPath();
+		const nav = siteNav();
+		const outside = !path.includes(current.bar) && !(nav && path.includes(nav));
+		const collapsed = path.some((n) => n instanceof Element && n.getAttribute("aria-label") === "Hide all filters");
+		if (outside || collapsed) closePanel();
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key === "Escape") closePanel();
+		if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+		const target = event.target;
+		if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+		if (!current?.bar.isConnected) return;
+		event.preventDefault();
+		current.search.focus({ preventScroll: true });
+	});
+	function measure() {
+		const header = document.querySelector("header");
+		const top = header && getComputedStyle(header).position === "sticky" ? header.offsetHeight : 0;
+		document.documentElement.style.setProperty("--bat-top", `${top}px`);
+	}
+	window.addEventListener("resize", measure, { passive: true });
+	function revealPanel(bar) {
+		setPanelOpen(true);
+		const target = panel();
+		if (!target) return;
+		const offset = (document.querySelector("header")?.offsetHeight ?? 0) + bar.offsetHeight + 10;
+		const rect = target.getBoundingClientRect();
+		if (rect.top < offset || rect.top > window.innerHeight) window.scrollBy({
+			top: rect.top - offset,
+			behavior: "smooth"
+		});
+	}
+	function openPanel(bar) {
+		if (panel()) {
+			revealPanel(bar);
+			return;
+		}
+		document.querySelector("[data-testid=\"popular-filters\"] button[aria-label=\"Show all filters\"]")?.click();
+		let tries = 0;
+		const timer = window.setInterval(() => {
+			if (!panel() && ++tries <= 40) return;
+			clearInterval(timer);
+			if (panel()) revealPanel(bar);
+		}, 50);
+	}
+	function mountFilterBar(nav, onChange) {
+		const filter = restoreFilter(readStore("sessionStorage", FILTER_KEY));
+		const search = el("input", {
+			type: "search",
+			className: "bat-search",
+			placeholder: "Filter this page…  ( / )",
+			title: "Words that must all appear; prefix a word with - to exclude it",
+			ariaLabel: "Filter apps on this page"
+		});
+		const likes = (placeholder, label) => el("input", {
+			type: "number",
+			min: "0",
+			placeholder,
+			ariaLabel: label
+		});
+		const minLikes = likes("min", "Minimum likes");
+		const maxLikes = likes("max", "Maximum likes");
+		const toggle = (text) => el("button", {
+			type: "button",
+			className: "bat-toggle",
+			textContent: text
+		});
+		const site = toggle("Has website");
+		const source = toggle("Has source");
+		const view = toggle("Compact");
+		view.hidden = true;
+		const sort = el("select", {
+			className: "bat-sort",
+			ariaLabel: "Sort apps"
+		}, SORTS.map(([value, label]) => el("option", {
+			value,
+			textContent: `Sort: ${label}`
+		})));
+		const reset = el("button", {
+			type: "button",
+			className: "bat-reset",
+			textContent: "Reset"
+		});
+		const filtersBtn = el("button", {
+			type: "button",
+			className: "bat-filters-btn",
+			textContent: "Filters",
+			title: "Show or hide the site’s filter panel"
+		});
+		filtersBtn.setAttribute("aria-expanded", String(isOpen()));
+		const count = el("span", { className: "bat-count" });
+		const chips = el("div", { className: "bat-chips" });
+		const bar = el("div", { className: "bat-bar" }, [
+			search,
+			el("div", { className: "bat-tools" }, [
+				el("span", { className: "bat-likes" }, [
+					minLikes,
+					el("span", { textContent: "–" }),
+					maxLikes
+				]),
+				site,
+				source,
+				sort,
+				view,
+				reset
+			]),
+			filtersBtn,
+			count,
+			chips
+		]);
+		function paint() {
+			search.value = filter.query;
+			minLikes.value = filter.minLikes ? String(filter.minLikes) : "";
+			maxLikes.value = Number.isNaN(filter.maxLikes) ? "" : String(filter.maxLikes);
+			site.setAttribute("aria-pressed", String(filter.needsOfficial));
+			source.setAttribute("aria-pressed", String(filter.needsSource));
+		}
+		function commit() {
+			reset.hidden = !isFilterActive(filter);
+			writeStore("sessionStorage", FILTER_KEY, JSON.stringify(filter));
+			onChange();
+		}
+		let debounce = 0;
+		search.addEventListener("input", () => {
+			clearTimeout(debounce);
+			debounce = window.setTimeout(() => {
+				filter.query = search.value.trim();
+				commit();
+			}, 140);
+		});
+		const readLikes = () => {
+			filter.minLikes = Number(minLikes.value) || 0;
+			filter.maxLikes = maxLikes.value === "" ? NaN : Number(maxLikes.value);
+			commit();
+		};
+		minLikes.addEventListener("input", readLikes);
+		maxLikes.addEventListener("input", readLikes);
+		const wire = (node, key) => {
+			node.addEventListener("click", () => {
+				filter[key] = !filter[key];
+				paint();
+				commit();
+			});
+		};
+		wire(site, "needsOfficial");
+		wire(source, "needsSource");
+		reset.addEventListener("click", () => {
+			clearTimeout(debounce);
+			Object.assign(filter, EMPTY_FILTER);
+			paint();
+			commit();
+		});
+		sort.addEventListener("change", () => navigate(urlWithSort(location.href, sort.value)));
+		filtersBtn.addEventListener("click", () => {
+			if (isOpen() && panel()) closePanel();
+			else openPanel(bar);
+		});
+		const siteViewButton = (name) => document.querySelector(`button[aria-label="${name} view"]`);
+		let attempts = 0;
+		function syncView() {
+			const compact = siteViewButton("Compact");
+			view.hidden = !compact;
+			if (!compact) return;
+			const wanted = readStore("localStorage", COMPACT_KEY) === "1";
+			const pressed = compact.getAttribute("aria-pressed") === "true";
+			view.setAttribute("aria-pressed", String(pressed));
+			if (wanted && !pressed && attempts < 5) {
+				attempts++;
+				compact.click();
+				window.setTimeout(syncView, 600);
+			}
+		}
+		view.addEventListener("click", () => {
+			const compact = view.getAttribute("aria-pressed") !== "true";
+			writeStore("localStorage", COMPACT_KEY, compact ? "1" : "0");
+			view.setAttribute("aria-pressed", String(compact));
+			siteViewButton(compact ? "Compact" : "Expanded")?.click();
+		});
+		function refresh() {
+			attempts = 0;
+			sort.value = new URLSearchParams(location.search).get("sort") ?? "";
+			chips.replaceChildren(...activeFacets(location.search).map((facet) => {
+				const link = el("a", {
+					className: "bat-facet",
+					href: urlWithoutFacet(location.href, facet.key, facet.value),
+					title: `Remove ${facet.label}: ${facet.value}`
+				}, [el("b", { textContent: facet.label }), facet.value]);
+				link.addEventListener("click", (event) => {
+					if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+					event.preventDefault();
+					navigate(link.href);
+				});
+				return link;
 			}));
+		}
+		nav.before(bar);
+		current = {
+			bar,
+			search,
+			button: filtersBtn
+		};
+		paint();
+		reset.hidden = !isFilterActive(filter);
+		refresh();
+		measure();
+		return {
+			element: bar,
+			filter,
+			refresh,
+			syncView,
+			setCount: (text, filtering) => {
+				if (count.textContent !== text) count.textContent = text;
+				count.toggleAttribute("data-filtering", filtering);
+			}
+		};
+	}
+	var CACHE_PREFIX = "bat:v2:";
+	var OLD_PREFIX = "bat:links:";
+	var CACHE_TTL_MS = 6048e5;
+	var MAX_CONCURRENT = 4;
+	function readCache(key) {
+		try {
+			const entry = JSON.parse(localStorage.getItem(key) ?? "");
+			return Date.now() - entry.t <= CACHE_TTL_MS && Array.isArray(entry.d.links) ? entry.d : null;
+		} catch {
+			return null;
+		}
+	}
+	function pruneCache() {
+		try {
+			for (const key of Object.keys(localStorage)) if (key.startsWith(OLD_PREFIX) || key.startsWith(CACHE_PREFIX) && !readCache(key)) localStorage.removeItem(key);
 		} catch {}
 	}
 	var inflight = new Map();
@@ -122,33 +460,42 @@
 			queue.shift()();
 		}
 	}
-	async function fetchLinks(slug) {
-		const res = await fetch(`/software/${slug}/about/`, {
-			headers: { RSC: "1" },
-			credentials: "same-origin"
-		});
-		if (!res.ok) throw new Error(`${res.status} for ${slug}`);
-		return extractLinks(await res.text());
+	async function fetchApp(slug) {
+		try {
+			const res = await fetch(`/software/${slug}/about/`, {
+				headers: { RSC: "1" },
+				signal: AbortSignal.timeout(2e4)
+			});
+			const data = res.ok ? parseAbout(await res.text()) : null;
+			if (data) try {
+				localStorage.setItem(CACHE_PREFIX + slug, JSON.stringify({
+					t: Date.now(),
+					d: data
+				}));
+			} catch {}
+			return data;
+		} catch {
+			return null;
+		}
 	}
-	function getLinks(slug) {
-		const cached = readCache(slug);
+	function getApp(slug) {
+		const cached = readCache(CACHE_PREFIX + slug);
 		if (cached) return Promise.resolve(cached);
-		const existing = inflight.get(slug);
-		if (existing) return existing;
-		const promise = new Promise((resolve) => {
-			queue.push(() => {
-				fetchLinks(slug).then((links) => {
-					writeCache(slug, links);
-					resolve(links);
-				}).catch(() => resolve([])).finally(() => {
-					running--;
-					inflight.delete(slug);
-					pump();
+		let promise = inflight.get(slug);
+		if (!promise) {
+			promise = new Promise((resolve) => {
+				queue.push(() => {
+					fetchApp(slug).then((data) => {
+						running--;
+						inflight.delete(slug);
+						resolve(data);
+						pump();
+					});
 				});
 			});
+			inflight.set(slug, promise);
 			pump();
-		});
-		inflight.set(slug, promise);
+		}
 		return promise;
 	}
 	var TYPE_ORDER = [
@@ -161,244 +508,63 @@
 		if (link.type === "Official") return "Website";
 		return link.name.replace(/\s*(App\s*)?Store\b/i, "").replace(/\s*Repository\b/i, "").replace(/\s*Platform\b/i, "").trim() || link.name;
 	}
-	function renderLinkRow(links) {
-		const row = document.createElement("div");
-		row.className = "bat-links";
-		if (!links.length) {
-			row.classList.add("bat-links-empty");
-			row.textContent = "No external links listed";
-			return row;
-		}
-		const sorted = [...links].sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type));
-		for (const link of sorted) {
-			const a = document.createElement("a");
-			a.className = `bat-chip bat-chip-${link.type.toLowerCase()}`;
-			a.href = link.url;
-			a.target = "_blank";
-			a.rel = "nofollow noopener noreferrer";
-			a.title = `${link.name} — ${link.url}`;
-			a.textContent = shortLabel(link);
-			row.append(a);
-		}
-		return row;
-	}
-	function el(tag, props = {}, children = []) {
-		const node = Object.assign(document.createElement(tag), props);
-		node.append(...children);
+	function row(state = "") {
+		const node = document.createElement("div");
+		node.className = state ? `bat-links bat-links-${state}` : "bat-links";
 		return node;
 	}
-	function panelExists() {
-		return Boolean(document.querySelector("[data-testid=\"app-filter-bar\"]"));
+	function button(text, onClick) {
+		const node = document.createElement("button");
+		node.type = "button";
+		node.className = "bat-chip bat-chip-button";
+		node.textContent = text;
+		node.addEventListener("click", onClick);
+		return node;
 	}
-	function expandSitePanel() {
-		const btn = document.querySelector("[data-testid=\"popular-filters\"] button[aria-label=\"Show all filters\"]") ?? document.querySelector("[data-testid=\"popular-filters\"] button") ?? document.querySelector("button[aria-label=\"Show all filters\"]");
-		if (btn) {
-			btn.click();
-			return;
+	function chip(link, data) {
+		const a = document.createElement("a");
+		a.className = `bat-chip bat-chip-${link.type.toLowerCase()}`;
+		a.href = link.url;
+		a.target = "_blank";
+		a.rel = "nofollow noopener noreferrer";
+		a.title = `${link.name} — ${link.url}`;
+		a.textContent = shortLabel(link);
+		if (data.repo && link.type === "Source" && /\/\/(www\.)?github\.com\//i.test(link.url)) {
+			const { text, stale } = repoNote(data.repo, Date.now());
+			const note = document.createElement("span");
+			note.className = stale ? "bat-note bat-note-stale" : "bat-note";
+			note.textContent = text;
+			a.append(note);
+			const day = new Date(data.repo.pushedAt).toISOString().slice(0, 10);
+			a.title += `\nLast push ${day}${data.repo.archived ? ", repository archived" : ""}`;
 		}
-		document.querySelector("[data-testid=\"app-filter-bar-wrapper\"] span.cursor-pointer")?.click();
+		return a;
 	}
-	var STORE = "bat:filter";
-	function loadFilter() {
-		try {
-			const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "");
-			return {
-				...EMPTY_FILTER,
-				...saved,
-				maxLikes: saved.maxLikes ?? NaN
-			};
-		} catch {
-			return { ...EMPTY_FILTER };
+	var pendingRow = () => row("pending");
+	function failedRow(retry) {
+		const node = row("failed");
+		node.append(button("Links unavailable — retry", retry));
+		return node;
+	}
+	function linkRow(data) {
+		if (!data.links.length) {
+			const node = row("empty");
+			node.textContent = "No external links listed";
+			return node;
 		}
-	}
-	function saveFilter(filter) {
-		try {
-			sessionStorage.setItem(STORE, JSON.stringify(filter));
-		} catch {}
-	}
-	var currentBar = null;
-	var currentFiltersBtn = null;
-	function closePanel() {
-		document.documentElement.classList.remove("bat-panel-open");
-		currentFiltersBtn?.setAttribute("aria-expanded", "false");
-	}
-	document.addEventListener("click", (event) => {
-		if (!document.documentElement.classList.contains("bat-panel-open")) return;
-		const target = event.target;
-		if (currentBar?.contains(target)) return;
-		if ((document.querySelector("[data-testid=\"app-filter-bar-wrapper\"]")?.closest("nav"))?.contains(target)) {
-			if (target.closest?.("button[aria-label=\"Hide all filters\"], [role=\"button\"][aria-label=\"Hide all filters\"], span.cursor-pointer")) closePanel();
-			return;
-		}
-		closePanel();
-	});
-	document.addEventListener("keydown", (event) => {
-		if (event.key === "Escape") closePanel();
-	});
-	function measure() {
-		const header = document.querySelector("header");
-		const top = header && getComputedStyle(header).position === "sticky" ? header.offsetHeight : 0;
-		document.documentElement.style.setProperty("--bat-top", `${top}px`);
-	}
-	window.addEventListener("resize", measure, { passive: true });
-	function mountFilterBar(nav, hooks) {
-		const filter = loadFilter();
-		const search = el("input", {
-			type: "search",
-			className: "bat-search",
-			placeholder: "Filter these apps by name or description…"
-		});
-		const minLikes = el("input", {
-			type: "number",
-			min: "0",
-			placeholder: "min"
-		});
-		const maxLikes = el("input", {
-			type: "number",
-			min: "0",
-			placeholder: "max"
-		});
-		search.setAttribute("aria-label", "Filter apps on this page");
-		minLikes.setAttribute("aria-label", "Minimum likes");
-		maxLikes.setAttribute("aria-label", "Maximum likes");
-		search.value = filter.query;
-		minLikes.value = filter.minLikes ? String(filter.minLikes) : "";
-		maxLikes.value = Number.isNaN(filter.maxLikes) ? "" : String(filter.maxLikes);
-		const srcToggle = el("button", {
-			type: "button",
-			className: "bat-toggle",
-			textContent: "Has source"
-		});
-		const siteToggle = el("button", {
-			type: "button",
-			className: "bat-toggle",
-			textContent: "Has website"
-		});
-		srcToggle.setAttribute("aria-pressed", String(filter.needsSource));
-		siteToggle.setAttribute("aria-pressed", String(filter.needsOfficial));
-		const filtersBtn = el("button", {
-			type: "button",
-			className: "bat-filters-btn",
-			textContent: "Filters"
-		});
-		filtersBtn.setAttribute("aria-expanded", "false");
-		filtersBtn.setAttribute("aria-label", "Toggle site filters panel");
-		currentFiltersBtn = filtersBtn;
-		const reset = el("button", {
-			type: "button",
-			className: "bat-reset",
-			textContent: "Reset",
-			hidden: true
-		});
-		const count = el("span", { className: "bat-count" });
-		const chips = el("div", { className: "bat-chips" });
-		const bar = el("div", { className: "bat-bar" }, [
-			search,
-			el("span", { className: "bat-likes" }, [
-				minLikes,
-				el("span", { textContent: "–" }),
-				maxLikes
-			]),
-			siteToggle,
-			srcToggle,
-			filtersBtn,
-			reset,
-			count,
-			chips
-		]);
-		function sync() {
-			reset.hidden = !isFilterActive(filter);
-			saveFilter(filter);
-			hooks.apply(filter);
-		}
-		let debounce = 0;
-		search.addEventListener("input", () => {
-			clearTimeout(debounce);
-			debounce = window.setTimeout(() => {
-				filter.query = search.value.trim();
-				sync();
-			}, 140);
-		});
-		const readLikes = () => {
-			filter.minLikes = Number(minLikes.value) || 0;
-			filter.maxLikes = maxLikes.value === "" ? NaN : Number(maxLikes.value);
-			sync();
-		};
-		minLikes.addEventListener("input", readLikes);
-		maxLikes.addEventListener("input", readLikes);
-		function wireToggle(button, key) {
-			button.addEventListener("click", () => {
-				filter[key] = !filter[key];
-				button.setAttribute("aria-pressed", String(filter[key]));
-				if (filter[key]) hooks.requestAllLinks();
-				sync();
+		const node = row();
+		const sorted = data.links.toSorted((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type));
+		const social = sorted.filter((l) => l.type === "Social");
+		const folded = social.length > 1 ? social : [];
+		for (const link of sorted) if (!folded.includes(link)) node.append(chip(link, data));
+		if (folded.length) {
+			const more = button(`+${folded.length} social`, () => {
+				more.replaceWith(...folded.map((link) => chip(link, data)));
 			});
+			more.title = folded.map((l) => l.name).join(", ");
+			node.append(more);
 		}
-		wireToggle(srcToggle, "needsSource");
-		wireToggle(siteToggle, "needsOfficial");
-		reset.addEventListener("click", () => {
-			Object.assign(filter, EMPTY_FILTER);
-			search.value = "";
-			minLikes.value = "";
-			maxLikes.value = "";
-			for (const [button, key] of [[srcToggle, "needsSource"], [siteToggle, "needsOfficial"]]) {
-				filter[key] = false;
-				button.setAttribute("aria-pressed", "false");
-			}
-			sync();
-		});
-		function revealPanel() {
-			document.documentElement.classList.add("bat-panel-open");
-			filtersBtn.setAttribute("aria-expanded", "true");
-			const panel = document.querySelector("[data-testid=\"app-filter-bar\"]");
-			if (!panel) return;
-			const offset = (Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bat-top")) || 0) + bar.offsetHeight + 10;
-			const rect = panel.getBoundingClientRect();
-			if (rect.top < offset || rect.top > window.innerHeight) {
-				panel.scrollIntoView({
-					block: "start",
-					behavior: "smooth"
-				});
-				window.scrollBy({
-					top: -offset,
-					behavior: "smooth"
-				});
-			}
-		}
-		filtersBtn.addEventListener("click", (event) => {
-			event.stopPropagation();
-			if (document.documentElement.classList.contains("bat-panel-open") && panelExists()) {
-				closePanel();
-				return;
-			}
-			if (panelExists()) {
-				revealPanel();
-				return;
-			}
-			expandSitePanel();
-			let tries = 0;
-			const timer = window.setInterval(() => {
-				if (panelExists() || ++tries > 20) {
-					clearInterval(timer);
-					if (panelExists()) revealPanel();
-				}
-			}, 50);
-		});
-		for (const facet of activeFacets(location.search)) chips.append(el("a", {
-			className: "bat-facet",
-			href: urlWithoutFacet(location.href, facet.key, facet.value),
-			title: `Remove ${facet.label}: ${facet.value}`
-		}, [el("b", { textContent: facet.label }), document.createTextNode(facet.value)]));
-		nav.parentElement?.insertBefore(bar, nav);
-		currentBar = bar;
-		measure();
-		sync();
-		return {
-			element: bar,
-			setCount: (text) => {
-				count.textContent = text;
-			}
-		};
+		return node;
 	}
 	var CSS = `
 :root { --bat-top: 58px; }
@@ -464,12 +630,23 @@
   border-color: var(--gray300, #ccc);
 }
 .bat-chip-social::before { content: "\\1F4AC"; }
+.bat-chip-button {
+  cursor: pointer;
+  font-family: inherit;
+  background: transparent;
+  color: var(--meta, #888);
+  border: 1px dashed var(--gray300, #ccc);
+}
+.bat-note { font-size: 0.9em; font-weight: 400; opacity: 0.7; }
+.bat-note::before { content: "\\00B7  "; }
+.bat-note-stale { opacity: 1; font-weight: 600; color: #d97706; }
 
 /* ----------- pinned compact filter bar -----------
    Everything below is keyed off the site's own data-testid attributes rather
    than classes added from JS: React owns className on these nodes and wipes
    anything this script adds on its next re-render. */
-html.bat-on:not(.bat-panel-open) nav:has(> [data-testid="app-filter-bar-wrapper"]) {
+html.bat-on:not(.bat-panel-open) nav:has(> [data-testid="app-filter-bar-wrapper"]),
+html.bat-on nav:has(> [data-testid="app-filter-bar-wrapper"]):not(:has([data-testid="app-filter-bar"])) {
   display: none !important;
 }
 html.bat-on.bat-panel-open nav:has(> [data-testid="app-filter-bar-wrapper"]) {
@@ -492,11 +669,14 @@ html.bat-on [data-testid="app-filter-bar-wrapper"] { display: none !important; }
   border: 1px solid var(--gray300, #d8dde3);
   border-radius: 12px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07);
-  margin: 0 0 10px;
+  margin: 8px 0 10px;
   font-size: 14px;
   color: var(--mainFg, #222);
 }
+.bat-tools { display: contents; }
+.bat-bar [hidden] { display: none; }
 .bat-bar input,
+.bat-bar select,
 .bat-bar button {
   font: inherit;
   color: inherit;
@@ -508,6 +688,7 @@ html.bat-on [data-testid="app-filter-bar-wrapper"] { display: none !important; }
   box-sizing: border-box;
 }
 .bat-bar input:focus-visible,
+.bat-bar select:focus-visible,
 .bat-bar button:focus-visible { outline: 2px solid var(--linkColor, #0b6fb8); outline-offset: 1px; }
 .bat-search { flex: 1 1 190px; min-width: 130px; }
 .bat-likes { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -516,6 +697,9 @@ html.bat-on [data-testid="app-filter-bar-wrapper"] { display: none !important; }
 .bat-likes span { color: var(--meta, #888); }
 
 .bat-toggle { cursor: pointer; white-space: nowrap; }
+.bat-bar .bat-sort { cursor: pointer; padding: 0 4px; }
+/* Options don't inherit the theme on their own in every browser. */
+.bat-sort option { background: var(--mainBg, #fff); color: var(--mainFg, #222); }
 /* Fixed colours on purpose: --linkColor is a pale blue in dark mode, so white
    text on it was unreadable. This pair works against either theme. */
 .bat-toggle[aria-pressed="true"] {
@@ -579,31 +763,40 @@ html.bat-on:not(.bat-panel-open) [data-testid="app-filter-bar"] { display: none 
 }
 .bat-theme:hover { background: rgba(255, 255, 255, 0.16); }
 
+/* Phones: two rows. The second scrolls sideways, so the pinned bar stays short. */
 @media (max-width: 640px) {
-  .bat-bar { gap: 6px; padding: 6px 10px; border-radius: 10px; }
+  .bat-bar { gap: 6px; padding: 6px 8px; border-radius: 10px; }
   /* 16px or iOS zooms the whole page in when the field is focused. */
-  .bat-bar input { font-size: 16px; }
-  .bat-bar input, .bat-bar button { height: 34px; }
-  .bat-search { flex-basis: 100%; min-width: 0; }
-  .bat-likes { flex: 1 1 130px; }
-  .bat-likes input { width: 100%; min-width: 0; }
-  .bat-toggle, .bat-filters-btn { flex: 1 1 auto; }
-  .bat-count { margin-left: 0; width: 100%; text-align: right; }
+  .bat-bar input, .bat-bar select { font-size: 16px; }
+  .bat-bar input, .bat-bar select, .bat-bar button { height: 34px; }
+  .bat-search { flex: 1 1 0; min-width: 0; }
+  .bat-tools {
+    display: flex;
+    order: 1;
+    width: 100%;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bat-tools > * { flex: none; }
+  .bat-likes input { width: 58px; }
+  .bat-count { order: 2; margin-left: 0; width: 100%; text-align: right; }
+  .bat-count:not([data-filtering]) { display: none; }
+  .bat-chips { order: 3; }
 }
 `;
-	var bar = null;
+	var states = new WeakMap();
 	var cards = [];
-	var filter = { ...EMPTY_FILTER };
-	var lastUrl = location.href;
-	function injectStyles() {
-		if (document.getElementById("bat-style")) return;
-		const style = document.createElement("style");
-		style.id = "bat-style";
-		style.textContent = CSS;
-		(document.head ?? document.documentElement).append(style);
-	}
-	function currentTheme() {
-		return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+	var bar = null;
+	var url = location.href;
+	var path = location.pathname;
+	var isDark = () => document.documentElement.dataset.theme === "dark";
+	function paintTheme() {
+		const button = document.querySelector(".bat-theme");
+		if (!button) return;
+		button.textContent = isDark() ? "☀" : "☾";
+		button.title = isDark() ? "Switch to light mode" : "Switch to dark mode";
+		button.setAttribute("aria-label", button.title);
 	}
 	function mountThemeButton() {
 		const menuButton = document.querySelector("button[aria-label=\"Open page menu\"]");
@@ -611,172 +804,143 @@ html.bat-on:not(.bat-panel-open) [data-testid="app-filter-bar"] { display: none 
 		const button = document.createElement("button");
 		button.type = "button";
 		button.className = "bat-theme";
-		const paint = () => {
-			const dark = currentTheme() === "dark";
-			button.textContent = dark ? "☀" : "☾";
-			button.title = dark ? "Switch to light mode" : "Switch to dark mode";
-			button.setAttribute("aria-label", button.title);
-		};
-		paint();
 		button.addEventListener("click", () => {
-			const next = currentTheme() === "dark" ? "light" : "dark";
+			const next = isDark() ? "light" : "dark";
 			document.documentElement.dataset.theme = next;
 			try {
 				localStorage.setItem("theme", next);
 			} catch {}
-			paint();
-		});
-		new MutationObserver(paint).observe(document.documentElement, {
-			attributes: true,
-			attributeFilter: ["data-theme"]
 		});
 		(menuButton.parentElement ?? menuButton).before(button);
+		paintTheme();
+	}
+	function findCards() {
+		const found = new Set();
+		for (const info of document.querySelectorAll("[data-testid=\"main-app-info\"]")) {
+			const card = info.closest("li[data-testid^=\"item-\"], article");
+			if (card) found.add(card);
+		}
+		return [...found];
+	}
+	var infoOf = (card) => card.querySelector("[data-testid=\"main-app-info\"]") ?? card;
+	function readCard(el) {
+		const text = [...infoOf(el).children, ...el.querySelectorAll("[data-testid=\"platform-row\"], [data-testid=\"lp-row\"]")].filter((node) => !node.classList.contains("bat-links")).map((node) => node.textContent).join(" ");
+		return {
+			title: el.querySelector("h2")?.textContent?.trim() ?? "",
+			description: text,
+			likes: parseLikes(el.querySelector("#like-button-container")?.textContent)
+		};
+	}
+	function paint(card, state) {
+		card.querySelector(".bat-links")?.remove();
+		let row = null;
+		if (state.loading) row = pendingRow();
+		else if (state.app) row = linkRow(state.app);
+		else if (state.app === null) row = failedRow(() => void load(card, true));
+		if (row) infoOf(card).append(row);
+	}
+	async function load(card, retry = false) {
+		const state = states.get(card);
+		if (!state || state.loading || state.app !== void 0 && !retry) return;
+		state.loading = true;
+		paint(card, state);
+		const app = await getApp(state.slug);
+		if (states.get(card) !== state) return;
+		state.loading = false;
+		state.app = app;
+		state.data.links = app?.links;
+		paint(card, state);
+		applyFilter();
 	}
 	var observer = new IntersectionObserver((entries) => {
 		for (const entry of entries) {
 			if (!entry.isIntersecting) continue;
 			observer.unobserve(entry.target);
-			const card = cards.find((c) => c.el === entry.target);
-			if (card) loadLinks(card);
+			load(entry.target);
 		}
 	}, { rootMargin: "300px 0px" });
-	async function loadLinks(card) {
-		const host = card.el.querySelector("[data-testid=\"main-app-info\"]") ?? card.el;
-		if (card.data.links) {
-			if (!card.el.querySelector(".bat-links")) host.append(renderLinkRow(card.data.links));
-			return;
-		}
-		let placeholder = card.el.querySelector(".bat-links");
-		if (!placeholder) {
-			placeholder = document.createElement("div");
-			placeholder.className = "bat-links bat-links-pending";
-			host.append(placeholder);
-		}
-		const links = await getLinks(card.slug);
-		card.data.links = links;
-		if (placeholder.isConnected) placeholder.replaceWith(renderLinkRow(links));
-		else host.append(renderLinkRow(links));
-		applyFilter();
-	}
-	function cardSlug(el) {
-		return slugFromHref(el.querySelector("a[href*=\"/software/\"]")?.getAttribute("href"));
-	}
-	function isStale(el) {
-		const slug = cardSlug(el);
-		return Boolean(slug) && el.dataset.bat !== slug;
-	}
-	function readCard(el) {
-		const slug = cardSlug(el);
-		if (!slug) return null;
-		const info = el.querySelector("[data-testid=\"main-app-info\"]");
-		const platforms = el.querySelector("[data-testid=\"platform-row\"]");
-		const likesText = el.querySelector("#like-button-container")?.textContent ?? /\d[\d,]*\s+likes?/.exec(info?.textContent ?? "")?.[0];
-		return {
-			el,
-			slug,
-			data: {
-				title: el.querySelector("h2")?.textContent?.trim() ?? "",
-				description: `${info?.textContent ?? ""} ${platforms?.textContent ?? ""}`,
-				likes: parseLikes(likesText)
-			}
-		};
-	}
 	function scanCards() {
-		const previous = cards;
-		cards = [];
-		for (const el of document.querySelectorAll("[data-testid^=\"item-\"]")) {
-			const card = readCard(el);
-			if (!card) continue;
-			if (el.dataset.bat === card.slug) {
-				cards.push(previous.find((c) => c.el === el) ?? card);
-				continue;
-			}
-			el.querySelector(".bat-links")?.remove();
-			el.dataset.bat = card.slug;
-			cards.push(card);
-			observer.observe(el);
-		}
-	}
-	function requestAllLinks() {
-		for (const card of cards) loadLinks(card);
+		cards = findCards().filter((card) => {
+			const slug = slugFromHref(card.querySelector("a[href*=\"/software/\"]")?.getAttribute("href"));
+			if (!slug) return false;
+			const state = states.get(card);
+			if (state?.slug !== slug) {
+				card.querySelector(".bat-links")?.remove();
+				states.set(card, {
+					slug,
+					data: readCard(card),
+					loading: false
+				});
+				observer.observe(card);
+			} else if (!card.querySelector(".bat-links")) paint(card, state);
+			return true;
+		});
 	}
 	function siteCount() {
-		const wrapper = document.querySelector("[data-testid=\"app-filter-bar-wrapper\"]");
-		if (!wrapper) return "";
-		for (const span of wrapper.querySelectorAll("span")) {
+		for (const span of document.querySelectorAll("[data-testid=\"app-filter-bar-wrapper\"] span")) {
 			if (span.children.length) continue;
-			const text = span.textContent?.trim() ?? "";
-			const m = /^(\d[\d,]*(\s*\/\s*\d[\d,]*)*)(\s+apps?)?$/.exec(text);
-			if (m) return m[3] ? text.replace(/\s+/g, " ") : `${m[1]} apps`;
+			const m = /^(\d[\d,]*(?:\s*\/\s*\d[\d,]*)*)(?:\s+apps?)?$/.exec(span.textContent?.trim() ?? "");
+			if (m) return `${m[1].replace(/\d+/g, (n) => Number(n).toLocaleString("en-US"))} apps`;
 		}
 		return "";
 	}
 	function applyFilter() {
+		const filter = bar?.filter ?? EMPTY_FILTER;
 		let visible = 0;
 		for (const card of cards) {
-			const show = matchesFilter(card.data, filter);
-			card.el.toggleAttribute("data-bat-hide", !show);
+			const state = states.get(card);
+			const show = !state || matchesFilter(state.data, filter);
+			card.toggleAttribute("data-bat-hide", !show);
 			if (show) visible++;
+			if (filter.needsSource || filter.needsOfficial) load(card);
 		}
 		const filtering = isFilterActive(filter);
-		bar?.setCount(filtering ? `${visible} of ${cards.length} on this page` : siteCount());
-		let note = document.querySelector(".bat-empty-note");
-		if (filtering && visible === 0 && cards.length) {
-			if (!note) {
-				note = document.createElement("div");
-				note.className = "bat-empty-note";
-				note.textContent = "No app on this page matches — try the Filters panel to search the whole site.";
-				bar?.element.after(note);
-			}
-		} else note?.remove();
-	}
-	function boot() {
-		mountThemeButton();
-		const nav = document.querySelector("[data-testid=\"app-filter-bar-wrapper\"]")?.closest("nav");
-		if (nav && (!bar || !bar.element.isConnected)) {
-			filter = { ...EMPTY_FILTER };
-			bar = mountFilterBar(nav, {
-				apply: (next) => {
-					filter = next;
-					applyFilter();
-				},
-				requestAllLinks
-			});
-			document.documentElement.classList.add("bat-on");
+		bar?.setCount(filtering ? `${visible} of ${cards.length} on this page` : siteCount(), filtering);
+		const note = document.querySelector(".bat-empty-note");
+		if (!(bar && filtering && cards.length && !visible)) note?.remove();
+		else if (!note) {
+			const empty = document.createElement("div");
+			empty.className = "bat-empty-note";
+			empty.textContent = "No app on this page matches — try the Filters panel to search the whole site.";
+			bar.element.after(empty);
 		}
+	}
+	function sync() {
+		if (location.href !== url) {
+			url = location.href;
+			if (location.pathname !== path) closePanel();
+			path = location.pathname;
+			bar?.refresh();
+		}
+		mountThemeButton();
+		const nav = siteNav();
+		if (!nav || !bar?.element.isConnected) {
+			bar?.element.remove();
+			bar = nav ? mountFilterBar(nav, applyFilter) : null;
+		}
+		document.documentElement.classList.toggle("bat-on", Boolean(bar));
+		bar?.syncView();
 		scanCards();
-		if (filter.needsSource || filter.needsOfficial) requestAllLinks();
 		applyFilter();
 	}
-	function teardown() {
-		bar?.element.remove();
-		bar = null;
-		filter = { ...EMPTY_FILTER };
-		document.documentElement.classList.remove("bat-panel-open");
-		document.querySelector(".bat-empty-note")?.remove();
+	function start() {
+		const style = document.createElement("style");
+		style.textContent = CSS;
+		(document.head ?? document.documentElement).append(style);
+		pruneCache();
+		let scheduled = 0;
+		const schedule = () => {
+			scheduled ||= window.setTimeout(() => {
+				scheduled = 0;
+				sync();
+			}, 150);
+		};
+		new MutationObserver(schedule).observe(document.documentElement, {
+			childList: true,
+			subtree: true
+		});
+		new MutationObserver(paintTheme).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+		schedule();
 	}
-	function needsWork() {
-		if (location.href !== lastUrl) return true;
-		if (!bar || !bar.element.isConnected) return Boolean(document.querySelector("[data-testid=\"app-filter-bar-wrapper\"]"));
-		if (!document.querySelector(".bat-theme")) return Boolean(document.querySelector("button[aria-label=\"Open page menu\"]"));
-		return [...document.querySelectorAll("[data-testid^=\"item-\"]")].some(isStale);
-	}
-	var scheduled = 0;
-	function schedule() {
-		clearTimeout(scheduled);
-		scheduled = window.setTimeout(() => {
-			if (!needsWork()) return;
-			if (location.href !== lastUrl) {
-				lastUrl = location.href;
-				teardown();
-			}
-			boot();
-		}, 120);
-	}
-	injectStyles();
-	schedule();
-	new MutationObserver(schedule).observe(document.documentElement, {
-		childList: true,
-		subtree: true
-	});
+	start();
 })();

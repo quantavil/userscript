@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
 import { defineConfig, lazyPlugins } from "vite-plus";
 import monkey from "vite-plugin-monkey";
 
+const pkg = JSON.parse(readFileSync("./package.json", "utf-8"));
+const DIST_URL =
+  "https://raw.githubusercontent.com/quantavil/userscript/main/better-alternativeto/dist/better-alternativeto.user.js";
+
 export default defineConfig({
-  fmt: {},
+  fmt: { ignorePatterns: ["dist/**", "**/*.md"] },
   lint: {
+    ignorePatterns: ["dist/**"],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
     options: { typeAware: true, typeCheck: true },
@@ -16,13 +22,15 @@ export default defineConfig({
       userscript: {
         name: "Better AlternativeTo",
         namespace: "https://github.com/quantavil/userscript/",
-        version: "1.1.0",
-        description:
-          "Shows website/GitHub/app-store/social links straight on the cards, pins a compact filter bar with search + likes range, and puts dark mode in the header.",
-        author: "quantavil",
+        version: pkg.version,
+        description: pkg.description,
+        author: pkg.author,
         match: ["*://*.alternativeto.net/*"],
         grant: [],
-        license: "GPL-3.0-or-later",
+        noframes: true,
+        license: pkg.license,
+        downloadURL: DIST_URL,
+        updateURL: DIST_URL,
       },
     }),
   ]),

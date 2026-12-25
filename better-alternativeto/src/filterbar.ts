@@ -1,22 +1,36 @@
+/** The pinned bar: page filters, sort, view, and the disclosure for the site's facet panel. */
+
 import {
   EMPTY_FILTER,
   activeFacets,
   isFilterActive,
+  restoreFilter,
+  urlWithSort,
   urlWithoutFacet,
   type FilterState,
-} from './parse';
-
-export interface BarHooks {
-  /** Re-evaluate which cards are visible. */
-  apply(filter: FilterState): void;
-  /** The link toggles need every card's links, not just the ones scrolled into view. */
-  requestAllLinks(): void;
-}
+} from "./parse";
 
 export interface FilterBar {
-  setCount(text: string): void;
   element: HTMLElement;
+  /** Live: read it after `onChange`. */
+  filter: FilterState;
+  setCount(text: string, filtering: boolean): void;
+  /** Re-read the URL after a client-side navigation. */
+  refresh(): void;
+  /** Keep the view button and the remembered compact view in step with the site. */
+  syncView(): void;
 }
+
+const FILTER_KEY = "bat:filter";
+const COMPACT_KEY = "bat:compact";
+
+const SORTS: Array<[value: string, label: string]> = [
+  ["", "Rank"],
+  ["likes", "Likes"],
+  ["popular", "Popular"],
+  ["addeddate", "Added"],
+  ["views", "Views"],
+];
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -28,253 +42,310 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/**
- * The site only mounts its facet panel once it has been expanded, so opening is
- * delegated to the site's own chevron. It is never collapsed again — hiding it
- * is pure CSS from then on, which keeps toggling instant and React untouched.
- */
-function panelExists(): boolean {
-  return Boolean(document.querySelector('[data-testid="app-filter-bar"]'));
+function readStore(store: "localStorage" | "sessionStorage", key: string): string | null {
+  try {
+    return window[store].getItem(key);
+  } catch {
+    return null;
+  }
 }
 
-function expandSitePanel(): void {
-  const btn =
-    document.querySelector<HTMLElement>('[data-testid="popular-filters"] button[aria-label="Show all filters"]') ??
-    document.querySelector<HTMLElement>('[data-testid="popular-filters"] button') ??
-    document.querySelector<HTMLElement>('button[aria-label="Show all filters"]');
-  if (btn) {
-    btn.click();
-    return;
+function writeStore(store: "localStorage" | "sessionStorage", key: string, value: string): void {
+  try {
+    window[store].setItem(key, value);
+  } catch {
+    // Private mode — the setting just won't survive the next page.
   }
-  // Fallback: the app count span also toggles the filter panel in AlternativeTo
-  const countSpan = document.querySelector<HTMLElement>(
-    '[data-testid="app-filter-bar-wrapper"] span.cursor-pointer',
+}
+
+/** The site's own router, so a sort or facet change doesn't reload the page. */
+function navigate(href: string): void {
+  const router = (window as { next?: { router?: { push?: (to: string) => void } } }).next?.router;
+  const url = new URL(href);
+  if (router?.push) router.push(url.pathname + url.search);
+  else location.assign(href);
+}
+
+/* ----------------------------------------------------- the site's facet panel */
+
+const panel = (): HTMLElement | null => document.querySelector('[data-testid="app-filter-bar"]');
+
+export function siteNav(): HTMLElement | null {
+  return (
+    document.querySelector('[data-testid="app-filter-bar-wrapper"]')?.closest<HTMLElement>("nav") ??
+    null
   );
-  countSpan?.click();
 }
 
-/**
- * Paging through a listing is a full navigation, so the bar is rebuilt from
- * scratch every time — the filter has to outlive it. sessionStorage keeps it for
- * the tab only; a new tab starts clean.
- */
-const STORE = 'bat:filter';
+/* The bar can be remounted, so the page-wide listeners are registered once and
+   always act on whichever bar is current. */
+let current: { bar: HTMLElement; search: HTMLInputElement; button: HTMLButtonElement } | null =
+  null;
 
-function loadFilter(): FilterState {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? '') as Partial<FilterState>;
-    // JSON has no NaN — an absent upper bound round-trips as null.
-    return { ...EMPTY_FILTER, ...saved, maxLikes: saved.maxLikes ?? NaN };
-  } catch {
-    return { ...EMPTY_FILTER };
-  }
+function setPanelOpen(open: boolean): void {
+  document.documentElement.classList.toggle("bat-panel-open", open);
+  current?.button.setAttribute("aria-expanded", String(open));
 }
 
-function saveFilter(filter: FilterState): void {
-  try {
-    sessionStorage.setItem(STORE, JSON.stringify(filter));
-  } catch {
-    // Private mode — the filter just won't survive the next page.
-  }
+export function closePanel(): void {
+  setPanelOpen(false);
 }
 
-/* The bar is remounted on every navigation, so these are registered once at
-   module scope: per-mount listeners piled up and kept dead bars alive. */
-let currentBar: HTMLElement | null = null;
-let currentFiltersBtn: HTMLButtonElement | null = null;
+const isOpen = (): boolean => document.documentElement.classList.contains("bat-panel-open");
 
-function closePanel(): void {
-  document.documentElement.classList.remove('bat-panel-open');
-  currentFiltersBtn?.setAttribute('aria-expanded', 'false');
-}
-
-document.addEventListener('click', (event) => {
-  if (!document.documentElement.classList.contains('bat-panel-open')) return;
-  const target = event.target as Node;
-  if (currentBar?.contains(target)) return;
-  const nav = document
-    .querySelector('[data-testid="app-filter-bar-wrapper"]')
-    ?.closest<HTMLElement>('nav');
-  if (nav?.contains(target)) {
-    // If the click is on the site's own collapse button / chevron, sync close state
-    if (
-      (target as Element).closest?.(
-        'button[aria-label="Hide all filters"], [role="button"][aria-label="Hide all filters"], span.cursor-pointer',
-      )
-    ) {
-      closePanel();
-    }
-    return;
-  }
-  closePanel();
+document.addEventListener("click", (event) => {
+  if (!isOpen() || !current) return;
+  // composedPath, not contains(): React can replace the clicked node before we run.
+  const path = event.composedPath();
+  const nav = siteNav();
+  const outside = !path.includes(current.bar) && !(nav && path.includes(nav));
+  const collapsed = path.some(
+    (n) => n instanceof Element && n.getAttribute("aria-label") === "Hide all filters",
+  );
+  if (outside || collapsed) closePanel();
 });
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closePanel();
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closePanel();
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target as HTMLElement;
+  if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+  if (!current?.bar.isConnected) return;
+  event.preventDefault();
+  current.search.focus({ preventScroll: true });
 });
 
 /** Pin the bar just under the site header, when that header is sticky at all. */
 function measure(): void {
-  const header = document.querySelector<HTMLElement>('header');
-  const top = header && getComputedStyle(header).position === 'sticky' ? header.offsetHeight : 0;
-  document.documentElement.style.setProperty('--bat-top', `${top}px`);
+  const header = document.querySelector<HTMLElement>("header");
+  const top = header && getComputedStyle(header).position === "sticky" ? header.offsetHeight : 0;
+  document.documentElement.style.setProperty("--bat-top", `${top}px`);
 }
-window.addEventListener('resize', measure, { passive: true });
+window.addEventListener("resize", measure, { passive: true });
 
-export function mountFilterBar(nav: HTMLElement, hooks: BarHooks): FilterBar {
-  const filter = loadFilter();
+/**
+ * The panel opens in normal flow beneath the bar, which may be far above the
+ * current scroll position. The bar itself can't be used to find that spot — it is
+ * sticky, so its rect reports where it is stuck. Scroll the panel into view, then
+ * back off far enough to clear the site header and the pinned bar.
+ */
+function revealPanel(bar: HTMLElement): void {
+  setPanelOpen(true);
+  const target = panel();
+  if (!target) return;
+  const top = document.querySelector<HTMLElement>("header")?.offsetHeight ?? 0;
+  const offset = top + bar.offsetHeight + 10;
+  const rect = target.getBoundingClientRect();
+  if (rect.top < offset || rect.top > window.innerHeight) {
+    window.scrollBy({ top: rect.top - offset, behavior: "smooth" });
+  }
+}
 
-  const search = el('input', {
-    type: 'search',
-    className: 'bat-search',
-    placeholder: 'Filter these apps by name or description…',
+/**
+ * The site only mounts its panel once expanded, so the first open goes through its
+ * own chevron. It is never collapsed again — hiding it is pure CSS from then on.
+ */
+function openPanel(bar: HTMLElement): void {
+  if (panel()) {
+    revealPanel(bar);
+    return;
+  }
+  document
+    .querySelector<HTMLElement>(
+      '[data-testid="popular-filters"] button[aria-label="Show all filters"]',
+    )
+    ?.click();
+  let tries = 0;
+  const timer = window.setInterval(() => {
+    if (!panel() && ++tries <= 40) return;
+    clearInterval(timer);
+    if (panel()) revealPanel(bar);
+  }, 50);
+}
+
+/* ------------------------------------------------------------------- the bar */
+
+export function mountFilterBar(nav: HTMLElement, onChange: () => void): FilterBar {
+  const filter = restoreFilter(readStore("sessionStorage", FILTER_KEY));
+
+  const search = el("input", {
+    type: "search",
+    className: "bat-search",
+    placeholder: "Filter this page…  ( / )",
+    title: "Words that must all appear; prefix a word with - to exclude it",
+    ariaLabel: "Filter apps on this page",
   });
-  const minLikes = el('input', { type: 'number', min: '0', placeholder: 'min' });
-  const maxLikes = el('input', { type: 'number', min: '0', placeholder: 'max' });
-  search.setAttribute('aria-label', 'Filter apps on this page');
-  minLikes.setAttribute('aria-label', 'Minimum likes');
-  maxLikes.setAttribute('aria-label', 'Maximum likes');
+  const likes = (placeholder: string, label: string): HTMLInputElement =>
+    el("input", { type: "number", min: "0", placeholder, ariaLabel: label });
+  const minLikes = likes("min", "Minimum likes");
+  const maxLikes = likes("max", "Maximum likes");
 
-  search.value = filter.query;
-  minLikes.value = filter.minLikes ? String(filter.minLikes) : '';
-  maxLikes.value = Number.isNaN(filter.maxLikes) ? '' : String(filter.maxLikes);
+  const toggle = (text: string): HTMLButtonElement =>
+    el("button", { type: "button", className: "bat-toggle", textContent: text });
+  const site = toggle("Has website");
+  const source = toggle("Has source");
+  const view = toggle("Compact");
+  view.hidden = true;
 
-  const srcToggle = el('button', { type: 'button', className: 'bat-toggle', textContent: 'Has source' });
-  const siteToggle = el('button', { type: 'button', className: 'bat-toggle', textContent: 'Has website' });
-  srcToggle.setAttribute('aria-pressed', String(filter.needsSource));
-  siteToggle.setAttribute('aria-pressed', String(filter.needsOfficial));
+  const sort = el(
+    "select",
+    { className: "bat-sort", ariaLabel: "Sort apps" },
+    SORTS.map(([value, label]) => el("option", { value, textContent: `Sort: ${label}` })),
+  );
+  const reset = el("button", { type: "button", className: "bat-reset", textContent: "Reset" });
+  const filtersBtn = el("button", {
+    type: "button",
+    className: "bat-filters-btn",
+    textContent: "Filters",
+    title: "Show or hide the site’s filter panel",
+  });
+  filtersBtn.setAttribute("aria-expanded", String(isOpen()));
+  const count = el("span", { className: "bat-count" });
+  const chips = el("div", { className: "bat-chips" });
 
-  const filtersBtn = el('button', { type: 'button', className: 'bat-filters-btn', textContent: 'Filters' });
-  filtersBtn.setAttribute('aria-expanded', 'false');
-  filtersBtn.setAttribute('aria-label', 'Toggle site filters panel');
-  currentFiltersBtn = filtersBtn;
-  const reset = el('button', { type: 'button', className: 'bat-reset', textContent: 'Reset', hidden: true });
-  const count = el('span', { className: 'bat-count' });
-  const chips = el('div', { className: 'bat-chips' });
-
-  const bar = el('div', { className: 'bat-bar' }, [
+  const bar = el("div", { className: "bat-bar" }, [
     search,
-    el('span', { className: 'bat-likes' }, [minLikes, el('span', { textContent: '–' }), maxLikes]),
-    siteToggle,
-    srcToggle,
+    el("div", { className: "bat-tools" }, [
+      el("span", { className: "bat-likes" }, [
+        minLikes,
+        el("span", { textContent: "–" }),
+        maxLikes,
+      ]),
+      site,
+      source,
+      sort,
+      view,
+      reset,
+    ]),
     filtersBtn,
-    reset,
     count,
     chips,
   ]);
 
-  function sync(): void {
+  /** Put the controls in step with `filter`. */
+  function paint(): void {
+    search.value = filter.query;
+    minLikes.value = filter.minLikes ? String(filter.minLikes) : "";
+    maxLikes.value = Number.isNaN(filter.maxLikes) ? "" : String(filter.maxLikes);
+    site.setAttribute("aria-pressed", String(filter.needsOfficial));
+    source.setAttribute("aria-pressed", String(filter.needsSource));
+  }
+
+  function commit(): void {
     reset.hidden = !isFilterActive(filter);
-    saveFilter(filter);
-    hooks.apply(filter);
+    writeStore("sessionStorage", FILTER_KEY, JSON.stringify(filter));
+    onChange();
   }
 
   let debounce = 0;
-  search.addEventListener('input', () => {
+  search.addEventListener("input", () => {
     clearTimeout(debounce);
     debounce = window.setTimeout(() => {
       filter.query = search.value.trim();
-      sync();
+      commit();
     }, 140);
   });
 
   const readLikes = (): void => {
     filter.minLikes = Number(minLikes.value) || 0;
-    filter.maxLikes = maxLikes.value === '' ? NaN : Number(maxLikes.value);
-    sync();
+    filter.maxLikes = maxLikes.value === "" ? NaN : Number(maxLikes.value);
+    commit();
   };
-  minLikes.addEventListener('input', readLikes);
-  maxLikes.addEventListener('input', readLikes);
+  minLikes.addEventListener("input", readLikes);
+  maxLikes.addEventListener("input", readLikes);
 
-  function wireToggle(button: HTMLButtonElement, key: 'needsSource' | 'needsOfficial'): void {
-    button.addEventListener('click', () => {
+  const wire = (node: HTMLButtonElement, key: "needsSource" | "needsOfficial"): void => {
+    node.addEventListener("click", () => {
       filter[key] = !filter[key];
-      button.setAttribute('aria-pressed', String(filter[key]));
-      if (filter[key]) hooks.requestAllLinks();
-      sync();
+      paint();
+      commit();
     });
-  }
-  wireToggle(srcToggle, 'needsSource');
-  wireToggle(siteToggle, 'needsOfficial');
+  };
+  wire(site, "needsOfficial");
+  wire(source, "needsSource");
 
-  reset.addEventListener('click', () => {
+  reset.addEventListener("click", () => {
+    clearTimeout(debounce);
     Object.assign(filter, EMPTY_FILTER);
-    search.value = '';
-    minLikes.value = '';
-    maxLikes.value = '';
-    for (const [button, key] of [[srcToggle, 'needsSource'], [siteToggle, 'needsOfficial']] as const) {
-      filter[key] = false;
-      button.setAttribute('aria-pressed', 'false');
-    }
-    sync();
+    paint();
+    commit();
   });
 
-  /**
-   * The panel opens in normal flow beneath the bar, which may be far above the
-   * current scroll position. The bar itself can't be used to find that spot —
-   * it is sticky, so its rect reports where it is stuck, not where it sits in
-   * flow. Scroll the panel into view instead, then back off far enough to clear
-   * the site header and the pinned bar.
-   */
-  function revealPanel(): void {
-    document.documentElement.classList.add('bat-panel-open');
-    filtersBtn.setAttribute('aria-expanded', 'true');
-    const panel = document.querySelector<HTMLElement>('[data-testid="app-filter-bar"]');
-    if (!panel) return;
-    const top =
-      Number.parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue('--bat-top'),
-      ) || 0;
-    const offset = top + bar.offsetHeight + 10;
-    const rect = panel.getBoundingClientRect();
-    if (rect.top < offset || rect.top > window.innerHeight) {
-      panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      window.scrollBy({ top: -offset, behavior: 'smooth' });
+  sort.addEventListener("change", () => navigate(urlWithSort(location.href, sort.value)));
+
+  filtersBtn.addEventListener("click", () => {
+    if (isOpen() && panel()) closePanel();
+    else openPanel(bar);
+  });
+
+  /* Compact view. The site has the control but hides it with its toolbar, and
+     forgets the choice on every page. */
+  const siteViewButton = (name: "Compact" | "Expanded"): HTMLElement | null =>
+    document.querySelector(`button[aria-label="${name} view"]`);
+  let attempts = 0;
+
+  function syncView(): void {
+    const compact = siteViewButton("Compact");
+    view.hidden = !compact;
+    if (!compact) return;
+    const wanted = readStore("localStorage", COMPACT_KEY) === "1";
+    const pressed = compact.getAttribute("aria-pressed") === "true";
+    view.setAttribute("aria-pressed", String(pressed));
+    // The button ignores clicks until React has hydrated it, hence the retries.
+    if (wanted && !pressed && attempts < 5) {
+      attempts++;
+      compact.click();
+      window.setTimeout(syncView, 600);
     }
   }
 
-  filtersBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    const root = document.documentElement;
-    // The panel carries the site's own collapse chevron, which unmounts it and
-    // would otherwise leave this class stale — so check the panel, not just it.
-    if (root.classList.contains('bat-panel-open') && panelExists()) {
-      closePanel();
-      return;
-    }
-    if (panelExists()) {
-      revealPanel();
-      return;
-    }
-    expandSitePanel();
-    // The panel mounts a tick later; wait for it before revealing.
-    let tries = 0;
-    const timer = window.setInterval(() => {
-      if (panelExists() || ++tries > 20) {
-        clearInterval(timer);
-        if (panelExists()) revealPanel();
-      }
-    }, 50);
+  view.addEventListener("click", () => {
+    const compact = view.getAttribute("aria-pressed") !== "true";
+    writeStore("localStorage", COMPACT_KEY, compact ? "1" : "0");
+    view.setAttribute("aria-pressed", String(compact));
+    siteViewButton(compact ? "Compact" : "Expanded")?.click();
   });
 
-  for (const facet of activeFacets(location.search)) {
-    chips.append(
-      el('a', {
-        className: 'bat-facet',
-        href: urlWithoutFacet(location.href, facet.key, facet.value),
-        title: `Remove ${facet.label}: ${facet.value}`,
-      }, [el('b', { textContent: facet.label }), document.createTextNode(facet.value)]),
+  function refresh(): void {
+    attempts = 0;
+    sort.value = new URLSearchParams(location.search).get("sort") ?? "";
+    chips.replaceChildren(
+      ...activeFacets(location.search).map((facet) => {
+        const link = el(
+          "a",
+          {
+            className: "bat-facet",
+            href: urlWithoutFacet(location.href, facet.key, facet.value),
+            title: `Remove ${facet.label}: ${facet.value}`,
+          },
+          [el("b", { textContent: facet.label }), facet.value],
+        );
+        link.addEventListener("click", (event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          navigate(link.href);
+        });
+        return link;
+      }),
     );
   }
 
-  nav.parentElement?.insertBefore(bar, nav);
-  currentBar = bar;
+  nav.before(bar);
+  current = { bar, search, button: filtersBtn };
+  paint();
+  reset.hidden = !isFilterActive(filter);
+  refresh();
   measure();
-  sync(); // push a restored filter through on the new page
 
   return {
     element: bar,
-    setCount: (text) => {
-      count.textContent = text;
+    filter,
+    refresh,
+    syncView,
+    setCount: (text, filtering) => {
+      // Writing unchanged text would still be a mutation and re-trigger the observer.
+      if (count.textContent !== text) count.textContent = text;
+      count.toggleAttribute("data-filtering", filtering);
     },
   };
 }
