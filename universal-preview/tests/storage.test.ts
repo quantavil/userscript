@@ -30,6 +30,7 @@ describe('normalizeHost', () => {
     expect(normalizeHost('m.site.com')).toBe('site.com');
     expect(normalizeHost('mobile.site.net')).toBe('site.net');
     expect(normalizeHost('www.m.site.com')).toBe('site.com');
+    expect(normalizeHost('m.co')).toBe('m.co');
   });
 });
 

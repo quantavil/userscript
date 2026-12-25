@@ -14,34 +14,22 @@ describe('SettingsSheet', () => {
     globalThis.HTMLElement = dom.window.HTMLElement;
     globalThis.HTMLInputElement = dom.window.HTMLInputElement;
 
-    const settings = defaultSettings();
+    let settings = defaultSettings();
     let siteEnabled = false;
-    let mode = 'Disabled';
-    let stats = { tracked: 0, active: 0 };
+    let status = 'Off.';
 
     const sheet = new SettingsSheet({
       host: 'tube.example',
       isTouch: true,
       getSettings: () => settings,
       isEnabled: () => siteEnabled,
-      getModeLabel: () => mode,
-      getStats: () => stats,
+      getStatus: () => status,
       onToggleSite: (v) => {
         siteEnabled = v;
-        mode = v ? 'Static preview detector' : 'Disabled';
-        stats = v ? { tracked: 12, active: 3 } : { tracked: 0, active: 0 };
+        status = v ? 'Playing 3 of 12 thumbnails.' : 'Off.';
       },
-      onToggleGlobal: (v) => {
-        settings.autoEnableAll = v;
-      },
-      onToggleHoverProbe: (v) => {
-        settings.hoverProbe = v;
-      },
-      onChangeCap: (_touch, cap) => {
-        settings.mobileCap = cap;
-      },
-      onToggleInspect: (v) => {
-        settings.inspect = v;
+      onChange: (patch) => {
+        settings = { ...settings, ...patch };
       },
       buildReport: () => 'report',
     });
@@ -50,48 +38,33 @@ describe('SettingsSheet', () => {
     const host = doc.querySelector<HTMLElement>('[data-up-host="1"]');
     expect(host).not.toBeNull();
     const shadow = host!.shadowRoot!;
-    const drawer = shadow.querySelector('dialog.drawer');
-    expect(drawer).not.toBeNull();
-    expect(drawer?.getAttribute('closedby')).toBe('any');
-    expect(shadow.querySelector('.mode-label')?.textContent).toBe('Disabled');
-    expect(shadow.querySelector<HTMLElement>('.status-dot')?.dataset.active).toBe('false');
+    expect(shadow.querySelector('dialog.drawer')?.getAttribute('closedby')).toBe('any');
     expect(shadow.querySelector('.status-pill')?.textContent).toBe('Off');
 
-    const enableInput = shadow.querySelector<HTMLInputElement>('#up-enable')!;
-    expect(enableInput.getAttribute('role')).toBe('switch');
-    enableInput.checked = true;
-    enableInput.dispatchEvent(new dom.window.Event('change'));
-    expect(siteEnabled).toBe(true);
-    expect(shadow.querySelector('.mode-label')?.textContent).toBe('Static preview detector');
-    expect(shadow.querySelector<HTMLElement>('.status-dot')?.dataset.active).toBe('true');
-    expect(shadow.querySelector('.status-pill')?.textContent).toBe('Active');
-    expect(Array.from(shadow.querySelectorAll('.telemetry-val'), (n) => n.textContent)).toEqual([
-      '3',
-      '12',
-      'Touch',
-    ]);
+    const change = (id: string, checked: boolean): void => {
+      const input = shadow.querySelector<HTMLInputElement>(id)!;
+      expect(input.getAttribute('role')).toBe('switch');
+      input.checked = checked;
+      input.dispatchEvent(new dom.window.Event('change'));
+    };
 
-    const hoverInput = shadow.querySelector<HTMLInputElement>('#up-hover')!;
-    expect(hoverInput.checked).toBe(true);
-    hoverInput.checked = false;
-    hoverInput.dispatchEvent(new dom.window.Event('change'));
+    change('#up-enable', true);
+    expect(siteEnabled).toBe(true);
+    expect(shadow.querySelector('.status-pill')?.textContent).toBe('On');
+    expect(shadow.querySelector('.status-line')?.textContent).toBe('Playing 3 of 12 thumbnails.');
+
+    change('#up-hover', false);
     expect(settings.hoverProbe).toBe(false);
 
-    // Quick preset selection (8)
-    const preset8 = shadow.querySelectorAll<HTMLButtonElement>('.preset-btn')[3];
-    preset8.click();
-    expect(settings.mobileCap).toBe(8);
-    expect(preset8.getAttribute('aria-pressed')).toBe('true');
-    expect(shadow.querySelector('.cap-val')?.textContent).toBe('8');
-
-    // Fine stepper (+ -> 9, unpresses preset 8)
-    const incBtn = shadow.querySelectorAll<HTMLButtonElement>('.step-btn')[1];
-    incBtn.click();
+    const range = shadow.querySelector<HTMLInputElement>('#up-cap')!;
+    expect(range.value).toBe('3');
+    range.value = '9';
+    range.dispatchEvent(new dom.window.Event('input'));
     expect(settings.mobileCap).toBe(9);
-    expect(preset8.getAttribute('aria-pressed')).toBe('false');
+    expect(settings.desktopCap).toBe(6);
     expect(shadow.querySelector('.cap-val')?.textContent).toBe('9');
 
-    sheet.close();
+    sheet.open();
     expect(doc.querySelector('[data-up-host="1"]')).toBeNull();
   });
 });

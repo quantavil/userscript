@@ -50,10 +50,10 @@ export function normalizeHost(hostname: string): string {
   return hostname
     .trim()
     .toLowerCase()
-    .replace(/^(?:(?:www|m|mobile)\.)+/, '');
+    .replace(/^(?:(?:www|m|mobile)\.)+(?=[^.]+\.)/, '');
 }
 
-export function clampCap(value: unknown, fallback: number): number {
+function clampCap(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.max(MIN_CAP, Math.min(MAX_CAP, Math.round(value)));
 }

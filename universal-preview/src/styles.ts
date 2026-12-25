@@ -61,6 +61,11 @@ const HOST_CSS = `
   pointer-events: none;
 }
 
+/* Zero specificity: anchors the tag on static boxes without moving positioned ones. */
+:where([data-up-inspect="true"] [data-up-diag]) {
+  position: relative;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .up-video {
     transition: none !important;
@@ -72,6 +77,7 @@ export function injectHostStyles(): void {
   if (typeof document === 'undefined' || document.getElementById('up-styles')) return;
   const style = document.createElement('style');
   style.id = 'up-styles';
+  style.dataset.upOwned = '1';
   style.textContent = HOST_CSS;
   (document.head || document.documentElement).append(style);
 }

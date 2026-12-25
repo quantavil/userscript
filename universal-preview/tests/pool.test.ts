@@ -412,4 +412,103 @@ describe('PreviewPool', () => {
     pool.destroy();
     expect(wraps[0].querySelector('.hover-vid')).toBeNull();
   });
+
+  const playable = (options: { hoverProbeMs?: number } = {}) =>
+    new PreviewPool({
+      maxActive: 2,
+      dwellMs: 0,
+      diagnostics: new Diagnostics(),
+      createVideo: () => makeFakeVideo(doc).video,
+      ...options,
+    });
+
+  const show = (pool: PreviewPool, card: HTMLElement): HTMLElement => {
+    const wrap = card.querySelector<HTMLElement>('.wrap')!;
+    pool.observe(card);
+    MockIntersectionObserver.instances[0].trigger([{ target: wrap, intersectionRatio: 1 }]);
+    return wrap;
+  };
+
+  it('replaces the player when a recycled card swaps its clip', () => {
+    const pool = playable();
+    const card = doc.querySelector<HTMLElement>('.card')!;
+    const wrap = show(pool, card);
+
+    card.dataset.preview = 'https://cdn.site.com/recycled.mp4';
+    pool.invalidate(card);
+    pool.reconcile();
+
+    const videos = wrap.querySelectorAll('video');
+    expect(videos).toHaveLength(1);
+    expect(videos[0].src).toBe('https://cdn.site.com/recycled.mp4');
+    pool.destroy();
+  });
+
+  it('re-tracks a card whose thumbnail was re-rendered', () => {
+    const pool = playable();
+    const card = doc.querySelector<HTMLElement>('.card')!;
+    show(pool, card);
+
+    card.innerHTML = '<a class="wrap"><img src="new.jpg"></a>';
+    const wrap = show(pool, card);
+
+    expect(pool.getTrackedCards()).toEqual([card]);
+    expect(wrap.querySelector('video')).not.toBeNull();
+    pool.destroy();
+  });
+
+  it('yields to a video with sound outside the cards, then resumes', () => {
+    const pool = playable();
+    show(pool, doc.querySelector<HTMLElement>('.card')!);
+    const main = doc.createElement('video');
+    let paused = false;
+    Object.defineProperty(main, 'paused', { get: () => paused });
+    doc.body.append(main);
+
+    main.dispatchEvent(new window.Event('play'));
+    expect(pool.getPauseReason()).toBe('watching');
+    expect(pool.getActiveCount()).toBe(0);
+
+    paused = true;
+    main.dispatchEvent(new window.Event('pause'));
+    expect(pool.getActiveCount()).toBe(1);
+    pool.destroy();
+  });
+
+  it('resumes a host video it found playing, instead of leaving it paused', () => {
+    const card = doc.querySelector<HTMLElement>('.card')!;
+    const host = makeFakeVideo(doc);
+    delete host.video.dataset.upOwned;
+    host.video.autoplay = true;
+    host.video.muted = true;
+    host.video.src = 'https://cdn.site.com/own.mp4';
+    card.querySelector('.wrap')!.append(host.video);
+    const pool = playable();
+    show(pool, card);
+    const before = host.playCalls;
+
+    pool.destroy();
+    expect(host.playCalls).toBe(before + 1);
+  });
+
+  it('tries further cards before deciding a page has no hover previews', async () => {
+    doc.body.innerHTML = [1, 2]
+      .map((i) => `<div class="card"><a class="wrap" href="/${i}"><img src="${i}.jpg"></a></div>`)
+      .join('');
+    const [ad, real] = Array.from(doc.querySelectorAll<HTMLElement>('.card'));
+    real.querySelector('.wrap')!.addEventListener('mouseenter', () => {
+      real.dataset.preview = 'https://cdn.site.com/late.mp4';
+    });
+    const pool = playable({ hoverProbeMs: 10 });
+    pool.observe(ad);
+    pool.observe(real);
+    MockIntersectionObserver.instances[0].trigger([
+      { target: ad.querySelector('.wrap')!, intersectionRatio: 1 },
+      { target: real.querySelector('.wrap')!, intersectionRatio: 0.9 },
+    ]);
+
+    await new Promise((r) => setTimeout(r, 40));
+    expect(pool.getHoverDiscoveryState()).toBe('supported');
+    pool.destroy();
+  });
 });

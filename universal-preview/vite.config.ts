@@ -8,6 +8,9 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf-8')) as {
   license: string;
 };
 
+const DIST_URL =
+  'https://raw.githubusercontent.com/quantavil/userscript/main/universal-preview/dist/universal-preview.user.js';
+
 export default defineConfig({
   fmt: {
     ignorePatterns: ['dist/**'],
@@ -30,8 +33,18 @@ export default defineConfig({
         namespace: 'https://github.com/quantavil/userscript/',
         version: pkg.version,
         description: pkg.description,
+        homepageURL: 'https://github.com/quantavil/userscript/tree/main/universal-preview',
+        supportURL: 'https://github.com/quantavil/userscript/issues',
+        downloadURL: DIST_URL,
+        updateURL: DIST_URL,
         match: ['*://*/*'],
-        grant: ['GM_getValue', 'GM_setValue', 'GM_registerMenuCommand', 'GM_setClipboard'],
+        grant: [
+          'GM_getValue',
+          'GM_setValue',
+          'GM_addValueChangeListener',
+          'GM_registerMenuCommand',
+          'GM_setClipboard',
+        ],
         license: pkg.license,
         noframes: true,
         'run-at': 'document-end',

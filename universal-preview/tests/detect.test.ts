@@ -5,7 +5,6 @@ import {
   extractVideoUrlFromValue,
   findGridCards,
   findPreviewWrap,
-  isPlayableVideoUrl,
   sampleCardDataKeys,
 } from '../src/detect';
 import { findSiteRule, SITE_RULES } from '../src/rules';
@@ -20,19 +19,23 @@ function setDom(html: string): Document {
   return dom.window.document;
 }
 
-describe('isPlayableVideoUrl', () => {
+describe('extractVideoUrlFromValue', () => {
   it('accepts direct video formats with query params and relative paths', () => {
-    expect(isPlayableVideoUrl('https://cdn.site.com/clip.mp4?t=1')).toBe(true);
-    expect(isPlayableVideoUrl('/previews/123.webm', 'https://example.com/')).toBe(true);
-    expect(isPlayableVideoUrl('https://cdn.site.com/a.m4v#t=2')).toBe(true);
+    expect(extractVideoUrlFromValue('https://cdn.site.com/clip.mp4?t=1')).not.toBeNull();
+    expect(extractVideoUrlFromValue('/previews/123.webm')).not.toBeNull();
+    expect(extractVideoUrlFromValue('https://cdn.site.com/a.m4v#t=2')).not.toBeNull();
   });
 
   it('rejects images, manifests, and unsafe schemes', () => {
-    expect(isPlayableVideoUrl('https://cdn.site.com/thumb.jpg')).toBe(false);
-    expect(isPlayableVideoUrl('https://cdn.site.com/sprite.webp')).toBe(false);
-    expect(isPlayableVideoUrl('https://cdn.site.com/master.m3u8')).toBe(false);
-    expect(isPlayableVideoUrl('javascript:alert(1)')).toBe(false);
-    expect(isPlayableVideoUrl('data:video/mp4;base64,AAAA')).toBe(false);
+    for (const raw of [
+      'https://cdn.site.com/thumb.jpg',
+      'https://cdn.site.com/sprite.webp',
+      'https://cdn.site.com/master.m3u8',
+      'javascript:alert(1)',
+      'data:video/mp4;base64,AAAA',
+    ]) {
+      expect(extractVideoUrlFromValue(raw)).toBeNull();
+    }
   });
 });
 
@@ -118,6 +121,16 @@ describe('extractPreviewFromCard', () => {
     expect(
       extractPreviewFromCard(doc.querySelector<HTMLElement>('.card3')!, 'https://example.com/'),
     ).toBeNull();
+  });
+
+  it('does not treat bare tokens in hinted attributes as clip URLs', () => {
+    const doc = setDom(`
+      <div class="card" data-hover-class="video-hover" data-video-id="video123">
+        <a href="/v/1"><img src="t.jpg"></a>
+      </div>
+    `);
+    const card = doc.querySelector<HTMLElement>('.card')!;
+    expect(extractPreviewFromCard(card, 'https://example.com/')).toBeNull();
   });
 
   it('ignores lazy img data-src thumbnails, skips main player controls, and hydrates lazy videos', () => {
@@ -224,6 +237,31 @@ describe('findGridCards', () => {
     expect(result.mode).toBe('structural');
     expect(result.cards).toHaveLength(3);
     expect(result.cards.every((c) => c.classList.contains('video-card'))).toBe(true);
+  });
+
+  it('keeps cards whose thumbnail sits in an in-card <header> and whose alt names a channel', () => {
+    const doc = setDom(`
+      <header><a href="/"><img src="brand.jpg"></a></header>
+      <main>
+        <article class="card"><header><a href="/1"><img src="1.jpg" alt="Channel tour"></a></header></article>
+        <article class="card"><header><a href="/2"><img src="silicon.jpg"></a></header></article>
+        <article class="card"><header><a href="/3"><img src="3.jpg" class="lazyload"></a></header></article>
+      </main>
+    `);
+    const result = findGridCards(doc.body, 'https://site.com/');
+    expect(result.cards).toHaveLength(3);
+  });
+
+  it('can union structural cards with static hits for hover sites', () => {
+    const doc = setDom(`
+      <main><ul>
+        <li class="v"><a href="/1"><img src="1.jpg"><video src="/c.mp4"></video></a></li>
+        <li class="v"><a href="/2"><img src="2.jpg"><video src="/c.mp4"></video></a></li>
+        <li class="v"><a href="/3"><img src="3.jpg"></a></li>
+      </ul></main>
+    `);
+    expect(findGridCards(doc.body, 'https://site.com/').cards).toHaveLength(2);
+    expect(findGridCards(doc.body, 'https://site.com/', null, true).cards).toHaveLength(3);
   });
 
   it('keeps SITE_RULES empty by default while supporting explicit override rules if passed', () => {

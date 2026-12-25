@@ -1,8 +1,8 @@
-import { clampCap, MAX_CAP, MIN_CAP } from './storage';
+import { MAX_CAP, MIN_CAP } from './storage';
 import type { SettingsData } from './types';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const CAP_PRESETS = [2, 3, 6, 8] as const;
+const REFRESH_MS = 500;
 
 const SHEET_CSS = `
 :host {
@@ -36,7 +36,7 @@ const SHEET_CSS = `
   inset: 0;
   margin: 16px 16px auto auto;
   width: min(352px, calc(100vw - 32px));
-  height: auto;
+  height: fit-content;
   max-height: calc(100svh - 32px);
   padding: 0;
   border: 1px solid var(--up-line-strong);
@@ -48,14 +48,13 @@ const SHEET_CSS = `
     0 24px 64px rgba(0, 0, 0, 0.68),
     0 4px 18px rgba(0, 0, 0, 0.44);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   overscroll-behavior: contain;
   opacity: 0;
-  transition-property: opacity, transform, display, overlay;
+  transition-property: opacity, transform;
   transition-duration: 0.2s;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  transition-behavior: allow-discrete;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -89,10 +88,7 @@ const SHEET_CSS = `
 .drawer::backdrop {
   background: rgba(5, 5, 7, 0);
   overscroll-behavior: contain;
-  transition-property: background-color, display, overlay;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  transition-behavior: allow-discrete;
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .drawer:is([open]):where(:not([data-closing]))::backdrop {
@@ -103,11 +99,6 @@ const SHEET_CSS = `
   .drawer:is([open]):where(:not([data-closing]))::backdrop {
     background: rgba(5, 5, 7, 0);
   }
-}
-
-.drawer-fallback-open {
-  opacity: 1 !important;
-  transform: none !important;
 }
 
 .sheet-handle {
@@ -210,9 +201,9 @@ const SHEET_CSS = `
 }
 
 .icon-btn:focus-visible,
-.step-btn:focus-visible,
-.preset-btn:focus-visible,
 .btn:focus-visible,
+.cap-range:focus-visible,
+summary:focus-visible,
 .switch:focus-visible + .track {
   outline: 2px solid var(--up-focus);
   outline-offset: 2px;
@@ -225,26 +216,13 @@ const SHEET_CSS = `
   scrollbar-color: var(--up-line-strong) transparent;
 }
 
-.status-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 18px;
+.status-line {
+  margin: 0;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--up-line);
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--up-muted);
-}
-
-.status-kv {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.telemetry-val {
-  color: var(--up-fg);
-  font-weight: 620;
   font-variant-numeric: tabular-nums;
 }
 
@@ -359,102 +337,47 @@ label.row:hover {
   background: var(--up-accent-ink);
 }
 
-.cap-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.presets {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.preset-btn {
-  min-width: 34px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--up-line);
-  background: var(--up-band);
-  color: var(--up-muted);
-  font-size: 12px;
-  font-weight: 560;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color 0.13s ease, color 0.13s ease, border-color 0.13s ease;
-}
-
-.preset-btn:hover {
-  background: var(--up-hover);
-  color: var(--up-fg);
-}
-
-.preset-btn[aria-pressed="true"] {
-  background: var(--up-accent);
-  border-color: var(--up-accent);
-  color: var(--up-accent-ink);
-  font-weight: 650;
-}
-
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--up-line-strong);
-  border-radius: 7px;
-  background: var(--up-band);
-  padding: 2px;
-  gap: 2px;
-}
-
-.step-btn {
-  width: 26px;
-  height: 24px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--up-fg);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background-color 0.13s ease, opacity 0.13s ease;
-}
-
-.step-btn:hover:not(:disabled) {
-  background: var(--up-hover);
-}
-
-.step-btn:disabled {
-  opacity: 0.32;
-  cursor: not-allowed;
-}
-
 .cap-val {
-  min-width: 24px;
-  text-align: center;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  color: var(--up-fg);
 }
 
-.footer {
-  padding: 12px 18px 14px;
+.cap-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--up-accent);
+  cursor: pointer;
+}
+
+.advanced {
   border-top: 1px solid var(--up-line);
   background: var(--up-band);
 }
 
-.actions {
-  display: flex;
-  gap: 8px;
+summary {
+  padding: 12px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--up-muted);
+  cursor: pointer;
+}
+
+summary:hover {
+  color: var(--up-fg);
+}
+
+.advanced .row {
+  border-top: 1px solid var(--up-line);
+}
+
+.tools {
+  padding: 4px 18px 14px;
 }
 
 .btn {
-  flex: 1;
-  min-height: 36px;
-  padding: 0 12px;
+  width: 100%;
+  min-height: 34px;
   border-radius: 8px;
   border: 1px solid var(--up-line-strong);
   background: transparent;
@@ -466,34 +389,17 @@ label.row:hover {
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 0.14s ease, transform 0.1s ease;
 }
 
 .btn:hover {
   background: var(--up-hover);
 }
 
-.btn:active {
-  transform: scale(0.985);
-}
-
-.btn-primary {
-  flex: 1.5;
-  background: var(--up-accent);
-  border-color: var(--up-accent);
-  color: var(--up-accent-ink);
-}
-
-.btn-primary:hover {
-  background: #e2e1dc;
-}
-
-.status {
-  margin: 6px 0 0;
+.hint {
+  margin: 8px 0 0;
   font-size: 11px;
-  line-height: 1.3;
   color: var(--up-muted);
-  min-height: 14px;
+  text-align: center;
 }
 
 @media (max-width: 640px) {
@@ -543,17 +449,11 @@ label.row:hover {
     padding-bottom: 14px;
   }
 
-  .preset-btn {
-    min-width: 40px;
-    height: 34px;
+  .cap-range {
+    height: 32px;
   }
 
-  .step-btn {
-    width: 32px;
-    height: 30px;
-  }
-
-  .footer {
+  .tools {
     padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -563,8 +463,6 @@ label.row:hover {
   .drawer::backdrop,
   .track,
   .track::after,
-  .btn,
-  .preset-btn,
   .icon-btn {
     transition-duration: 0.08s;
   }
@@ -576,13 +474,10 @@ export interface SettingsSheetDeps {
   isTouch: boolean;
   getSettings: () => SettingsData;
   isEnabled: () => boolean;
-  getModeLabel: () => string;
-  getStats?: () => { tracked: number; active: number };
+  /** One plain sentence on what previews are doing right now. */
+  getStatus: () => string;
   onToggleSite: (enabled: boolean) => void;
-  onToggleGlobal: (enabled: boolean) => void;
-  onToggleHoverProbe: (enabled: boolean) => void;
-  onChangeCap: (isTouch: boolean, cap: number) => void;
-  onToggleInspect: (enabled: boolean) => void;
+  onChange: (patch: Partial<SettingsData>) => void;
   buildReport: () => string;
 }
 
@@ -633,14 +528,11 @@ function createIcon(size: number, paths: ReadonlyArray<string>): SVGSVGElement {
 
 const ICONS = {
   close: () => createIcon(15, ['M18 6 6 18', 'm6 6 12 12']),
-  minus: () => createIcon(13, ['M5 12h14']),
-  plus: () => createIcon(13, ['M12 5v14', 'M5 12h14']),
   copy: () =>
     createIcon(14, [
       'M9 9h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z',
       'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
     ]),
-  check: () => createIcon(14, ['m20 6-11 11-5-5']),
 };
 
 function copyText(text: string): Promise<boolean> {
@@ -661,94 +553,57 @@ function copyText(text: string): Promise<boolean> {
   return Promise.resolve(false);
 }
 
-let supportsDisplayTransition: boolean | undefined;
-function canTransitionDisplay(): boolean {
-  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
-  if (
-    typeof window === 'undefined' ||
-    !window.CSS?.supports?.('transition-behavior', 'allow-discrete') ||
-    !document.body
-  ) {
-    return false;
-  }
-  const probe = document.createElement('div');
-  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
-  document.body.appendChild(probe);
-  const initialDisplay = getComputedStyle(probe).display;
-  probe.style.display = 'none';
-  supportsDisplayTransition =
-    initialDisplay === 'block' && getComputedStyle(probe).display === 'block';
-  probe.remove();
-  return supportsDisplayTransition;
-}
-
-function supportsTopLayerExit(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    Boolean(window.CSS?.supports?.('overlay', 'auto')) &&
-    canTransitionDisplay()
-  );
+function switchRow(
+  id: string,
+  title: string,
+  desc: string,
+  onChange: (checked: boolean) => void,
+): { input: HTMLInputElement; row: HTMLLabelElement } {
+  const input = el('input', { id, className: 'switch', type: 'checkbox', role: 'switch' });
+  input.addEventListener('change', () => onChange(input.checked));
+  const row = el('label', { className: 'row', for: id }, [
+    el('span', { className: 'row-copy' }, [
+      el('span', { className: 'row-title', textContent: title }),
+      el('span', { className: 'row-desc', textContent: desc }),
+    ]),
+    el('span', { className: 'switch-wrap' }, [input, el('span', { className: 'track' })]),
+  ]);
+  return { input, row };
 }
 
 export class SettingsSheet {
-  private hostEl: (HTMLElement & { _upCleanup?: () => void }) | null = null;
-  private statusTimer: number | null = null;
-  private closing = false;
+  private hostEl: HTMLElement | null = null;
+  private timers: number[] = [];
   private readonly deps: SettingsSheetDeps;
 
   constructor(deps: SettingsSheetDeps) {
     this.deps = deps;
   }
 
+  /** Opens the panel, or closes it when it is already open. */
   open(): void {
     if (this.hostEl) {
       this.close();
       return;
     }
-    this.closing = false;
+    const { deps } = this;
 
-    const s = this.deps.getSettings();
-    let currentCap = s[this.deps.isTouch ? 'mobileCap' : 'desktopCap'];
-
-    const hostEl = el('div') as HTMLElement & { _upCleanup?: () => void };
+    const hostEl = el('div');
     hostEl.dataset.upHost = '1';
     const shadow = hostEl.attachShadow({ mode: 'open' });
-    const style = el('style', { textContent: SHEET_CSS });
+    // Keys pressed in the panel must not trigger the page's own shortcuts.
+    for (const type of ['keydown', 'keyup', 'keypress']) {
+      hostEl.addEventListener(type, (e) => e.stopPropagation());
+    }
 
-    const statusDot = el('span', {
-      className: 'status-dot',
-      'data-active': String(this.deps.isEnabled()),
-    });
-    const statusState = el('span', {
-      textContent: this.deps.isEnabled() ? 'Active' : 'Off',
-    });
-    const statusPill = el(
-      'span',
-      {
-        className: 'status-pill',
-        'data-active': String(this.deps.isEnabled()),
-      },
-      [statusDot, statusState],
-    );
-
-    const modeText = el('span', { className: 'mode-label', textContent: this.deps.getModeLabel() });
-    const subEl = el('p', { className: 'sub' }, [
-      el('span', { className: 'host-name', textContent: this.deps.host }),
-      el('span', { textContent: '·' }),
-      modeText,
-    ]);
-
+    const statusDot = el('span', { className: 'status-dot' });
+    const statusState = el('span');
+    const statusPill = el('span', { className: 'status-pill' }, [statusDot, statusState]);
     const closeBtn = el(
       'button',
-      {
-        className: 'icon-btn',
-        type: 'button',
-        'aria-label': 'Close settings',
-        autofocus: true,
-      },
+      { className: 'icon-btn', type: 'button', 'aria-label': 'Close settings' },
       [ICONS.close()],
     );
-
     const header = el('div', {}, [
       el('div', { className: 'sheet-handle', 'aria-hidden': 'true' }),
       el('header', { className: 'header' }, [
@@ -757,324 +612,187 @@ export class SettingsSheet {
             el('h2', { className: 'title', textContent: 'Universal Preview' }),
             statusPill,
           ]),
-          subEl,
+          el('p', { className: 'sub' }, [
+            el('span', { className: 'host-name', textContent: deps.host }),
+          ]),
         ]),
         closeBtn,
       ]),
     ]);
 
-    const activeVal = el('span', { className: 'telemetry-val', textContent: '0' });
-    const trackedVal = el('span', { className: 'telemetry-val', textContent: '0' });
-    const deviceVal = el('span', {
-      className: 'telemetry-val',
-      textContent: this.deps.isTouch ? 'Touch' : 'Desktop',
-    });
+    const statusLine = el('p', { className: 'status-line', 'aria-live': 'polite' });
 
-    const syncTelemetry = (): void => {
-      const enabled = this.deps.isEnabled();
-      statusDot.dataset.active = String(enabled);
-      statusPill.dataset.active = String(enabled);
-      statusState.textContent = enabled ? 'Active' : 'Off';
-      modeText.textContent = this.deps.getModeLabel();
-      const stats = this.deps.getStats?.() ?? { tracked: 0, active: 0 };
-      activeVal.textContent = String(stats.active);
-      trackedVal.textContent = String(stats.tracked);
+    const change = (patch: Partial<SettingsData>): void => {
+      deps.onChange(patch);
+      refresh();
     };
-    syncTelemetry();
-
-    const statusBar = el('div', { className: 'status-bar' }, [
-      el('div', { className: 'status-kv' }, [el('span', { textContent: 'Playing' }), activeVal]),
-      el('div', { className: 'status-kv' }, [el('span', { textContent: 'Tracked' }), trackedVal]),
-      el('div', { className: 'status-kv' }, [el('span', { textContent: 'Profile' }), deviceVal]),
-    ]);
-
-    const makeSwitchRow = (
-      id: string,
-      title: string,
-      desc: string,
-      checked: boolean,
-      onChange: (val: boolean) => void,
-      extraClass = '',
-    ) => {
-      const input = el('input', {
-        id,
-        className: 'switch',
-        type: 'checkbox',
-        role: 'switch',
-        checked,
-      });
-      input.addEventListener('change', () => {
-        onChange(input.checked);
-        syncTelemetry();
-      });
-      return {
-        input,
-        row: el('label', { className: extraClass ? `row ${extraClass}` : 'row', for: id }, [
-          el('span', { className: 'row-copy' }, [
-            el('span', { className: 'row-title', textContent: title }),
-            el('span', { className: 'row-desc', textContent: desc }),
-          ]),
-          el('span', { className: 'switch-wrap' }, [input, el('span', { className: 'track' })]),
-        ]),
-      };
-    };
-
-    const siteToggle = makeSwitchRow(
+    const site = switchRow(
       'up-enable',
-      'Enable on this site',
-      `Autoplay video previews while scrolling ${this.deps.host}`,
-      this.deps.isEnabled(),
-      (val) => this.deps.onToggleSite(val),
-      'row-primary',
+      'Previews on this site',
+      'Play muted clips as thumbnails scroll into view',
+      (enabled) => {
+        deps.onToggleSite(enabled);
+        refresh();
+      },
     );
-    const globalToggle = makeSwitchRow(
+    site.input.setAttribute('autofocus', '');
+    const everywhere = switchRow(
       'up-global',
-      'Auto-enable everywhere',
-      'Run automatically on unconfigured websites',
-      s.autoEnableAll,
-      (val) => {
-        this.deps.onToggleGlobal(val);
-        siteToggle.input.checked = this.deps.isEnabled();
-      },
+      'On for all sites',
+      'Sites you switched off stay off',
+      (autoEnableAll) => change({ autoEnableAll }),
     );
-    const hoverToggle = makeSwitchRow(
+    const hover = switchRow(
       'up-hover',
-      'Smart hover discovery',
-      'Probe hover playback when static clip URLs are absent',
-      s.hoverProbe,
-      (val) => this.deps.onToggleHoverProbe(val),
+      'Hover-only sites',
+      'Simulate a hover when a page has no preview links',
+      (hoverProbe) => change({ hoverProbe }),
     );
-    const inspectToggle = makeSwitchRow(
+    const inspect = switchRow(
       'up-inspect',
-      'Inspect overlays',
-      'Outline matched cards with OK, HOVER, CAP, or ERR tags',
-      s.inspect,
-      (val) => this.deps.onToggleInspect(val),
+      'Outline detected cards',
+      'Tags each one OK, HOVER, CAP, NO-URL or ERR',
+      (enabled) => change({ inspect: enabled }),
     );
 
-    const capValEl = el('span', { className: 'cap-val', textContent: String(currentCap) });
-    const decBtn = el(
-      'button',
-      {
-        type: 'button',
-        className: 'step-btn',
-        'aria-label': 'Decrease simultaneous clips',
-        disabled: currentCap <= MIN_CAP,
-      },
-      [ICONS.minus()],
-    );
-    const incBtn = el(
-      'button',
-      {
-        type: 'button',
-        className: 'step-btn',
-        'aria-label': 'Increase simultaneous clips',
-        disabled: currentCap >= MAX_CAP,
-      },
-      [ICONS.plus()],
-    );
-
-    const presetButtons = CAP_PRESETS.map((preset) =>
-      el('button', {
-        type: 'button',
-        className: 'preset-btn',
-        'aria-pressed': String(currentCap === preset),
-        textContent: String(preset),
-      }),
-    );
-
-    const applyCap = (nextRaw: number): void => {
-      const next = clampCap(nextRaw, currentCap);
-      if (next === currentCap) return;
-      currentCap = next;
-      capValEl.textContent = String(currentCap);
-      decBtn.disabled = currentCap <= MIN_CAP;
-      incBtn.disabled = currentCap >= MAX_CAP;
-      presetButtons.forEach((btn, idx) => {
-        btn.setAttribute('aria-pressed', String(CAP_PRESETS[idx] === currentCap));
-      });
-      this.deps.onChangeCap(this.deps.isTouch, currentCap);
-      syncTelemetry();
-    };
-
-    presetButtons.forEach((btn, idx) => {
-      btn.addEventListener('click', () => applyCap(CAP_PRESETS[idx]));
+    const capVal = el('span', { className: 'cap-val' });
+    const capRange = el('input', {
+      id: 'up-cap',
+      className: 'cap-range',
+      type: 'range',
+      min: String(MIN_CAP),
+      max: String(MAX_CAP),
+      step: '1',
     });
-    decBtn.addEventListener('click', () => applyCap(currentCap - 1));
-    incBtn.addEventListener('click', () => applyCap(currentCap + 1));
-
+    capRange.addEventListener('input', () => {
+      const cap = Number(capRange.value);
+      change(deps.isTouch ? { mobileCap: cap } : { desktopCap: cap });
+    });
     const capRow = el('div', { className: 'row-stack' }, [
       el('div', { className: 'row-head' }, [
-        el('div', { className: 'row-copy' }, [
-          el('span', { className: 'row-title', textContent: 'Active clip limit' }),
-          el('span', {
-            className: 'row-desc',
-            textContent: `Concurrent players on ${this.deps.isTouch ? 'mobile' : 'desktop'}`,
-          }),
-        ]),
+        el('label', { className: 'row-title', for: 'up-cap', textContent: 'Clips at once' }),
+        capVal,
       ]),
-      el('div', { className: 'cap-controls' }, [
-        el('div', { className: 'presets' }, presetButtons),
-        el('div', { className: 'stepper' }, [decBtn, capValEl, incBtn]),
-      ]),
+      capRange,
+    ]);
+
+    const reportLabel = el('span', { textContent: 'Copy debug report' });
+    const reportBtn = el('button', { type: 'button', className: 'btn' }, [
+      ICONS.copy(),
+      reportLabel,
+    ]);
+    reportBtn.addEventListener('click', async () => {
+      const report = deps.buildReport();
+      if (!(await copyText(report))) {
+        window.prompt('Copy debug report:', report);
+        return;
+      }
+      reportLabel.textContent = 'Copied';
+      this.timers.push(
+        window.setTimeout(() => {
+          reportLabel.textContent = 'Copy debug report';
+        }, 2000),
+      );
+    });
+
+    const tools = el('div', { className: 'tools' }, [reportBtn]);
+    if (!deps.isTouch) {
+      tools.append(el('p', { className: 'hint', textContent: 'Alt+Shift+P opens this panel' }));
+    }
+    const advanced = el('details', { className: 'advanced' }, [
+      el('summary', { textContent: 'Troubleshooting' }),
+      inspect.row,
+      tools,
     ]);
 
     const body = el('div', { className: 'body' }, [
-      statusBar,
-      siteToggle.row,
+      statusLine,
+      site.row,
       capRow,
-      globalToggle.row,
-      hoverToggle.row,
-      inspectToggle.row,
+      everywhere.row,
+      hover.row,
+      advanced,
     ]);
 
-    const statusEl = el('p', { className: 'status', 'aria-live': 'polite' });
-    const copyIconWrap = el('span', { style: 'display:inline-flex' }, [ICONS.copy()]);
-    const reportLabel = el('span', { textContent: 'Copy Debug Report' });
-    const reportBtn = el('button', { type: 'button', className: 'btn btn-primary' }, [
-      copyIconWrap,
-      reportLabel,
-    ]);
-    const doneBtn = el('button', { type: 'button', className: 'btn', textContent: 'Close' });
-
-    reportBtn.addEventListener('click', async () => {
-      const report = this.deps.buildReport();
-      if (await copyText(report)) {
-        statusEl.textContent = 'Debug report copied to clipboard.';
-        copyIconWrap.replaceChildren(ICONS.check());
-        reportLabel.textContent = 'Copied';
-        if (this.statusTimer !== null) window.clearTimeout(this.statusTimer);
-        this.statusTimer = window.setTimeout(() => {
-          this.statusTimer = null;
-          copyIconWrap.replaceChildren(ICONS.copy());
-          reportLabel.textContent = 'Copy Debug Report';
-          statusEl.textContent = '';
-        }, 2200);
-      } else {
-        window.prompt('Copy debug report:', report);
-      }
-    });
-
-    const footer = el('footer', { className: 'footer' }, [
-      el('div', { className: 'actions' }, [reportBtn, doneBtn]),
-      statusEl,
-    ]);
+    // Also picks up changes made by the menu command or by another tab.
+    const refresh = (): void => {
+      const settings = deps.getSettings();
+      const enabled = deps.isEnabled();
+      statusDot.dataset.active = statusPill.dataset.active = String(enabled);
+      statusState.textContent = enabled ? 'On' : 'Off';
+      const status = deps.getStatus();
+      // Rewriting a live region makes screen readers repeat it.
+      if (statusLine.textContent !== status) statusLine.textContent = status;
+      site.input.checked = enabled;
+      everywhere.input.checked = settings.autoEnableAll;
+      hover.input.checked = settings.hoverProbe;
+      inspect.input.checked = settings.inspect;
+      const cap = settings[deps.isTouch ? 'mobileCap' : 'desktopCap'];
+      capRange.value = capVal.textContent = String(cap);
+    };
+    refresh();
+    this.timers.push(window.setInterval(refresh, REFRESH_MS));
 
     const drawer = el(
       'dialog',
-      {
-        className: 'drawer',
-        closedby: 'any',
-        'aria-modal': 'true',
-        'aria-label': 'Universal Preview Settings',
-      },
-      [header, body, footer],
+      { className: 'drawer', closedby: 'any', 'aria-label': 'Universal Preview settings' },
+      [header, body],
     );
-
-    shadow.append(style, drawer);
+    shadow.append(el('style', { textContent: SHEET_CSS }), drawer);
     (document.body || document.documentElement).append(hostEl);
     this.hostEl = hostEl;
 
-    const finalizeDetach = (): void => {
-      if (this.hostEl !== hostEl) return;
-      if (this.statusTimer !== null) {
-        window.clearTimeout(this.statusTimer);
-        this.statusTimer = null;
-      }
-      hostEl._upCleanup?.();
-      hostEl.remove();
-      this.hostEl = null;
-      this.closing = false;
-    };
-
-    const requestClose = (): void => {
-      if (this.closing || this.hostEl !== hostEl) return;
-      this.closing = true;
-      const canModal = typeof drawer.showModal === 'function';
-      if (!canModal) {
-        finalizeDetach();
-        return;
-      }
-      if (!supportsTopLayerExit()) {
-        drawer.setAttribute('data-closing', '');
-        const anims =
-          typeof drawer.getAnimations === 'function' ? drawer.getAnimations({ subtree: true }) : [];
-        if (anims.length > 0) {
-          void Promise.race([
-            Promise.allSettled(anims.map((a) => a.finished)),
-            new Promise((r) => window.setTimeout(r, 240)),
-          ]).then(() => {
-            if (typeof drawer.close === 'function' && drawer.open) drawer.close();
-            finalizeDetach();
-          });
-          return;
-        }
-      }
-      if (typeof drawer.close === 'function' && drawer.open) drawer.close();
-      finalizeDetach();
-    };
-
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        requestClose();
-      }
-    };
-
     drawer.addEventListener('cancel', (e) => {
       e.preventDefault();
-      requestClose();
+      this.dismiss();
     });
     drawer.addEventListener('close', () => {
-      finalizeDetach();
+      if (this.hostEl === hostEl) this.close();
     });
+    closeBtn.addEventListener('click', () => this.dismiss());
 
-    // Light-dismiss fallback for browsers without <dialog closedby="any"> (e.g. Safari).
+    // Light-dismiss for browsers without <dialog closedby="any"> (e.g. Safari).
     if (typeof HTMLDialogElement === 'function' && !('closedBy' in HTMLDialogElement.prototype)) {
       drawer.addEventListener('click', (e) => {
         if (e.target !== drawer || e.detail === 0) return;
-        const rect = drawer.getBoundingClientRect();
+        const r = drawer.getBoundingClientRect();
         const inside =
-          rect.top <= e.clientY &&
-          e.clientY <= rect.bottom &&
-          rect.left <= e.clientX &&
-          e.clientX <= rect.right;
-        if (!inside) requestClose();
+          e.clientX >= r.left &&
+          e.clientX <= r.right &&
+          e.clientY >= r.top &&
+          e.clientY <= r.bottom;
+        if (!inside) this.dismiss();
       });
     }
 
-    document.addEventListener('keydown', onKeyDown);
-    hostEl._upCleanup = () => document.removeEventListener('keydown', onKeyDown);
-
-    closeBtn.addEventListener('click', () => requestClose());
-    doneBtn.addEventListener('click', () => requestClose());
-
     if (typeof drawer.showModal === 'function') {
-      try {
-        drawer.showModal();
-      } catch {
-        drawer.setAttribute('open', '');
-        drawer.classList.add('drawer-fallback-open');
-      }
+      drawer.showModal();
     } else {
       drawer.setAttribute('open', '');
-      drawer.classList.add('drawer-fallback-open');
     }
   }
 
+  /** Removes the panel immediately. */
   close(): void {
-    if (!this.hostEl) return;
-    if (this.statusTimer !== null) {
-      window.clearTimeout(this.statusTimer);
-      this.statusTimer = null;
-    }
-    const drawer = this.hostEl.shadowRoot?.querySelector('dialog');
-    if (drawer && typeof drawer.close === 'function' && drawer.open) {
-      drawer.close();
-    }
-    this.hostEl._upCleanup?.();
-    this.hostEl.remove();
+    const hostEl = this.hostEl;
+    if (!hostEl) return;
     this.hostEl = null;
-    this.closing = false;
+    for (const timer of this.timers) window.clearTimeout(timer);
+    this.timers = [];
+    const drawer = hostEl.shadowRoot?.querySelector('dialog');
+    if (drawer?.open) drawer.close?.();
+    hostEl.remove();
+  }
+
+  /** Plays the exit transition, then removes the panel. */
+  private dismiss(): void {
+    const hostEl = this.hostEl;
+    const drawer = hostEl?.shadowRoot?.querySelector('dialog');
+    if (!drawer) return;
+    drawer.setAttribute('data-closing', '');
+    const running = drawer.getAnimations?.({ subtree: true }) ?? [];
+    void Promise.allSettled(running.map((a) => a.finished)).then(() => {
+      if (this.hostEl === hostEl) this.close();
+    });
   }
 }

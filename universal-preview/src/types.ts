@@ -35,15 +35,7 @@ export type DiagReason =
   | 'autoplay'
   | 'mediaErr';
 
-export type CardDiagLabel =
-  | 'OK'
-  | 'HOVER'
-  | 'NO-URL'
-  | 'SAVEDATA'
-  | 'CAP'
-  | 'CSP'
-  | 'AUTOPLAY'
-  | 'ERR';
+export type CardDiagLabel = 'OK' | 'HOVER' | 'NO-URL' | 'CAP' | 'CSP' | 'AUTOPLAY' | 'ERR';
 
 export interface DiagEntry {
   time: string;

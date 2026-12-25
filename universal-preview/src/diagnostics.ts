@@ -53,6 +53,7 @@ export class Diagnostics {
   buildReport(info: {
     host: string;
     mode?: string;
+    status?: string;
     enabled: boolean;
     autoEnableAll: boolean;
     hoverProbe?: boolean;
@@ -66,6 +67,7 @@ export class Diagnostics {
       'Universal Preview Debug Report (v2)',
       `host: ${info.host} | mode: ${info.mode ?? 'auto'}`,
       `enabled: ${info.enabled} (autoEnableAll: ${info.autoEnableAll}, hoverProbe: ${info.hoverProbe ?? true})`,
+      `status: ${info.status ?? '(unknown)'}`,
       `saveData: ${info.saveData} | cap: ${info.cap}`,
       `trackedCards: ${info.trackedCards} | activePlayers: ${info.activePlayers}`,
       `counts: ${JSON.stringify(this.counts)}`,

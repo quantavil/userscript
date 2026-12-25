@@ -31,8 +31,11 @@ export const OBSERVED_ATTR_FILTER: string[] = Array.from(
   new Set([...HIGH_CONFIDENCE_ATTRS, 'src', 'data-src', 'data-lazy-src']),
 );
 
+const SKIP_ATTRS: ReadonlySet<string> = new Set(['href', 'src', 'style', 'class']);
+
 const HIGH_CONF_KEY_RE = /preview|mediabook|trailer|clip|webm|mp4|video|hover|vsrc/i;
 const VIDEO_EXT_RE = /\.(?:mp4|webm|m4v|mov|ogv)$/i;
+const VIDEO_EXT_HINT_RE = /\.(?:mp4|webm|m4v|mov|ogv)/i;
 const REJECT_EXT_RE =
   /\.(?:jpe?g|png|webp|gif|avif|svg|bmp|css|m?js|html?|php|aspx?|m3u8|mpd|json|xml|ico|woff2?|ttf)$/i;
 const EXTENSIONLESS_MEDIA_HINT_RE =
@@ -41,7 +44,10 @@ const PAGE_PATH_REJECT_RE =
   /\/(?:watch|view|embed|video\.php|profile|user|channel|search|tag|category|playlist)\b/i;
 const EMBEDDED_VIDEO_URL_RE =
   /(?:https?:\/\/|\/\/|\/)[^\s"'<>\\),\]}]+?\.(?:mp4|webm|m4v|mov|ogv)(?:\?[^\s"'<>\\),\]}]*)?(?:#[^\s"'<>\\),\]}]*)?/gi;
-const AVATAR_HINT_RE = /avatar|icon|logo|badge|emoji|author|channel|profile|verified|userpic/i;
+// Whole words only: "silicon" is not an icon, and video titles in `alt` often say "channel".
+const AVATAR_CLASS_RE =
+  /(?:^|[^a-z])(?:avatar|icon|logo|badge|emoji|author|channel|profile|verified|userpic)(?:[^a-z]|$)/i;
+const AVATAR_SRC_RE = /avatar|userpic|emoji|(?:^|[^a-z])(?:icon|logo|badge)s?(?:[^a-z]|$)/i;
 
 const MIN_GROUP_SIZE = 2;
 const MIN_SHARED_SIG_CARDS = 3;
@@ -100,6 +106,7 @@ function resolveVideoUrl(
     if (VIDEO_EXT_RE.test(path)) return href;
     if (
       allowExtensionless &&
+      trimmed.includes('/') &&
       EXTENSIONLESS_MEDIA_HINT_RE.test(path + parsed.search) &&
       !PAGE_PATH_REJECT_RE.test(path)
     ) {
@@ -111,17 +118,14 @@ function resolveVideoUrl(
   }
 }
 
-/** Returns true when `raw` points to a directly playable preview clip URL (not an image or playlist). */
-export function isPlayableVideoUrl(raw: string, baseUrl = 'https://example.com/'): boolean {
-  return resolveVideoUrl(raw, baseUrl, false, null) !== null;
-}
-
 function extractVideoUrlsFromValue(
   raw: string,
   baseUrl = 'https://example.com/',
   allowExtensionless = false,
   cardHrefs: ReadonlySet<string> | null = null,
 ): string[] {
+  // Cheap reject: most data-* values are ids, numbers and labels, not URLs.
+  if (!VIDEO_EXT_HINT_RE.test(raw) && !(allowExtensionless && raw.includes('/'))) return [];
   const out: string[] = [];
   const direct = resolveVideoUrl(raw, baseUrl, allowExtensionless, cardHrefs);
   if (direct) {
@@ -159,8 +163,10 @@ function scoreVideoUrl(url: string, isTouch: boolean): number {
   const ext = extMatch ? extMatch[1].toLowerCase() : '';
   score += (CODEC_SCORE[ext] ?? 1) * 10;
   if (/preview|mediabook|thumb|trailer|clip/i.test(url)) score += 6;
-  if (/(?:240|360|480)p|small|low|sd\b/i.test(url)) score += isTouch ? 6 : 2;
-  if (/(?:1080|2160|4k|uhd)p?|full|original|download/i.test(url)) score -= isTouch ? 8 : 3;
+  if (/(?:240|360|480)p|(?<![a-z])(?:small|low|sd)(?![a-z])/i.test(url)) score += isTouch ? 6 : 2;
+  if (/(?:1080|2160|4k|uhd)p?|(?<![a-z])(?:full|original|download)(?![a-z])/i.test(url)) {
+    score -= isTouch ? 8 : 3;
+  }
   return score;
 }
 
@@ -245,6 +251,34 @@ function collectCardHrefs(card: HTMLElement, baseUrl: string): Set<string> {
 }
 
 /**
+ * Reports every clip URL carried by `el`'s attributes, `preferred` names first.
+ * `hinted` is true when the attribute name itself suggests a preview clip.
+ */
+function scanAttributes(
+  el: Element,
+  baseUrl: string,
+  cardHrefs: ReadonlySet<string> | null,
+  preferred: readonly string[],
+  found: (url: string, hinted: boolean) => void,
+): void {
+  const names = new Set([
+    ...preferred.filter((name) => el.hasAttribute(name)),
+    ...Array.from(el.attributes, (attr) => attr.name),
+  ]);
+  for (const name of names) {
+    const value = el.getAttribute(name);
+    if (!value || name.startsWith('data-up-') || SKIP_ATTRS.has(name)) continue;
+    const listed = preferred.includes(name);
+    const hinted = listed || HIGH_CONF_KEY_RE.test(name);
+    if (!hinted && !FALLBACK_ATTRS.includes(name) && !name.startsWith('data-')) continue;
+    const extensionless = listed || (hinted && !name.startsWith('onmouse'));
+    for (const url of extractVideoUrlsFromValue(value, baseUrl, extensionless, cardHrefs)) {
+      found(url, hinted);
+    }
+  }
+}
+
+/**
  * Extracts a preview clip URL (scored by codec & quality) or existing/lazy `<video>`
  * inside `card` across explicit rule attributes, high-confidence attributes, inline handlers,
  * and fallback data keys.
@@ -261,58 +295,24 @@ export function extractPreviewFromCard(
   }
 
   const cardHrefs = collectCardHrefs(card, baseUrl);
-  const targets: Element[] = [card, ...Array.from(card.querySelectorAll('*'))];
-  const preferredAttrs = rule?.previewAttrs ?? HIGH_CONFIDENCE_ATTRS;
-  const highConfidence: string[] = [];
-  const lowConfidence: string[] = [];
+  const preferred = rule?.previewAttrs ?? HIGH_CONFIDENCE_ATTRS;
+  const high = new Set<string>();
+  const low = new Set<string>();
 
-  for (const el of targets) {
+  for (const el of [card, ...Array.from(card.querySelectorAll('*'))]) {
     if (!(el instanceof HTMLElement) || el.dataset.upOwned === '1') continue;
-
-    for (const attr of preferredAttrs) {
-      const raw = el.getAttribute(attr);
-      if (!raw) continue;
-      for (const url of extractVideoUrlsFromValue(raw, baseUrl, true, cardHrefs)) {
-        if (!highConfidence.includes(url)) highConfidence.push(url);
-      }
-    }
-
-    for (const attrNode of Array.from(el.attributes)) {
-      const name = attrNode.name;
-      if (
-        !attrNode.value ||
-        name.startsWith('data-up-') ||
-        name === 'href' ||
-        name === 'src' ||
-        name === 'style' ||
-        name === 'class'
-      ) {
-        continue;
-      }
-      const isHinted = HIGH_CONF_KEY_RE.test(name);
-      if (!isHinted && !FALLBACK_ATTRS.includes(name) && !name.startsWith('data-')) continue;
-      const allowExtensionless = isHinted && name !== 'onmouseover' && name !== 'onmouseenter';
-      const urls = extractVideoUrlsFromValue(
-        attrNode.value,
-        baseUrl,
-        allowExtensionless,
-        cardHrefs,
-      );
-      const bucket = isHinted ? highConfidence : lowConfidence;
-      for (const url of urls) {
-        if (!bucket.includes(url)) bucket.push(url);
-      }
-    }
+    scanAttributes(el, baseUrl, cardHrefs, preferred, (url, hinted) => {
+      (hinted ? high : low).add(url);
+    });
   }
 
-  const best = pickBestVideoUrl(highConfidence.length ? highConfidence : lowConfidence, isTouch);
+  const best = pickBestVideoUrl(Array.from(high.size ? high : low), isTouch);
   return best ? { kind: 'url', url: best } : null;
 }
 
 function isLikelyAvatarOrIcon(el: HTMLElement, rect?: DOMRect): boolean {
   const cls = typeof el.className === 'string' ? el.className : '';
-  const hint = `${cls} ${el.getAttribute('alt') ?? ''} ${el.getAttribute('src') ?? ''}`;
-  if (AVATAR_HINT_RE.test(hint)) return true;
+  if (AVATAR_CLASS_RE.test(cls) || AVATAR_SRC_RE.test(el.getAttribute('src') ?? '')) return true;
   if (rect && rect.width > 0 && rect.height > 0 && rect.width <= 68 && rect.height <= 68) {
     const ratio = rect.width / rect.height;
     if (ratio >= 0.8 && ratio <= 1.25) return true;
@@ -442,7 +442,9 @@ function removeNestedCards(cards: HTMLElement[]): HTMLElement[] {
 }
 
 function inIgnoredChrome(el: HTMLElement): boolean {
-  return el.closest('header, nav, footer') !== null;
+  const chrome = el.closest('header, nav, footer');
+  // A <header>/<footer> inside a card belongs to that card, not to the page.
+  return chrome !== null && chrome.closest('article, li') === null;
 }
 
 function looksLikeMediaCard(el: HTMLElement): boolean {
@@ -467,38 +469,71 @@ function isPreviewDataEl(el: Element, baseUrl: string): boolean {
       getVideoDirectOrLazySource(el as HTMLVideoElement, baseUrl) !== null
     );
   }
-  for (const attr of Array.from(el.attributes)) {
-    const name = attr.name;
-    if (
-      !attr.value ||
-      name.startsWith('data-up-') ||
-      name === 'href' ||
-      name === 'src' ||
-      name === 'class' ||
-      name === 'style'
-    ) {
-      continue;
-    }
-    const isHinted = HIGH_CONF_KEY_RE.test(name);
-    if (!isHinted && !FALLBACK_ATTRS.includes(name) && !name.startsWith('data-')) continue;
-    const allowExtensionless = isHinted && name !== 'onmouseover' && name !== 'onmouseenter';
-    if (extractVideoUrlsFromValue(attr.value, baseUrl, allowExtensionless).length > 0) {
-      return true;
+  let has = false;
+  scanAttributes(el, baseUrl, null, HIGH_CONFIDENCE_ATTRS, () => {
+    has = true;
+  });
+  return has;
+}
+
+/** Thumbnail-shaped `<img>` inside `<a href>`, repeated at least three times. */
+function findStructuralCards(root: ParentNode): HTMLElement[] {
+  const thumbImgs: HTMLImageElement[] = [];
+  const imgCount = new WeakMap<HTMLElement, number>();
+  for (const img of Array.from(root.querySelectorAll<HTMLImageElement>('img'))) {
+    if (inIgnoredChrome(img)) continue;
+    const rect = img.getBoundingClientRect?.();
+    if (isLikelyAvatarOrIcon(img, rect)) continue;
+    if (rect && rect.width > 0 && (rect.width < 110 || rect.height < 65)) continue;
+    const attrW = Number(img.getAttribute('width')) || 0;
+    const attrH = Number(img.getAttribute('height')) || 0;
+    if (attrW > 0 && attrH > 0 && (attrW < 110 || attrH < 65)) continue;
+    if (!img.closest('a[href]')) continue;
+    thumbImgs.push(img);
+    let p: HTMLElement | null = img;
+    while (p && p.tagName !== 'BODY' && p.tagName !== 'HTML') {
+      imgCount.set(p, (imgCount.get(p) ?? 0) + 1);
+      p = p.parentElement;
     }
   }
-  return false;
+
+  const structuralBuckets = new Map<string, HTMLElement[]>();
+  for (const img of thumbImgs) {
+    let cur = img.parentElement;
+    while (cur && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
+      if (imgCount.get(cur) !== 1) break;
+      const sig = elementSignature(cur);
+      let list = structuralBuckets.get(sig);
+      if (!list) {
+        list = [];
+        structuralBuckets.set(sig, list);
+      }
+      if (!list.includes(cur)) list.push(cur);
+      cur = cur.parentElement;
+    }
+  }
+
+  const structuralCandidates: HTMLElement[] = [];
+  for (const list of structuralBuckets.values()) {
+    if (list.length >= MIN_SHARED_SIG_CARDS) {
+      structuralCandidates.push(...list);
+    }
+  }
+  return structuralCandidates;
 }
 
 /**
  * Finds repeating grid cards in O(N) using bottom-up `WeakMap` ancestor counting:
  * first via explicit rule override, then static preview-bearing cards (`>= 2` siblings or `>= 3`
  * signature matches), and finally a structural `<img>`-inside-`<a[href]>` fallback for
- * hover-injected grids.
+ * hover-injected grids. `includeStructural` adds that pass to static hits too, for hover
+ * sites where only the already-hovered cards carry a `<video>`.
  */
 export function findGridCards(
   root: ParentNode,
   baseUrl = typeof window !== 'undefined' ? window.location.href : 'https://example.com/',
   rule: SiteRule | null = null,
+  includeStructural = false,
 ): FindGridResult {
   if (rule?.cardSelector) {
     try {
@@ -525,6 +560,7 @@ export function findGridCards(
   }
 
   // Pass 2: Group single-scope media cards in O(N).
+  let staticCards: HTMLElement[] = [];
   if (previewNodes.length > 0) {
     const candidates = new Set<HTMLElement>();
     const sigBuckets = new Map<string, HTMLElement[]>();
@@ -575,57 +611,16 @@ export function findGridCards(
       }
     }
 
-    const staticCards = removeNestedCards(Array.from(candidates));
-    if (staticCards.length > 0) return { cards: staticCards, mode: 'static' };
+    staticCards = removeNestedCards(Array.from(candidates));
   }
+  if (staticCards.length > 0 && !includeStructural) return { cards: staticCards, mode: 'static' };
 
-  // Pass 3: Structural fallback for hover-injected tube grids with no static preview URLs.
-  const thumbImgs: HTMLImageElement[] = [];
-  const imgCount = new WeakMap<HTMLElement, number>();
-  for (const img of Array.from(root.querySelectorAll<HTMLImageElement>('img'))) {
-    if (inIgnoredChrome(img)) continue;
-    const rect = img.getBoundingClientRect?.();
-    if (isLikelyAvatarOrIcon(img, rect)) continue;
-    if (rect && rect.width > 0 && (rect.width < 110 || rect.height < 65)) continue;
-    const attrW = Number(img.getAttribute('width')) || 0;
-    const attrH = Number(img.getAttribute('height')) || 0;
-    if (attrW > 0 && attrH > 0 && (attrW < 110 || attrH < 65)) continue;
-    if (!img.closest('a[href]')) continue;
-    thumbImgs.push(img);
-    let p: HTMLElement | null = img;
-    while (p && p.tagName !== 'BODY' && p.tagName !== 'HTML') {
-      imgCount.set(p, (imgCount.get(p) ?? 0) + 1);
-      p = p.parentElement;
-    }
-  }
-
-  const structuralBuckets = new Map<string, HTMLElement[]>();
-  for (const img of thumbImgs) {
-    let cur = img.parentElement;
-    while (cur && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
-      if (imgCount.get(cur) !== 1) break;
-      const sig = elementSignature(cur);
-      let list = structuralBuckets.get(sig);
-      if (!list) {
-        list = [];
-        structuralBuckets.set(sig, list);
-      }
-      if (!list.includes(cur)) list.push(cur);
-      cur = cur.parentElement;
-    }
-  }
-
-  const structuralCandidates: HTMLElement[] = [];
-  for (const list of structuralBuckets.values()) {
-    if (list.length >= MIN_SHARED_SIG_CARDS) {
-      structuralCandidates.push(...list);
-    }
-  }
-
-  return {
-    cards: removeNestedCards(structuralCandidates),
-    mode: structuralCandidates.length > 0 ? 'structural' : 'none',
-  };
+  // Pass 3: Structural fallback for hover-injected grids with no static preview URLs.
+  const cards = removeNestedCards(
+    Array.from(new Set([...staticCards, ...findStructuralCards(root)])),
+  );
+  const mode = staticCards.length > 0 ? 'static' : cards.length > 0 ? 'structural' : 'none';
+  return { cards, mode };
 }
 
 /** Collects up to 12 sample `data-*` key names from cards for debug reports. */

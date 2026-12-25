@@ -1,11 +1,16 @@
 // ==UserScript==
 // @name         Universal Preview
 // @namespace    https://github.com/quantavil/userscript/
-// @version      2.1.0
+// @version      2.2.0
 // @author       quantavil
 // @description  Smart viewport-driven video preview autoplay with adaptive static & hover discovery.
 // @license      GPL-3.0-or-later
+// @homepageURL  https://github.com/quantavil/userscript/tree/main/universal-preview
+// @supportURL   https://github.com/quantavil/userscript/issues
+// @downloadURL  https://raw.githubusercontent.com/quantavil/userscript/main/universal-preview/dist/universal-preview.user.js
+// @updateURL    https://raw.githubusercontent.com/quantavil/userscript/main/universal-preview/dist/universal-preview.user.js
 // @match        *://*/*
+// @grant        GM_addValueChangeListener
 // @grant        GM_getValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
@@ -47,13 +52,21 @@
 		"data-src",
 		"data-lazy-src"
 	]));
+	var SKIP_ATTRS = new Set([
+		"href",
+		"src",
+		"style",
+		"class"
+	]);
 	var HIGH_CONF_KEY_RE = /preview|mediabook|trailer|clip|webm|mp4|video|hover|vsrc/i;
 	var VIDEO_EXT_RE = /\.(?:mp4|webm|m4v|mov|ogv)$/i;
+	var VIDEO_EXT_HINT_RE = /\.(?:mp4|webm|m4v|mov|ogv)/i;
 	var REJECT_EXT_RE = /\.(?:jpe?g|png|webp|gif|avif|svg|bmp|css|m?js|html?|php|aspx?|m3u8|mpd|json|xml|ico|woff2?|ttf)$/i;
 	var EXTENSIONLESS_MEDIA_HINT_RE = /(?:preview|mediabook|trailer|mp4|webm|clip|stream|thumb|video|media|cdn)/i;
 	var PAGE_PATH_REJECT_RE = /\/(?:watch|view|embed|video\.php|profile|user|channel|search|tag|category|playlist)\b/i;
 	var EMBEDDED_VIDEO_URL_RE = /(?:https?:\/\/|\/\/|\/)[^\s"'<>\\),\]}]+?\.(?:mp4|webm|m4v|mov|ogv)(?:\?[^\s"'<>\\),\]}]*)?(?:#[^\s"'<>\\),\]}]*)?/gi;
-	var AVATAR_HINT_RE = /avatar|icon|logo|badge|emoji|author|channel|profile|verified|userpic/i;
+	var AVATAR_CLASS_RE = /(?:^|[^a-z])(?:avatar|icon|logo|badge|emoji|author|channel|profile|verified|userpic)(?:[^a-z]|$)/i;
+	var AVATAR_SRC_RE = /avatar|userpic|emoji|(?:^|[^a-z])(?:icon|logo|badge)s?(?:[^a-z]|$)/i;
 	var MIN_GROUP_SIZE = 2;
 	var MIN_SHARED_SIG_CARDS = 3;
 	var CODEC_SCORE = (() => {
@@ -92,13 +105,14 @@
 			const path = parsed.pathname;
 			if (REJECT_EXT_RE.test(path)) return null;
 			if (VIDEO_EXT_RE.test(path)) return href;
-			if (allowExtensionless && EXTENSIONLESS_MEDIA_HINT_RE.test(path + parsed.search) && !PAGE_PATH_REJECT_RE.test(path)) return href;
+			if (allowExtensionless && trimmed.includes("/") && EXTENSIONLESS_MEDIA_HINT_RE.test(path + parsed.search) && !PAGE_PATH_REJECT_RE.test(path)) return href;
 			return null;
 		} catch {
 			return null;
 		}
 	}
 	function extractVideoUrlsFromValue(raw, baseUrl = "https://example.com/", allowExtensionless = false, cardHrefs = null) {
+		if (!VIDEO_EXT_HINT_RE.test(raw) && !(allowExtensionless && raw.includes("/"))) return [];
 		const out = [];
 		const direct = resolveVideoUrl(raw, baseUrl, allowExtensionless, cardHrefs);
 		if (direct) {
@@ -120,8 +134,8 @@
 		const ext = extMatch ? extMatch[1].toLowerCase() : "";
 		score += (CODEC_SCORE[ext] ?? 1) * 10;
 		if (/preview|mediabook|thumb|trailer|clip/i.test(url)) score += 6;
-		if (/(?:240|360|480)p|small|low|sd\b/i.test(url)) score += isTouch ? 6 : 2;
-		if (/(?:1080|2160|4k|uhd)p?|full|original|download/i.test(url)) score -= isTouch ? 8 : 3;
+		if (/(?:240|360|480)p|(?<![a-z])(?:small|low|sd)(?![a-z])/i.test(url)) score += isTouch ? 6 : 2;
+		if (/(?:1080|2160|4k|uhd)p?|(?<![a-z])(?:full|original|download)(?![a-z])/i.test(url)) score -= isTouch ? 8 : 3;
 		return score;
 	}
 	function pickBestVideoUrl(urls, isTouch) {
@@ -201,6 +215,18 @@
 		}
 		return hrefs;
 	}
+	function scanAttributes(el, baseUrl, cardHrefs, preferred, found) {
+		const names = new Set([...preferred.filter((name) => el.hasAttribute(name)), ...Array.from(el.attributes, (attr) => attr.name)]);
+		for (const name of names) {
+			const value = el.getAttribute(name);
+			if (!value || name.startsWith("data-up-") || SKIP_ATTRS.has(name)) continue;
+			const listed = preferred.includes(name);
+			const hinted = listed || HIGH_CONF_KEY_RE.test(name);
+			if (!hinted && !FALLBACK_ATTRS.includes(name) && !name.startsWith("data-")) continue;
+			const extensionless = listed || hinted && !name.startsWith("onmouse");
+			for (const url of extractVideoUrlsFromValue(value, baseUrl, extensionless, cardHrefs)) found(url, hinted);
+		}
+	}
 	function extractPreviewFromCard(card, baseUrl = typeof window !== "undefined" ? window.location.href : "https://example.com/", rule = null, isTouch = false) {
 		const existing = existingVideoInCard(card, baseUrl);
 		if (existing) return {
@@ -209,37 +235,24 @@
 			lazyUrl: existing.lazyUrl
 		};
 		const cardHrefs = collectCardHrefs(card, baseUrl);
-		const targets = [card, ...Array.from(card.querySelectorAll("*"))];
-		const preferredAttrs = rule?.previewAttrs ?? HIGH_CONFIDENCE_ATTRS;
-		const highConfidence = [];
-		const lowConfidence = [];
-		for (const el of targets) {
+		const preferred = rule?.previewAttrs ?? HIGH_CONFIDENCE_ATTRS;
+		const high = new Set();
+		const low = new Set();
+		for (const el of [card, ...Array.from(card.querySelectorAll("*"))]) {
 			if (!(el instanceof HTMLElement) || el.dataset.upOwned === "1") continue;
-			for (const attr of preferredAttrs) {
-				const raw = el.getAttribute(attr);
-				if (!raw) continue;
-				for (const url of extractVideoUrlsFromValue(raw, baseUrl, true, cardHrefs)) if (!highConfidence.includes(url)) highConfidence.push(url);
-			}
-			for (const attrNode of Array.from(el.attributes)) {
-				const name = attrNode.name;
-				if (!attrNode.value || name.startsWith("data-up-") || name === "href" || name === "src" || name === "style" || name === "class") continue;
-				const isHinted = HIGH_CONF_KEY_RE.test(name);
-				if (!isHinted && !FALLBACK_ATTRS.includes(name) && !name.startsWith("data-")) continue;
-				const allowExtensionless = isHinted && name !== "onmouseover" && name !== "onmouseenter";
-				const urls = extractVideoUrlsFromValue(attrNode.value, baseUrl, allowExtensionless, cardHrefs);
-				const bucket = isHinted ? highConfidence : lowConfidence;
-				for (const url of urls) if (!bucket.includes(url)) bucket.push(url);
-			}
+			scanAttributes(el, baseUrl, cardHrefs, preferred, (url, hinted) => {
+				(hinted ? high : low).add(url);
+			});
 		}
-		const best = pickBestVideoUrl(highConfidence.length ? highConfidence : lowConfidence, isTouch);
+		const best = pickBestVideoUrl(Array.from(high.size ? high : low), isTouch);
 		return best ? {
 			kind: "url",
 			url: best
 		} : null;
 	}
 	function isLikelyAvatarOrIcon(el, rect) {
-		const hint = `${typeof el.className === "string" ? el.className : ""} ${el.getAttribute("alt") ?? ""} ${el.getAttribute("src") ?? ""}`;
-		if (AVATAR_HINT_RE.test(hint)) return true;
+		const cls = typeof el.className === "string" ? el.className : "";
+		if (AVATAR_CLASS_RE.test(cls) || AVATAR_SRC_RE.test(el.getAttribute("src") ?? "")) return true;
 		if (rect && rect.width > 0 && rect.height > 0 && rect.width <= 68 && rect.height <= 68) {
 			const ratio = rect.width / rect.height;
 			if (ratio >= .8 && ratio <= 1.25) return true;
@@ -328,7 +341,8 @@
 		});
 	}
 	function inIgnoredChrome(el) {
-		return el.closest("header, nav, footer") !== null;
+		const chrome = el.closest("header, nav, footer");
+		return chrome !== null && chrome.closest("article, li") === null;
 	}
 	function looksLikeMediaCard(el) {
 		if (el.tagName === "VIDEO") return true;
@@ -341,17 +355,51 @@
 	function isPreviewDataEl(el, baseUrl) {
 		if (!(el instanceof HTMLElement) || el.dataset.upOwned === "1") return false;
 		if (el.tagName === "VIDEO") return !isMainPlayerVideo(el) && getVideoDirectOrLazySource(el, baseUrl) !== null;
-		for (const attr of Array.from(el.attributes)) {
-			const name = attr.name;
-			if (!attr.value || name.startsWith("data-up-") || name === "href" || name === "src" || name === "class" || name === "style") continue;
-			const isHinted = HIGH_CONF_KEY_RE.test(name);
-			if (!isHinted && !FALLBACK_ATTRS.includes(name) && !name.startsWith("data-")) continue;
-			const allowExtensionless = isHinted && name !== "onmouseover" && name !== "onmouseenter";
-			if (extractVideoUrlsFromValue(attr.value, baseUrl, allowExtensionless).length > 0) return true;
-		}
-		return false;
+		let has = false;
+		scanAttributes(el, baseUrl, null, HIGH_CONFIDENCE_ATTRS, () => {
+			has = true;
+		});
+		return has;
 	}
-	function findGridCards(root, baseUrl = typeof window !== "undefined" ? window.location.href : "https://example.com/", rule = null) {
+	function findStructuralCards(root) {
+		const thumbImgs = [];
+		const imgCount = new WeakMap();
+		for (const img of Array.from(root.querySelectorAll("img"))) {
+			if (inIgnoredChrome(img)) continue;
+			const rect = img.getBoundingClientRect?.();
+			if (isLikelyAvatarOrIcon(img, rect)) continue;
+			if (rect && rect.width > 0 && (rect.width < 110 || rect.height < 65)) continue;
+			const attrW = Number(img.getAttribute("width")) || 0;
+			const attrH = Number(img.getAttribute("height")) || 0;
+			if (attrW > 0 && attrH > 0 && (attrW < 110 || attrH < 65)) continue;
+			if (!img.closest("a[href]")) continue;
+			thumbImgs.push(img);
+			let p = img;
+			while (p && p.tagName !== "BODY" && p.tagName !== "HTML") {
+				imgCount.set(p, (imgCount.get(p) ?? 0) + 1);
+				p = p.parentElement;
+			}
+		}
+		const structuralBuckets = new Map();
+		for (const img of thumbImgs) {
+			let cur = img.parentElement;
+			while (cur && cur.tagName !== "BODY" && cur.tagName !== "HTML") {
+				if (imgCount.get(cur) !== 1) break;
+				const sig = elementSignature(cur);
+				let list = structuralBuckets.get(sig);
+				if (!list) {
+					list = [];
+					structuralBuckets.set(sig, list);
+				}
+				if (!list.includes(cur)) list.push(cur);
+				cur = cur.parentElement;
+			}
+		}
+		const structuralCandidates = [];
+		for (const list of structuralBuckets.values()) if (list.length >= MIN_SHARED_SIG_CARDS) structuralCandidates.push(...list);
+		return structuralCandidates;
+	}
+	function findGridCards(root, baseUrl = typeof window !== "undefined" ? window.location.href : "https://example.com/", rule = null, includeStructural = false) {
 		if (rule?.cardSelector) try {
 			const matched = removeNestedCards(Array.from(root.querySelectorAll(rule.cardSelector)));
 			if (matched.length > 0) return {
@@ -370,6 +418,7 @@
 				p = p.parentElement;
 			}
 		}
+		let staticCards = [];
 		if (previewNodes.length > 0) {
 			const candidates = new Set();
 			const sigBuckets = new Map();
@@ -406,50 +455,16 @@
 			}
 			for (const tagMap of parentTagCounts.values()) for (const group of tagMap.values()) if (group.length >= MIN_GROUP_SIZE) for (const el of group) candidates.add(el);
 			for (const list of sigBuckets.values()) if (list.length >= MIN_SHARED_SIG_CARDS) for (const el of list) candidates.add(el);
-			const staticCards = removeNestedCards(Array.from(candidates));
-			if (staticCards.length > 0) return {
-				cards: staticCards,
-				mode: "static"
-			};
+			staticCards = removeNestedCards(Array.from(candidates));
 		}
-		const thumbImgs = [];
-		const imgCount = new WeakMap();
-		for (const img of Array.from(root.querySelectorAll("img"))) {
-			if (inIgnoredChrome(img)) continue;
-			const rect = img.getBoundingClientRect?.();
-			if (isLikelyAvatarOrIcon(img, rect)) continue;
-			if (rect && rect.width > 0 && (rect.width < 110 || rect.height < 65)) continue;
-			const attrW = Number(img.getAttribute("width")) || 0;
-			const attrH = Number(img.getAttribute("height")) || 0;
-			if (attrW > 0 && attrH > 0 && (attrW < 110 || attrH < 65)) continue;
-			if (!img.closest("a[href]")) continue;
-			thumbImgs.push(img);
-			let p = img;
-			while (p && p.tagName !== "BODY" && p.tagName !== "HTML") {
-				imgCount.set(p, (imgCount.get(p) ?? 0) + 1);
-				p = p.parentElement;
-			}
-		}
-		const structuralBuckets = new Map();
-		for (const img of thumbImgs) {
-			let cur = img.parentElement;
-			while (cur && cur.tagName !== "BODY" && cur.tagName !== "HTML") {
-				if (imgCount.get(cur) !== 1) break;
-				const sig = elementSignature(cur);
-				let list = structuralBuckets.get(sig);
-				if (!list) {
-					list = [];
-					structuralBuckets.set(sig, list);
-				}
-				if (!list.includes(cur)) list.push(cur);
-				cur = cur.parentElement;
-			}
-		}
-		const structuralCandidates = [];
-		for (const list of structuralBuckets.values()) if (list.length >= MIN_SHARED_SIG_CARDS) structuralCandidates.push(...list);
+		if (staticCards.length > 0 && !includeStructural) return {
+			cards: staticCards,
+			mode: "static"
+		};
+		const cards = removeNestedCards(Array.from(new Set([...staticCards, ...findStructuralCards(root)])));
 		return {
-			cards: removeNestedCards(structuralCandidates),
-			mode: structuralCandidates.length > 0 ? "structural" : "none"
+			cards,
+			mode: staticCards.length > 0 ? "static" : cards.length > 0 ? "structural" : "none"
 		};
 	}
 	function sampleCardDataKeys(cards) {
@@ -504,6 +519,7 @@
 				"Universal Preview Debug Report (v2)",
 				`host: ${info.host} | mode: ${info.mode ?? "auto"}`,
 				`enabled: ${info.enabled} (autoEnableAll: ${info.autoEnableAll}, hoverProbe: ${info.hoverProbe ?? true})`,
+				`status: ${info.status ?? "(unknown)"}`,
 				`saveData: ${info.saveData} | cap: ${info.cap}`,
 				`trackedCards: ${info.trackedCards} | activePlayers: ${info.activePlayers}`,
 				`counts: ${JSON.stringify(this.counts)}`,
@@ -529,12 +545,24 @@
 			};
 		}).sort((a, b) => b.score - a.score).slice(0, Math.max(0, max)).map((c) => c.item);
 	}
-	var DEFAULT_MIN_RATIO = .5;
+	var MIN_RATIO = .5;
 	var DEFAULT_DWELL_MS = 160;
-	var DEFAULT_HOVER_PROBE_MS = 400;
+	var DEFAULT_HOVER_PROBE_MS = 600;
+	var MAX_PROBES = 3;
+	var HOVER_PLAY_DELAYS_MS = [
+		120,
+		600,
+		1500
+	];
 	var MAX_ATTEMPTS = 2;
 	var RETRY_DELAY_MS = 1500;
 	var HOST_VIDEO_CEILING = 32;
+	var MEDIA_STATE_EVENTS = [
+		"play",
+		"pause",
+		"ended",
+		"volumechange"
+	];
 	function defaultSaveData() {
 		if (typeof navigator === "undefined") return false;
 		return navigator.connection?.saveData === true;
@@ -555,40 +583,44 @@
 		return video;
 	}
 	function fireHoverEvents(card, wrap, media, entering) {
-		const bubbleTarget = media ?? wrap;
-		const enterTargets = Array.from(new Set([
-			media,
-			wrap,
-			card
-		].filter(Boolean)));
-		const bubbleTypes = entering ? [
+		const win = card.ownerDocument.defaultView ?? window;
+		const dispatch = (el, type, bubbles) => {
+			const Ctor = type.startsWith("pointer") && win.PointerEvent || win.MouseEvent;
+			el.dispatchEvent(new Ctor(type, {
+				bubbles,
+				cancelable: true
+			}));
+		};
+		const bubbling = entering ? [
 			"pointerover",
 			"mouseover",
 			"mousemove"
 		] : ["pointerout", "mouseout"];
-		const directTypes = entering ? ["pointerenter", "mouseenter"] : ["pointerleave", "mouseleave"];
-		const dispatch = (el, type, bubbles) => {
-			const win = el.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
-			const PointerCtor = win?.PointerEvent ?? (typeof PointerEvent === "function" ? PointerEvent : null);
-			const MouseCtor = win?.MouseEvent ?? (typeof MouseEvent === "function" ? MouseEvent : null);
-			const EventCtor = win?.Event ?? Event;
-			try {
-				const Evt = type.startsWith("pointer") && PointerCtor ? PointerCtor : MouseCtor ?? EventCtor;
-				el.dispatchEvent(new Evt(type, {
-					bubbles,
-					cancelable: true
-				}));
-			} catch {
-				try {
-					el.dispatchEvent(new EventCtor(type, {
-						bubbles,
-						cancelable: true
-					}));
-				} catch {}
-			}
-		};
-		for (const type of bubbleTypes) dispatch(bubbleTarget, type, true);
-		for (const el of enterTargets) for (const type of directTypes) dispatch(el, type, false);
+		const direct = entering ? ["pointerenter", "mouseenter"] : ["pointerleave", "mouseleave"];
+		for (const type of bubbling) dispatch(media ?? wrap, type, true);
+		for (const el of new Set([
+			media ?? wrap,
+			wrap,
+			card
+		])) for (const type of direct) dispatch(el, type, false);
+	}
+	function playHostVideos(card) {
+		for (const video of card.querySelectorAll("video")) {
+			if (video.controls || video.dataset.upOwned === "1") continue;
+			video.muted = true;
+			video.playsInline = true;
+			if (video.paused) Promise.resolve(video.play()).catch(() => {});
+		}
+	}
+	function clipKey(source) {
+		if (source.kind === "url") return source.url;
+		if (source.kind === "existing") return source.lazyUrl || source.video.currentSrc || source.video;
+		return source.card;
+	}
+	function isSameClip(playing, next) {
+		if (playing.kind === "hover") return true;
+		if (playing.kind === "url") return next.kind === "url" && next.url === playing.url;
+		return next.kind === "existing" && next.video === playing.video;
 	}
 	function matchesCspBlockedUri(sourceUrl, blockedUri) {
 		if (!sourceUrl.startsWith(blockedUri)) return false;
@@ -598,7 +630,6 @@
 	}
 	var PreviewPool = class {
 		maxActive;
-		minRatio;
 		dwellMs;
 		hoverProbeMs;
 		rule;
@@ -608,7 +639,6 @@
 		saveData;
 		isHidden;
 		createVideo;
-		explicitBaseUrl;
 		io;
 		tracked = new Map();
 		cardToWrap = new WeakMap();
@@ -618,13 +648,19 @@
 		blocked = new Set();
 		retryTimers = new Map();
 		dwellTimer = null;
-		probeTimer = null;
+		endProbe = null;
+		probed = new WeakSet();
+		failedProbes = 0;
 		destroyed = false;
 		autoplayLocked = false;
 		hoverState = "idle";
 		onVisibility = () => {
 			if (this.isHidden()) this.stopAll();
 			else this.scheduleReconcile();
+		};
+		onMediaState = (e) => {
+			const target = e.target;
+			if (target?.tagName === "VIDEO" && target.dataset.upOwned !== "1") this.scheduleReconcile();
 		};
 		removeGestureListeners = () => {
 			if (typeof document === "undefined") return;
@@ -644,13 +680,12 @@
 			for (const [wrap, slot] of Array.from(this.slots)) if (slot.source.kind === "url" && matchesCspBlockedUri(slot.source.url, blockedUri)) {
 				this.diag.record("csp", `${directive} blocked ${slot.source.url}`);
 				this.setDiagState(wrap, "CSP");
-				this.blocked.add(wrap);
+				this.blocked.add(slot.key);
 				this.stop(wrap);
 			}
 		};
 		constructor(options) {
 			this.maxActive = Math.max(1, options.maxActive);
-			this.minRatio = options.minRatio ?? DEFAULT_MIN_RATIO;
 			this.dwellMs = options.dwellMs ?? DEFAULT_DWELL_MS;
 			this.hoverProbeMs = options.hoverProbeMs ?? DEFAULT_HOVER_PROBE_MS;
 			this.rule = options.rule ?? null;
@@ -660,13 +695,12 @@
 			this.saveData = options.saveData ?? defaultSaveData;
 			this.isHidden = options.isHidden ?? (() => typeof document !== "undefined" && document.hidden);
 			this.createVideo = options.createVideo ?? defaultCreateVideo;
-			this.explicitBaseUrl = options.baseUrl;
 			this.io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
 				for (const entry of entries) {
 					const t = this.tracked.get(entry.target);
 					if (!t) continue;
 					t.ratio = entry.intersectionRatio;
-					if (t.ratio < this.minRatio) {
+					if (t.ratio < MIN_RATIO) {
 						this.clearRetryTimer(t.wrap);
 						if (this.slots.has(t.wrap)) this.stop(t.wrap);
 						this.setDiagState(t.wrap, null);
@@ -683,10 +717,16 @@
 			if (typeof document !== "undefined") {
 				document.addEventListener("visibilitychange", this.onVisibility);
 				document.addEventListener("securitypolicyviolation", this.onCspViolation);
+				for (const type of MEDIA_STATE_EVENTS) document.addEventListener(type, this.onMediaState, true);
 			}
 		}
 		observe(card) {
-			if (this.destroyed || !this.io || this.cardToWrap.has(card)) return;
+			if (this.destroyed || !this.io) return;
+			const known = this.cardToWrap.get(card);
+			if (known) {
+				if (known.isConnected && card.contains(known)) return;
+				this.unobserve(card);
+			}
 			const wrap = findPreviewWrap(card, this.rule);
 			if (this.tracked.has(wrap)) return;
 			this.cardToWrap.set(card, wrap);
@@ -705,7 +745,9 @@
 			this.cardToWrap.delete(card);
 			this.sourceCache.delete(card);
 			this.io?.unobserve(wrap);
-			this.forget(wrap);
+			this.stop(wrap);
+			this.clearRetryTimer(wrap);
+			this.setDiagState(wrap, null);
 			this.tracked.delete(wrap);
 		}
 		setMaxActive(next) {
@@ -713,24 +755,27 @@
 			this.reconcile();
 		}
 		setHoverProbeEnabled(enabled) {
-			this.hoverProbeEnabled = Boolean(enabled);
-			if (!enabled) {
-				this.clearProbeTimer();
+			if (enabled === this.hoverProbeEnabled) return;
+			this.hoverProbeEnabled = enabled;
+			if (enabled) this.resetHoverDiscovery();
+			else {
+				this.cancelProbe();
 				this.hoverState = "unsupported";
-			} else if (this.hoverState === "unsupported") this.hoverState = "idle";
+			}
 			this.reconcile();
 		}
 		getHoverDiscoveryState() {
 			return this.hoverState;
 		}
-		invalidateCache(card) {
-			if (card) this.sourceCache.delete(card);
-			else this.sourceCache = new WeakMap();
+		invalidate(node) {
+			for (let el = node; el; el = el.parentNode) if (this.cardToWrap.has(el)) this.sourceCache.delete(el);
 		}
 		resetHoverDiscovery() {
-			this.clearProbeTimer();
+			this.cancelProbe();
 			this.hoverState = "idle";
-			this.invalidateCache();
+			this.failedProbes = 0;
+			this.probed = new WeakSet();
+			this.sourceCache = new WeakMap();
 		}
 		getTrackedCards() {
 			return Array.from(this.tracked.values(), (t) => t.card);
@@ -738,12 +783,19 @@
 		getActiveCount() {
 			return this.slots.size;
 		}
+		getPauseReason() {
+			if (this.isHidden()) return "hidden";
+			if (this.saveData()) return "saveData";
+			if (this.autoplayLocked) return "autoplay";
+			return this.isUserWatching() ? "watching" : null;
+		}
 		reconcile() {
 			if (this.destroyed) return;
 			this.clearDwellTimer();
 			for (const t of Array.from(this.tracked.values())) if (!t.card.isConnected || !t.wrap.isConnected) this.unobserve(t.card);
-			if (this.isHidden() || this.saveData() || this.autoplayLocked) {
-				if (this.saveData()) this.diag.record("saveDataSkip");
+			const pause = this.getPauseReason();
+			if (pause) {
+				if (pause === "saveData") this.diag.record("saveDataSkip");
 				this.stopAll();
 				return;
 			}
@@ -751,42 +803,35 @@
 			const sources = new Map();
 			let probeCandidate = null;
 			for (const [wrap, t] of this.tracked) {
-				if (t.ratio < this.minRatio) {
+				if (t.ratio < MIN_RATIO) {
 					this.setDiagState(wrap, null);
 					continue;
 				}
-				if (this.blocked.has(wrap)) continue;
-				if ((this.attempts.get(wrap) ?? 0) >= MAX_ATTEMPTS) continue;
-				const source = this.getCachedSource(t.card);
-				if (source) {
-					sources.set(wrap, source);
-					candidates.push({
-						item: wrap,
-						ratio: t.ratio
-					});
-				} else if (this.hoverState === "supported") {
-					sources.set(wrap, {
-						kind: "hover",
-						card: t.card
-					});
-					candidates.push({
-						item: wrap,
-						ratio: t.ratio
-					});
-				} else {
-					if (!probeCandidate || t.ratio > probeCandidate.ratio) probeCandidate = {
-						wrap,
-						card: t.card,
-						ratio: t.ratio
-					};
-					if (this.hoverState !== "probing" && t.lastDiag !== "NO-URL") {
+				let source = this.getCachedSource(t.card);
+				if (!source && this.hoverState === "supported") source = {
+					kind: "hover",
+					card: t.card
+				};
+				if (!source) {
+					if (!this.probed.has(t.card) && (!probeCandidate || t.ratio > probeCandidate.ratio)) probeCandidate = t;
+					if (this.hoverState !== "probing" && !this.slots.has(wrap) && t.lastDiag !== "NO-URL") {
 						this.diag.record("noUrl");
 						this.setDiagState(wrap, "NO-URL");
 					}
+					continue;
 				}
+				const key = clipKey(source);
+				if (this.blocked.has(key) || (this.attempts.get(key) ?? 0) >= MAX_ATTEMPTS) continue;
+				const slot = this.slots.get(wrap);
+				if (slot && !isSameClip(slot.source, source)) this.stop(wrap);
+				sources.set(wrap, source);
+				candidates.push({
+					item: wrap,
+					ratio: t.ratio
+				});
 			}
 			if (candidates.length === 0 && probeCandidate && this.hoverProbeEnabled && this.hoverState === "idle") this.probeHoverSupport(probeCandidate.wrap, probeCandidate.card);
-			const wanted = new Set(pickTop(candidates, this.maxActive, this.minRatio, this.slots));
+			const wanted = new Set(pickTop(candidates, this.maxActive, MIN_RATIO, this.slots));
 			for (const c of candidates) if (!wanted.has(c.item) && this.tracked.get(c.item)?.lastDiag !== "CAP") {
 				this.diag.record("capSkip");
 				this.setDiagState(c.item, "CAP");
@@ -807,22 +852,29 @@
 		destroy() {
 			this.destroyed = true;
 			this.clearDwellTimer();
-			this.clearProbeTimer();
-			for (const wrap of [...this.slots.keys(), ...this.retryTimers.keys()]) this.forget(wrap);
-			for (const wrap of this.tracked.keys()) this.io?.unobserve(wrap);
+			this.cancelProbe();
+			for (const t of Array.from(this.tracked.values())) this.unobserve(t.card);
 			this.io?.disconnect();
-			this.tracked.clear();
 			this.attempts.clear();
 			this.blocked.clear();
 			this.removeGestureListeners();
 			if (typeof document !== "undefined") {
 				document.removeEventListener("visibilitychange", this.onVisibility);
 				document.removeEventListener("securitypolicyviolation", this.onCspViolation);
+				for (const type of MEDIA_STATE_EVENTS) document.removeEventListener(type, this.onMediaState, true);
 			}
 		}
-		getBaseUrl() {
-			if (this.explicitBaseUrl) return this.explicitBaseUrl;
-			return typeof window !== "undefined" ? window.location.href : "https://example.com/";
+		isUserWatching() {
+			if (typeof document === "undefined") return false;
+			for (const video of document.querySelectorAll("video")) {
+				if (video.dataset.upOwned === "1" || video.paused || video.ended) continue;
+				if (video.muted || video.volume === 0) continue;
+				if (!Array.from(this.tracked.values()).some((t) => t.card.contains(video))) return true;
+			}
+			return false;
+		}
+		extract(card) {
+			return extractPreviewFromCard(card, typeof window !== "undefined" ? window.location.href : void 0, this.rule, this.isTouch);
 		}
 		setDiagState(wrap, label) {
 			const t = this.tracked.get(wrap);
@@ -830,25 +882,38 @@
 			this.diag.markWrap(wrap, label);
 		}
 		getCachedSource(card) {
-			if (this.sourceCache.has(card)) return this.sourceCache.get(card) ?? null;
-			const src = extractPreviewFromCard(card, this.getBaseUrl(), this.rule, this.isTouch);
-			if (src) this.sourceCache.set(card, src);
-			return src;
+			const cached = this.sourceCache.get(card);
+			if (cached && (cached.kind !== "existing" || cached.video.isConnected)) return cached;
+			const source = this.extract(card);
+			if (source) this.sourceCache.set(card, source);
+			return source;
 		}
 		probeHoverSupport(wrap, card) {
-			if (!this.hoverProbeEnabled || this.hoverState !== "idle") return;
 			this.hoverState = "probing";
+			this.probed.add(card);
 			const media = primaryMediaInCard(card);
 			fireHoverEvents(card, wrap, media, true);
-			this.probeTimer = window.setTimeout(() => {
-				this.probeTimer = null;
+			const timer = window.setTimeout(() => {
 				if (this.destroyed) return;
-				const found = extractPreviewFromCard(card, this.getBaseUrl(), this.rule, this.isTouch);
-				fireHoverEvents(card, wrap, media, false);
+				const found = this.extract(card);
+				this.cancelProbe();
 				this.sourceCache.delete(card);
-				this.hoverState = found ? "supported" : "unsupported";
+				if (found) this.hoverState = "supported";
+				else {
+					this.failedProbes += 1;
+					this.hoverState = this.failedProbes >= MAX_PROBES ? "unsupported" : "idle";
+				}
 				this.reconcile();
 			}, this.hoverProbeMs);
+			this.endProbe = () => {
+				window.clearTimeout(timer);
+				fireHoverEvents(card, wrap, media, false);
+			};
+		}
+		cancelProbe() {
+			const end = this.endProbe;
+			this.endProbe = null;
+			end?.();
 		}
 		scheduleReconcile() {
 			if (this.destroyed) return;
@@ -868,12 +933,6 @@
 				this.dwellTimer = null;
 			}
 		}
-		clearProbeTimer() {
-			if (this.probeTimer !== null) {
-				window.clearTimeout(this.probeTimer);
-				this.probeTimer = null;
-			}
-		}
 		computeOwnedHeadroom() {
 			if (typeof document === "undefined") return this.maxActive;
 			let activeHostVideos = 0;
@@ -883,49 +942,22 @@
 		}
 		start(wrap, source) {
 			if (source.kind === "hover") {
-				const media = primaryMediaInCard(source.card);
-				fireHoverEvents(source.card, wrap, media, true);
-				const slot = {
-					source,
-					video: null,
-					owned: false,
-					addedPositioned: false,
-					addedBlock: false,
-					savedProps: null,
-					hoverTimer: window.setTimeout(() => {
-						if (this.slots.get(wrap) !== slot) return;
-						const found = extractPreviewFromCard(source.card, this.getBaseUrl(), this.rule, this.isTouch);
-						if (found?.kind === "existing" && found.video.paused) {
-							found.video.muted = true;
-							found.video.playsInline = true;
-							Promise.resolve(found.video.play()).catch(() => {});
-						}
-					}, 120),
-					cleanup: () => {
-						if (slot.hoverTimer !== void 0) window.clearTimeout(slot.hoverTimer);
-						fireHoverEvents(source.card, wrap, media, false);
-					}
-				};
-				this.slots.set(wrap, slot);
-				this.setDiagState(wrap, "HOVER");
-				this.diag.record("playing");
+				this.startHover(wrap, source);
 				return;
 			}
+			const key = clipKey(source);
+			const addedClasses = [];
 			let video;
-			let owned = false;
-			let addedPositioned = false;
-			let addedBlock = false;
 			let savedProps = null;
 			if (source.kind === "existing") {
 				video = source.video;
-				const hadSrc = video.hasAttribute("src");
-				const needsHydrate = Boolean(source.lazyUrl && !hadSrc && !video.currentSrc);
+				const needsHydrate = Boolean(source.lazyUrl && !video.hasAttribute("src") && !video.currentSrc);
 				savedProps = {
 					muted: video.muted,
 					defaultMuted: video.defaultMuted,
 					loop: video.loop,
 					playsInline: video.playsInline,
-					hadSrc,
+					wasPlaying: !needsHydrate && (video.autoplay || !video.paused),
 					hydratedLazy: needsHydrate
 				};
 				video.muted = true;
@@ -935,45 +967,37 @@
 				if (needsHydrate && source.lazyUrl) video.src = source.lazyUrl;
 			} else {
 				video = this.createVideo();
-				owned = true;
 				if (typeof getComputedStyle === "function") {
 					const style = getComputedStyle(wrap);
-					if (style.position === "static") {
-						wrap.classList.add("up-wrap-pos");
-						addedPositioned = true;
-					}
-					if (style.display === "inline") {
-						wrap.classList.add("up-wrap-block");
-						addedBlock = true;
-					}
+					if (style.position === "static") addedClasses.push("up-wrap-pos");
+					if (style.display === "inline") addedClasses.push("up-wrap-block");
 				}
+				wrap.classList.add(...addedClasses);
 				video.src = source.url;
-				const media = primaryMediaInCard(this.tracked.get(wrap)?.card || wrap);
-				if (media && media.parentElement === wrap) media.after(video);
-				else if (media?.parentElement?.tagName === "PICTURE" && media.parentElement.parentElement === wrap) media.parentElement.after(video);
+				let anchor = primaryMediaInCard(this.tracked.get(wrap)?.card || wrap);
+				if (anchor?.parentElement?.tagName === "PICTURE") anchor = anchor.parentElement;
+				if (anchor && anchor.parentElement === wrap) anchor.after(video);
 				else wrap.append(video);
 			}
 			const onPlaying = () => {
 				if (this.slots.get(wrap) !== slot) return;
-				this.attempts.delete(wrap);
+				this.attempts.delete(key);
 				wrap.classList.add("up-playing");
 				if (!slot.owned) video.classList.add("up-existing-playing");
 				this.diag.record("playing");
 				this.setDiagState(wrap, "OK");
 			};
 			const onError = () => {
-				if (this.slots.get(wrap) !== slot) return;
 				if (!video.getAttribute("src") && !video.currentSrc) return;
 				const code = video.error?.code;
-				const permanent = code === 4;
-				this.handleFailure(wrap, slot, "mediaErr", `MediaError code=${code ?? "unknown"}`, permanent);
+				this.handleFailure(wrap, slot, `MediaError code=${code ?? "unknown"}`, code === 4);
 			};
 			const slot = {
 				source,
+				key,
 				video,
-				owned,
-				addedPositioned,
-				addedBlock,
+				owned: source.kind === "url",
+				addedClasses,
 				savedProps,
 				cleanup: () => {
 					video.removeEventListener("playing", onPlaying);
@@ -983,6 +1007,7 @@
 			this.slots.set(wrap, slot);
 			video.addEventListener("playing", onPlaying);
 			video.addEventListener("error", onError);
+			if (!video.paused && video.readyState > 2) onPlaying();
 			Promise.resolve(video.play()).catch((err) => {
 				if (this.slots.get(wrap) !== slot) return;
 				const name = err?.name;
@@ -991,8 +1016,29 @@
 					this.handleAutoplayBlocked(wrap, slot);
 					return;
 				}
-				this.handleFailure(wrap, slot, "mediaErr", name ? `play() ${name}` : "play() failed", false);
+				const detail = name ? `play() ${name}` : "play() failed";
+				this.handleFailure(wrap, slot, detail, name === "NotSupportedError");
 			});
+		}
+		startHover(wrap, source) {
+			const { card } = source;
+			const media = primaryMediaInCard(card);
+			fireHoverEvents(card, wrap, media, true);
+			const timers = HOVER_PLAY_DELAYS_MS.map((ms) => window.setTimeout(() => playHostVideos(card), ms));
+			this.slots.set(wrap, {
+				source,
+				key: clipKey(source),
+				video: null,
+				owned: false,
+				addedClasses: [],
+				savedProps: null,
+				cleanup: () => {
+					for (const timer of timers) window.clearTimeout(timer);
+					fireHoverEvents(card, wrap, media, false);
+				}
+			});
+			this.setDiagState(wrap, "HOVER");
+			this.diag.record("playing");
 		}
 		handleAutoplayBlocked(wrap, slot) {
 			if (this.slots.get(wrap) !== slot) return;
@@ -1011,25 +1057,23 @@
 				});
 			}
 		}
-		handleFailure(wrap, slot, reason, detail, permanent) {
+		handleFailure(wrap, slot, detail, permanent) {
 			if (this.slots.get(wrap) !== slot) return;
-			this.diag.record(reason, detail);
-			this.setDiagState(wrap, reason === "autoplay" ? "AUTOPLAY" : "ERR");
+			this.diag.record("mediaErr", detail);
+			this.setDiagState(wrap, "ERR");
 			const card = this.tracked.get(wrap)?.card;
 			if (card) this.sourceCache.delete(card);
 			this.stop(wrap);
 			if (permanent) {
-				this.blocked.add(wrap);
+				this.blocked.add(slot.key);
 				return;
 			}
-			const tries = (this.attempts.get(wrap) ?? 0) + 1;
-			this.attempts.set(wrap, tries);
+			const tries = (this.attempts.get(slot.key) ?? 0) + 1;
+			this.attempts.set(slot.key, tries);
 			if (tries >= MAX_ATTEMPTS) return;
 			this.clearRetryTimer(wrap);
 			this.retryTimers.set(wrap, window.setTimeout(() => {
 				this.retryTimers.delete(wrap);
-				const tracked = this.tracked.get(wrap);
-				if (!tracked || tracked.ratio < this.minRatio) return;
 				this.reconcile();
 			}, RETRY_DELAY_MS * tries));
 		}
@@ -1039,29 +1083,27 @@
 			if (!slot) return;
 			this.slots.delete(wrap);
 			slot.cleanup();
-			if (slot.addedPositioned) wrap.classList.remove("up-wrap-pos");
-			if (slot.addedBlock) wrap.classList.remove("up-wrap-block");
+			wrap.classList.remove(...slot.addedClasses);
 			const video = slot.video;
 			if (!video) return;
+			video.pause();
 			if (slot.owned) {
-				video.pause();
 				video.removeAttribute("src");
 				video.load();
 				video.remove();
-			} else {
-				video.classList.remove("up-existing-playing");
-				video.pause();
-				if (slot.savedProps) {
-					video.muted = slot.savedProps.muted;
-					video.defaultMuted = slot.savedProps.defaultMuted;
-					video.loop = slot.savedProps.loop;
-					video.playsInline = slot.savedProps.playsInline;
-					if (slot.savedProps.hydratedLazy && !slot.savedProps.hadSrc) {
-						video.removeAttribute("src");
-						video.load();
-					}
-				}
+				return;
 			}
+			video.classList.remove("up-existing-playing");
+			const saved = slot.savedProps;
+			if (!saved) return;
+			video.muted = saved.muted;
+			video.defaultMuted = saved.defaultMuted;
+			video.loop = saved.loop;
+			video.playsInline = saved.playsInline;
+			if (saved.hydratedLazy) {
+				video.removeAttribute("src");
+				video.load();
+			} else if (saved.wasPlaying) Promise.resolve(video.play()).catch(() => {});
 		}
 		stopAll() {
 			for (const wrap of Array.from(this.slots.keys())) this.stop(wrap);
@@ -1072,12 +1114,6 @@
 				window.clearTimeout(timer);
 				this.retryTimers.delete(wrap);
 			}
-		}
-		forget(wrap) {
-			this.stop(wrap);
-			this.clearRetryTimer(wrap);
-			this.attempts.delete(wrap);
-			this.setDiagState(wrap, null);
 		}
 	};
 	var SITE_RULES = [];
@@ -1116,7 +1152,7 @@
 		}
 	};
 	function normalizeHost(hostname) {
-		return hostname.trim().toLowerCase().replace(/^(?:(?:www|m|mobile)\.)+/, "");
+		return hostname.trim().toLowerCase().replace(/^(?:(?:www|m|mobile)\.)+(?=[^.]+\.)/, "");
 	}
 	function clampCap(value, fallback) {
 		if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
@@ -1188,12 +1224,7 @@
 		return next;
 	}
 	var SVG_NS = "http://www.w3.org/2000/svg";
-	var CAP_PRESETS = [
-		2,
-		3,
-		6,
-		8
-	];
+	var REFRESH_MS = 500;
 	var SHEET_CSS = `
 :host {
   all: initial;
@@ -1226,7 +1257,7 @@
   inset: 0;
   margin: 16px 16px auto auto;
   width: min(352px, calc(100vw - 32px));
-  height: auto;
+  height: fit-content;
   max-height: calc(100svh - 32px);
   padding: 0;
   border: 1px solid var(--up-line-strong);
@@ -1238,14 +1269,13 @@
     0 24px 64px rgba(0, 0, 0, 0.68),
     0 4px 18px rgba(0, 0, 0, 0.44);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   overscroll-behavior: contain;
   opacity: 0;
-  transition-property: opacity, transform, display, overlay;
+  transition-property: opacity, transform;
   transition-duration: 0.2s;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  transition-behavior: allow-discrete;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1279,10 +1309,7 @@
 .drawer::backdrop {
   background: rgba(5, 5, 7, 0);
   overscroll-behavior: contain;
-  transition-property: background-color, display, overlay;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  transition-behavior: allow-discrete;
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .drawer:is([open]):where(:not([data-closing]))::backdrop {
@@ -1293,11 +1320,6 @@
   .drawer:is([open]):where(:not([data-closing]))::backdrop {
     background: rgba(5, 5, 7, 0);
   }
-}
-
-.drawer-fallback-open {
-  opacity: 1 !important;
-  transform: none !important;
 }
 
 .sheet-handle {
@@ -1400,9 +1422,9 @@
 }
 
 .icon-btn:focus-visible,
-.step-btn:focus-visible,
-.preset-btn:focus-visible,
 .btn:focus-visible,
+.cap-range:focus-visible,
+summary:focus-visible,
 .switch:focus-visible + .track {
   outline: 2px solid var(--up-focus);
   outline-offset: 2px;
@@ -1415,26 +1437,13 @@
   scrollbar-color: var(--up-line-strong) transparent;
 }
 
-.status-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 18px;
+.status-line {
+  margin: 0;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--up-line);
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--up-muted);
-}
-
-.status-kv {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.telemetry-val {
-  color: var(--up-fg);
-  font-weight: 620;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1549,102 +1558,47 @@ label.row:hover {
   background: var(--up-accent-ink);
 }
 
-.cap-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.presets {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.preset-btn {
-  min-width: 34px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--up-line);
-  background: var(--up-band);
-  color: var(--up-muted);
-  font-size: 12px;
-  font-weight: 560;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color 0.13s ease, color 0.13s ease, border-color 0.13s ease;
-}
-
-.preset-btn:hover {
-  background: var(--up-hover);
-  color: var(--up-fg);
-}
-
-.preset-btn[aria-pressed="true"] {
-  background: var(--up-accent);
-  border-color: var(--up-accent);
-  color: var(--up-accent-ink);
-  font-weight: 650;
-}
-
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--up-line-strong);
-  border-radius: 7px;
-  background: var(--up-band);
-  padding: 2px;
-  gap: 2px;
-}
-
-.step-btn {
-  width: 26px;
-  height: 24px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--up-fg);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background-color 0.13s ease, opacity 0.13s ease;
-}
-
-.step-btn:hover:not(:disabled) {
-  background: var(--up-hover);
-}
-
-.step-btn:disabled {
-  opacity: 0.32;
-  cursor: not-allowed;
-}
-
 .cap-val {
-  min-width: 24px;
-  text-align: center;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  color: var(--up-fg);
 }
 
-.footer {
-  padding: 12px 18px 14px;
+.cap-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--up-accent);
+  cursor: pointer;
+}
+
+.advanced {
   border-top: 1px solid var(--up-line);
   background: var(--up-band);
 }
 
-.actions {
-  display: flex;
-  gap: 8px;
+summary {
+  padding: 12px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--up-muted);
+  cursor: pointer;
+}
+
+summary:hover {
+  color: var(--up-fg);
+}
+
+.advanced .row {
+  border-top: 1px solid var(--up-line);
+}
+
+.tools {
+  padding: 4px 18px 14px;
 }
 
 .btn {
-  flex: 1;
-  min-height: 36px;
-  padding: 0 12px;
+  width: 100%;
+  min-height: 34px;
   border-radius: 8px;
   border: 1px solid var(--up-line-strong);
   background: transparent;
@@ -1656,34 +1610,17 @@ label.row:hover {
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  transition: background-color 0.14s ease, transform 0.1s ease;
 }
 
 .btn:hover {
   background: var(--up-hover);
 }
 
-.btn:active {
-  transform: scale(0.985);
-}
-
-.btn-primary {
-  flex: 1.5;
-  background: var(--up-accent);
-  border-color: var(--up-accent);
-  color: var(--up-accent-ink);
-}
-
-.btn-primary:hover {
-  background: #e2e1dc;
-}
-
-.status {
-  margin: 6px 0 0;
+.hint {
+  margin: 8px 0 0;
   font-size: 11px;
-  line-height: 1.3;
   color: var(--up-muted);
-  min-height: 14px;
+  text-align: center;
 }
 
 @media (max-width: 640px) {
@@ -1733,17 +1670,11 @@ label.row:hover {
     padding-bottom: 14px;
   }
 
-  .preset-btn {
-    min-width: 40px;
-    height: 34px;
+  .cap-range {
+    height: 32px;
   }
 
-  .step-btn {
-    width: 32px;
-    height: 30px;
-  }
-
-  .footer {
+  .tools {
     padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -1753,8 +1684,6 @@ label.row:hover {
   .drawer::backdrop,
   .track,
   .track::after,
-  .btn,
-  .preset-btn,
   .icon-btn {
     transition-duration: 0.08s;
   }
@@ -1794,10 +1723,7 @@ label.row:hover {
 	}
 	var ICONS = {
 		close: () => createIcon(15, ["M18 6 6 18", "m6 6 12 12"]),
-		minus: () => createIcon(13, ["M5 12h14"]),
-		plus: () => createIcon(13, ["M12 5v14", "M5 12h14"]),
-		copy: () => createIcon(14, ["M9 9h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"]),
-		check: () => createIcon(14, ["m20 6-11 11-5-5"])
+		copy: () => createIcon(14, ["M9 9h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"])
 	};
 	function copyText(text) {
 		try {
@@ -1809,26 +1735,31 @@ label.row:hover {
 		if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => true).catch(() => false);
 		return Promise.resolve(false);
 	}
-	var supportsDisplayTransition;
-	function canTransitionDisplay() {
-		if (supportsDisplayTransition !== void 0) return supportsDisplayTransition;
-		if (typeof window === "undefined" || !window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) return false;
-		const probe = document.createElement("div");
-		probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
-		document.body.appendChild(probe);
-		const initialDisplay = getComputedStyle(probe).display;
-		probe.style.display = "none";
-		supportsDisplayTransition = initialDisplay === "block" && getComputedStyle(probe).display === "block";
-		probe.remove();
-		return supportsDisplayTransition;
-	}
-	function supportsTopLayerExit() {
-		return typeof window !== "undefined" && Boolean(window.CSS?.supports?.("overlay", "auto")) && canTransitionDisplay();
+	function switchRow(id, title, desc, onChange) {
+		const input = el("input", {
+			id,
+			className: "switch",
+			type: "checkbox",
+			role: "switch"
+		});
+		input.addEventListener("change", () => onChange(input.checked));
+		return {
+			input,
+			row: el("label", {
+				className: "row",
+				for: id
+			}, [el("span", { className: "row-copy" }, [el("span", {
+				className: "row-title",
+				textContent: title
+			}), el("span", {
+				className: "row-desc",
+				textContent: desc
+			})]), el("span", { className: "switch-wrap" }, [input, el("span", { className: "track" })])])
+		};
 	}
 	var SettingsSheet = class {
 		hostEl = null;
-		statusTimer = null;
-		closing = false;
+		timers = [];
 		deps;
 		constructor(deps) {
 			this.deps = deps;
@@ -1838,39 +1769,22 @@ label.row:hover {
 				this.close();
 				return;
 			}
-			this.closing = false;
-			const s = this.deps.getSettings();
-			let currentCap = s[this.deps.isTouch ? "mobileCap" : "desktopCap"];
+			const { deps } = this;
 			const hostEl = el("div");
 			hostEl.dataset.upHost = "1";
 			const shadow = hostEl.attachShadow({ mode: "open" });
-			const style = el("style", { textContent: SHEET_CSS });
-			const statusDot = el("span", {
-				className: "status-dot",
-				"data-active": String(this.deps.isEnabled())
-			});
-			const statusState = el("span", { textContent: this.deps.isEnabled() ? "Active" : "Off" });
-			const statusPill = el("span", {
-				className: "status-pill",
-				"data-active": String(this.deps.isEnabled())
-			}, [statusDot, statusState]);
-			const modeText = el("span", {
-				className: "mode-label",
-				textContent: this.deps.getModeLabel()
-			});
-			const subEl = el("p", { className: "sub" }, [
-				el("span", {
-					className: "host-name",
-					textContent: this.deps.host
-				}),
-				el("span", { textContent: "·" }),
-				modeText
-			]);
+			for (const type of [
+				"keydown",
+				"keyup",
+				"keypress"
+			]) hostEl.addEventListener(type, (e) => e.stopPropagation());
+			const statusDot = el("span", { className: "status-dot" });
+			const statusState = el("span");
+			const statusPill = el("span", { className: "status-pill" }, [statusDot, statusState]);
 			const closeBtn = el("button", {
 				className: "icon-btn",
 				type: "button",
-				"aria-label": "Close settings",
-				autofocus: true
+				"aria-label": "Close settings"
 			}, [ICONS.close()]);
 			const header = el("div", {}, [el("div", {
 				className: "sheet-handle",
@@ -1878,250 +1792,137 @@ label.row:hover {
 			}), el("header", { className: "header" }, [el("div", { className: "heading-block" }, [el("div", { className: "title-row" }, [el("h2", {
 				className: "title",
 				textContent: "Universal Preview"
-			}), statusPill]), subEl]), closeBtn])]);
-			const activeVal = el("span", {
-				className: "telemetry-val",
-				textContent: "0"
-			});
-			const trackedVal = el("span", {
-				className: "telemetry-val",
-				textContent: "0"
-			});
-			const deviceVal = el("span", {
-				className: "telemetry-val",
-				textContent: this.deps.isTouch ? "Touch" : "Desktop"
-			});
-			const syncTelemetry = () => {
-				const enabled = this.deps.isEnabled();
-				statusDot.dataset.active = String(enabled);
-				statusPill.dataset.active = String(enabled);
-				statusState.textContent = enabled ? "Active" : "Off";
-				modeText.textContent = this.deps.getModeLabel();
-				const stats = this.deps.getStats?.() ?? {
-					tracked: 0,
-					active: 0
-				};
-				activeVal.textContent = String(stats.active);
-				trackedVal.textContent = String(stats.tracked);
-			};
-			syncTelemetry();
-			const statusBar = el("div", { className: "status-bar" }, [
-				el("div", { className: "status-kv" }, [el("span", { textContent: "Playing" }), activeVal]),
-				el("div", { className: "status-kv" }, [el("span", { textContent: "Tracked" }), trackedVal]),
-				el("div", { className: "status-kv" }, [el("span", { textContent: "Profile" }), deviceVal])
-			]);
-			const makeSwitchRow = (id, title, desc, checked, onChange, extraClass = "") => {
-				const input = el("input", {
-					id,
-					className: "switch",
-					type: "checkbox",
-					role: "switch",
-					checked
-				});
-				input.addEventListener("change", () => {
-					onChange(input.checked);
-					syncTelemetry();
-				});
-				return {
-					input,
-					row: el("label", {
-						className: extraClass ? `row ${extraClass}` : "row",
-						for: id
-					}, [el("span", { className: "row-copy" }, [el("span", {
-						className: "row-title",
-						textContent: title
-					}), el("span", {
-						className: "row-desc",
-						textContent: desc
-					})]), el("span", { className: "switch-wrap" }, [input, el("span", { className: "track" })])])
-				};
-			};
-			const siteToggle = makeSwitchRow("up-enable", "Enable on this site", `Autoplay video previews while scrolling ${this.deps.host}`, this.deps.isEnabled(), (val) => this.deps.onToggleSite(val), "row-primary");
-			const globalToggle = makeSwitchRow("up-global", "Auto-enable everywhere", "Run automatically on unconfigured websites", s.autoEnableAll, (val) => {
-				this.deps.onToggleGlobal(val);
-				siteToggle.input.checked = this.deps.isEnabled();
-			});
-			const hoverToggle = makeSwitchRow("up-hover", "Smart hover discovery", "Probe hover playback when static clip URLs are absent", s.hoverProbe, (val) => this.deps.onToggleHoverProbe(val));
-			const inspectToggle = makeSwitchRow("up-inspect", "Inspect overlays", "Outline matched cards with OK, HOVER, CAP, or ERR tags", s.inspect, (val) => this.deps.onToggleInspect(val));
-			const capValEl = el("span", {
-				className: "cap-val",
-				textContent: String(currentCap)
-			});
-			const decBtn = el("button", {
-				type: "button",
-				className: "step-btn",
-				"aria-label": "Decrease simultaneous clips",
-				disabled: currentCap <= 1
-			}, [ICONS.minus()]);
-			const incBtn = el("button", {
-				type: "button",
-				className: "step-btn",
-				"aria-label": "Increase simultaneous clips",
-				disabled: currentCap >= 12
-			}, [ICONS.plus()]);
-			const presetButtons = CAP_PRESETS.map((preset) => el("button", {
-				type: "button",
-				className: "preset-btn",
-				"aria-pressed": String(currentCap === preset),
-				textContent: String(preset)
-			}));
-			const applyCap = (nextRaw) => {
-				const next = clampCap(nextRaw, currentCap);
-				if (next === currentCap) return;
-				currentCap = next;
-				capValEl.textContent = String(currentCap);
-				decBtn.disabled = currentCap <= 1;
-				incBtn.disabled = currentCap >= 12;
-				presetButtons.forEach((btn, idx) => {
-					btn.setAttribute("aria-pressed", String(CAP_PRESETS[idx] === currentCap));
-				});
-				this.deps.onChangeCap(this.deps.isTouch, currentCap);
-				syncTelemetry();
-			};
-			presetButtons.forEach((btn, idx) => {
-				btn.addEventListener("click", () => applyCap(CAP_PRESETS[idx]));
-			});
-			decBtn.addEventListener("click", () => applyCap(currentCap - 1));
-			incBtn.addEventListener("click", () => applyCap(currentCap + 1));
-			const capRow = el("div", { className: "row-stack" }, [el("div", { className: "row-head" }, [el("div", { className: "row-copy" }, [el("span", {
-				className: "row-title",
-				textContent: "Active clip limit"
-			}), el("span", {
-				className: "row-desc",
-				textContent: `Concurrent players on ${this.deps.isTouch ? "mobile" : "desktop"}`
-			})])]), el("div", { className: "cap-controls" }, [el("div", { className: "presets" }, presetButtons), el("div", { className: "stepper" }, [
-				decBtn,
-				capValEl,
-				incBtn
-			])])]);
-			const body = el("div", { className: "body" }, [
-				statusBar,
-				siteToggle.row,
-				capRow,
-				globalToggle.row,
-				hoverToggle.row,
-				inspectToggle.row
-			]);
-			const statusEl = el("p", {
-				className: "status",
+			}), statusPill]), el("p", { className: "sub" }, [el("span", {
+				className: "host-name",
+				textContent: deps.host
+			})])]), closeBtn])]);
+			const statusLine = el("p", {
+				className: "status-line",
 				"aria-live": "polite"
 			});
-			const copyIconWrap = el("span", { style: "display:inline-flex" }, [ICONS.copy()]);
-			const reportLabel = el("span", { textContent: "Copy Debug Report" });
+			const change = (patch) => {
+				deps.onChange(patch);
+				refresh();
+			};
+			const site = switchRow("up-enable", "Previews on this site", "Play muted clips as thumbnails scroll into view", (enabled) => {
+				deps.onToggleSite(enabled);
+				refresh();
+			});
+			site.input.setAttribute("autofocus", "");
+			const everywhere = switchRow("up-global", "On for all sites", "Sites you switched off stay off", (autoEnableAll) => change({ autoEnableAll }));
+			const hover = switchRow("up-hover", "Hover-only sites", "Simulate a hover when a page has no preview links", (hoverProbe) => change({ hoverProbe }));
+			const inspect = switchRow("up-inspect", "Outline detected cards", "Tags each one OK, HOVER, CAP, NO-URL or ERR", (enabled) => change({ inspect: enabled }));
+			const capVal = el("span", { className: "cap-val" });
+			const capRange = el("input", {
+				id: "up-cap",
+				className: "cap-range",
+				type: "range",
+				min: String(1),
+				max: String(12),
+				step: "1"
+			});
+			capRange.addEventListener("input", () => {
+				const cap = Number(capRange.value);
+				change(deps.isTouch ? { mobileCap: cap } : { desktopCap: cap });
+			});
+			const capRow = el("div", { className: "row-stack" }, [el("div", { className: "row-head" }, [el("label", {
+				className: "row-title",
+				for: "up-cap",
+				textContent: "Clips at once"
+			}), capVal]), capRange]);
+			const reportLabel = el("span", { textContent: "Copy debug report" });
 			const reportBtn = el("button", {
 				type: "button",
-				className: "btn btn-primary"
-			}, [copyIconWrap, reportLabel]);
-			const doneBtn = el("button", {
-				type: "button",
-				className: "btn",
-				textContent: "Close"
-			});
+				className: "btn"
+			}, [ICONS.copy(), reportLabel]);
 			reportBtn.addEventListener("click", async () => {
-				const report = this.deps.buildReport();
-				if (await copyText(report)) {
-					statusEl.textContent = "Debug report copied to clipboard.";
-					copyIconWrap.replaceChildren(ICONS.check());
-					reportLabel.textContent = "Copied";
-					if (this.statusTimer !== null) window.clearTimeout(this.statusTimer);
-					this.statusTimer = window.setTimeout(() => {
-						this.statusTimer = null;
-						copyIconWrap.replaceChildren(ICONS.copy());
-						reportLabel.textContent = "Copy Debug Report";
-						statusEl.textContent = "";
-					}, 2200);
-				} else window.prompt("Copy debug report:", report);
+				const report = deps.buildReport();
+				if (!await copyText(report)) {
+					window.prompt("Copy debug report:", report);
+					return;
+				}
+				reportLabel.textContent = "Copied";
+				this.timers.push(window.setTimeout(() => {
+					reportLabel.textContent = "Copy debug report";
+				}, 2e3));
 			});
+			const tools = el("div", { className: "tools" }, [reportBtn]);
+			if (!deps.isTouch) tools.append(el("p", {
+				className: "hint",
+				textContent: "Alt+Shift+P opens this panel"
+			}));
+			const advanced = el("details", { className: "advanced" }, [
+				el("summary", { textContent: "Troubleshooting" }),
+				inspect.row,
+				tools
+			]);
+			const body = el("div", { className: "body" }, [
+				statusLine,
+				site.row,
+				capRow,
+				everywhere.row,
+				hover.row,
+				advanced
+			]);
+			const refresh = () => {
+				const settings = deps.getSettings();
+				const enabled = deps.isEnabled();
+				statusDot.dataset.active = statusPill.dataset.active = String(enabled);
+				statusState.textContent = enabled ? "On" : "Off";
+				const status = deps.getStatus();
+				if (statusLine.textContent !== status) statusLine.textContent = status;
+				site.input.checked = enabled;
+				everywhere.input.checked = settings.autoEnableAll;
+				hover.input.checked = settings.hoverProbe;
+				inspect.input.checked = settings.inspect;
+				const cap = settings[deps.isTouch ? "mobileCap" : "desktopCap"];
+				capRange.value = capVal.textContent = String(cap);
+			};
+			refresh();
+			this.timers.push(window.setInterval(refresh, REFRESH_MS));
 			const drawer = el("dialog", {
 				className: "drawer",
 				closedby: "any",
-				"aria-modal": "true",
-				"aria-label": "Universal Preview Settings"
-			}, [
-				header,
-				body,
-				el("footer", { className: "footer" }, [el("div", { className: "actions" }, [reportBtn, doneBtn]), statusEl])
-			]);
-			shadow.append(style, drawer);
+				"aria-label": "Universal Preview settings"
+			}, [header, body]);
+			shadow.append(el("style", { textContent: SHEET_CSS }), drawer);
 			(document.body || document.documentElement).append(hostEl);
 			this.hostEl = hostEl;
-			const finalizeDetach = () => {
-				if (this.hostEl !== hostEl) return;
-				if (this.statusTimer !== null) {
-					window.clearTimeout(this.statusTimer);
-					this.statusTimer = null;
-				}
-				hostEl._upCleanup?.();
-				hostEl.remove();
-				this.hostEl = null;
-				this.closing = false;
-			};
-			const requestClose = () => {
-				if (this.closing || this.hostEl !== hostEl) return;
-				this.closing = true;
-				if (!(typeof drawer.showModal === "function")) {
-					finalizeDetach();
-					return;
-				}
-				if (!supportsTopLayerExit()) {
-					drawer.setAttribute("data-closing", "");
-					const anims = typeof drawer.getAnimations === "function" ? drawer.getAnimations({ subtree: true }) : [];
-					if (anims.length > 0) {
-						Promise.race([Promise.allSettled(anims.map((a) => a.finished)), new Promise((r) => window.setTimeout(r, 240))]).then(() => {
-							if (typeof drawer.close === "function" && drawer.open) drawer.close();
-							finalizeDetach();
-						});
-						return;
-					}
-				}
-				if (typeof drawer.close === "function" && drawer.open) drawer.close();
-				finalizeDetach();
-			};
-			const onKeyDown = (e) => {
-				if (e.key === "Escape") {
-					e.preventDefault();
-					requestClose();
-				}
-			};
 			drawer.addEventListener("cancel", (e) => {
 				e.preventDefault();
-				requestClose();
+				this.dismiss();
 			});
 			drawer.addEventListener("close", () => {
-				finalizeDetach();
+				if (this.hostEl === hostEl) this.close();
 			});
+			closeBtn.addEventListener("click", () => this.dismiss());
 			if (typeof HTMLDialogElement === "function" && !("closedBy" in HTMLDialogElement.prototype)) drawer.addEventListener("click", (e) => {
 				if (e.target !== drawer || e.detail === 0) return;
-				const rect = drawer.getBoundingClientRect();
-				if (!(rect.top <= e.clientY && e.clientY <= rect.bottom && rect.left <= e.clientX && e.clientX <= rect.right)) requestClose();
+				const r = drawer.getBoundingClientRect();
+				if (!(e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)) this.dismiss();
 			});
-			document.addEventListener("keydown", onKeyDown);
-			hostEl._upCleanup = () => document.removeEventListener("keydown", onKeyDown);
-			closeBtn.addEventListener("click", () => requestClose());
-			doneBtn.addEventListener("click", () => requestClose());
-			if (typeof drawer.showModal === "function") try {
-				drawer.showModal();
-			} catch {
-				drawer.setAttribute("open", "");
-				drawer.classList.add("drawer-fallback-open");
-			}
-			else {
-				drawer.setAttribute("open", "");
-				drawer.classList.add("drawer-fallback-open");
-			}
+			if (typeof drawer.showModal === "function") drawer.showModal();
+			else drawer.setAttribute("open", "");
 		}
 		close() {
-			if (!this.hostEl) return;
-			if (this.statusTimer !== null) {
-				window.clearTimeout(this.statusTimer);
-				this.statusTimer = null;
-			}
-			const drawer = this.hostEl.shadowRoot?.querySelector("dialog");
-			if (drawer && typeof drawer.close === "function" && drawer.open) drawer.close();
-			this.hostEl._upCleanup?.();
-			this.hostEl.remove();
+			const hostEl = this.hostEl;
+			if (!hostEl) return;
 			this.hostEl = null;
-			this.closing = false;
+			for (const timer of this.timers) window.clearTimeout(timer);
+			this.timers = [];
+			const drawer = hostEl.shadowRoot?.querySelector("dialog");
+			if (drawer?.open) drawer.close?.();
+			hostEl.remove();
+		}
+		dismiss() {
+			const hostEl = this.hostEl;
+			const drawer = hostEl?.shadowRoot?.querySelector("dialog");
+			if (!drawer) return;
+			drawer.setAttribute("data-closing", "");
+			const running = drawer.getAnimations?.({ subtree: true }) ?? [];
+			Promise.allSettled(running.map((a) => a.finished)).then(() => {
+				if (this.hostEl === hostEl) this.close();
+			});
 		}
 	};
 	var HOST_CSS = `
@@ -2187,6 +1988,11 @@ label.row:hover {
   pointer-events: none;
 }
 
+/* Zero specificity: anchors the tag on static boxes without moving positioned ones. */
+:where([data-up-inspect="true"] [data-up-diag]) {
+  position: relative;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .up-video {
     transition: none !important;
@@ -2197,6 +2003,7 @@ label.row:hover {
 		if (typeof document === "undefined" || document.getElementById("up-styles")) return;
 		const style = document.createElement("style");
 		style.id = "up-styles";
+		style.dataset.upOwned = "1";
 		style.textContent = HOST_CSS;
 		(document.head || document.documentElement).append(style);
 	}
@@ -2204,174 +2011,179 @@ label.row:hover {
 		if (typeof document === "undefined") return;
 		document.getElementById("up-styles")?.remove();
 	}
-	var SCAN_DEBOUNCE_MS = 150;
-	function isTouchDevice() {
-		return window.matchMedia?.("(pointer: coarse)").matches ?? false;
+	var MIN_SCAN_DELAY_MS = 150;
+	var MAX_SCAN_DELAY_MS = 2e3;
+	var PAUSE_TEXT = {
+		hidden: "Paused while the tab is hidden.",
+		saveData: "Paused: your browser's Data Saver is on.",
+		autoplay: "Click or press a key to let your browser start videos.",
+		watching: "Paused while a video with sound is playing."
+	};
+	function isOwn(node) {
+		return node instanceof HTMLElement && (node.dataset.upOwned === "1" || node.dataset.upHost === "1");
 	}
-	function activeCap(settings, touch) {
-		return touch ? settings.mobileCap : settings.desktopCap;
-	}
-	function isInternalMutation(mutation) {
-		const target = mutation.target;
-		if (target instanceof HTMLElement && (target.dataset.upOwned === "1" || target.dataset.upHost === "1")) return true;
-		if (mutation.type === "attributes") return (mutation.attributeName ?? "").startsWith("data-up-");
-		const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
-		return nodes.length > 0 && nodes.every((n) => n instanceof HTMLElement && (n.dataset.upOwned === "1" || n.dataset.upHost === "1"));
+	function isRelevantMutation(mutation) {
+		if (isOwn(mutation.target)) return false;
+		if (mutation.type === "attributes") return true;
+		return [...mutation.addedNodes, ...mutation.removedNodes].some((node) => node instanceof Element && !isOwn(node));
 	}
 	function bootstrap() {
 		const host = normalizeHost(window.location.hostname);
 		const rule = findSiteRule(window.location.hostname);
-		const touch = isTouchDevice();
+		const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+		const navigation = window.navigation;
 		let settings = loadSettings();
 		const diag = new Diagnostics();
-		diag.setInspectMode(settings.inspect);
 		let pool = null;
 		let observer = null;
 		let scanTimer = null;
-		let lastCards = [];
+		let scanDelay = MIN_SCAN_DELAY_MS;
 		let lastMode = "idle";
 		let lastHref = window.location.href;
+		const activeCap = () => touch ? settings.mobileCap : settings.desktopCap;
 		const scan = () => {
 			if (!pool || !document.body) return;
-			const result = findGridCards(document.body, window.location.href, rule);
-			lastCards = result.cards;
+			const started = performance.now();
+			if (window.location.href !== lastHref) {
+				lastHref = window.location.href;
+				pool.resetHoverDiscovery();
+			}
+			const result = findGridCards(document.body, lastHref, rule, pool.getHoverDiscoveryState() === "supported");
 			lastMode = result.mode;
 			for (const card of result.cards) pool.observe(card);
 			pool.reconcile();
+			scanDelay = Math.min(MAX_SCAN_DELAY_MS, Math.max(MIN_SCAN_DELAY_MS, (performance.now() - started) * 10));
 		};
 		const scheduleScan = () => {
 			if (!pool || scanTimer !== null) return;
 			scanTimer = window.setTimeout(() => {
 				scanTimer = null;
 				scan();
-			}, SCAN_DEBOUNCE_MS);
+			}, scanDelay);
 		};
-		const onRouteChange = () => {
-			const currentHref = window.location.href;
-			if (currentHref === lastHref) return;
-			lastHref = currentHref;
-			pool?.resetHoverDiscovery();
-			scheduleScan();
+		const watchRoute = (on) => {
+			const method = on ? "addEventListener" : "removeEventListener";
+			navigation?.[method]("currententrychange", scheduleScan);
+			window[method]("popstate", scheduleScan);
+			window[method]("hashchange", scheduleScan);
 		};
 		const startEngine = () => {
 			if (pool || !document.body) return;
 			injectHostStyles();
 			pool = new PreviewPool({
-				maxActive: activeCap(settings, touch),
+				maxActive: activeCap(),
 				rule,
 				isTouch: touch,
 				hoverProbeEnabled: settings.hoverProbe,
 				diagnostics: diag
 			});
-			scan();
 			observer = new MutationObserver((mutations) => {
-				if (mutations.every(isInternalMutation)) return;
-				if (mutations.some((m) => m.type === "attributes")) pool?.invalidateCache();
-				scheduleScan();
+				let relevant = false;
+				for (const mutation of mutations) {
+					if (!isRelevantMutation(mutation)) continue;
+					pool?.invalidate(mutation.target);
+					relevant = true;
+				}
+				if (relevant) scheduleScan();
 			});
-			observer.observe(document.body, {
+			observer.observe(document.documentElement, {
 				childList: true,
 				subtree: true,
 				attributes: true,
 				attributeFilter: OBSERVED_ATTR_FILTER
 			});
+			watchRoute(true);
+			scan();
 		};
 		const stopEngine = () => {
+			if (!pool) return;
 			if (scanTimer !== null) {
 				window.clearTimeout(scanTimer);
 				scanTimer = null;
 			}
+			watchRoute(false);
 			observer?.disconnect();
 			observer = null;
-			pool?.destroy();
+			pool.destroy();
 			pool = null;
-			lastCards = [];
-			lastMode = "disabled";
+			diag.setInspectMode(false);
 			removeHostStyles();
 		};
-		const syncActiveState = () => {
-			if (isSiteEnabled(settings, host)) startEngine();
-			else stopEngine();
+		const apply = () => {
+			if (!isSiteEnabled(settings, host)) {
+				stopEngine();
+				return;
+			}
+			startEngine();
+			diag.setInspectMode(settings.inspect);
+			pool?.setHoverProbeEnabled(settings.hoverProbe);
+			pool?.setMaxActive(activeCap());
+		};
+		const toggleSite = (enabled) => {
+			settings = setSiteEnabled(loadSettings(), host, enabled);
+			apply();
+		};
+		const statusText = () => {
+			if (!pool) return "Off. Turn on previews for this site to start.";
+			const pause = pool.getPauseReason();
+			if (pause) return PAUSE_TEXT[pause];
+			const tracked = pool.getTrackedCards().length;
+			const active = pool.getActiveCount();
+			if (active > 0) return `Playing ${active} of ${tracked} thumbnails.`;
+			if (tracked === 0) return "No video thumbnails found on this page yet.";
+			if (pool.getHoverDiscoveryState() === "probing") return "Checking whether thumbnails play on hover…";
+			const failures = diag.getCounts();
+			if (failures.csp > 0) return "This site's security policy blocks preview clips.";
+			if (failures.mediaErr > 0) return "Preview clips on this page failed to load.";
+			return `Thumbnails found: ${tracked}. None in view has a playable preview.`;
 		};
 		const sheet = new SettingsSheet({
 			host,
 			isTouch: touch,
 			getSettings: () => settings,
 			isEnabled: () => isSiteEnabled(settings, host),
-			getModeLabel: () => {
-				if (!pool) return "Disabled";
-				if (rule) return `Site rule (${rule.id})`;
-				if (pool.getHoverDiscoveryState() === "supported") return "Smart hover-assisted";
-				if (lastMode === "static") return "Static preview detector";
-				if (lastMode === "structural") return "Structural grid detector";
-				return "Auto detector";
-			},
-			getStats: () => ({
-				tracked: pool?.getTrackedCards().length ?? 0,
-				active: pool?.getActiveCount() ?? 0
-			}),
-			onToggleSite: (enabled) => {
-				settings = setSiteEnabled(settings, host, enabled);
-				syncActiveState();
-			},
-			onToggleGlobal: (enabled) => {
+			getStatus: statusText,
+			onToggleSite: toggleSite,
+			onChange: (patch) => {
 				settings = {
-					...settings,
-					autoEnableAll: enabled
+					...loadSettings(),
+					...patch
 				};
 				saveSettings(settings);
-				syncActiveState();
-			},
-			onToggleHoverProbe: (enabled) => {
-				settings = {
-					...settings,
-					hoverProbe: enabled
-				};
-				saveSettings(settings);
-				pool?.setHoverProbeEnabled(enabled);
-			},
-			onChangeCap: (mobile, cap) => {
-				settings = {
-					...settings,
-					[mobile ? "mobileCap" : "desktopCap"]: cap
-				};
-				saveSettings(settings);
-				pool?.setMaxActive(activeCap(settings, touch));
-			},
-			onToggleInspect: (enabled) => {
-				settings = {
-					...settings,
-					inspect: enabled
-				};
-				saveSettings(settings);
-				diag.setInspectMode(enabled);
-				pool?.reconcile();
+				apply();
 			},
 			buildReport: () => diag.buildReport({
 				host,
 				mode: pool?.getHoverDiscoveryState() === "supported" ? "hover" : lastMode,
+				status: statusText(),
 				enabled: isSiteEnabled(settings, host),
 				autoEnableAll: settings.autoEnableAll,
 				hoverProbe: settings.hoverProbe,
 				saveData: navigator.connection?.saveData === true,
-				cap: activeCap(settings, touch),
+				cap: activeCap(),
 				trackedCards: pool?.getTrackedCards().length ?? 0,
 				activePlayers: pool?.getActiveCount() ?? 0,
-				sampleDataKeys: sampleCardDataKeys(lastCards)
+				sampleDataKeys: sampleCardDataKeys(pool?.getTrackedCards() ?? [])
 			})
 		});
-		if (typeof GM_registerMenuCommand === "function") GM_registerMenuCommand("Preview settings", () => sheet.open());
-		for (const method of ["pushState", "replaceState"]) {
-			const orig = history[method];
-			if (typeof orig === "function") history[method] = function(...args) {
-				const ret = orig.apply(this, args);
-				onRouteChange();
-				return ret;
-			};
+		if (typeof GM_registerMenuCommand === "function") {
+			GM_registerMenuCommand("Preview settings", () => sheet.open());
+			GM_registerMenuCommand("Toggle previews on this site", () => {
+				settings = loadSettings();
+				toggleSite(!isSiteEnabled(settings, host));
+			});
 		}
-		window.addEventListener("popstate", onRouteChange);
-		window.addEventListener("hashchange", onRouteChange);
-		syncActiveState();
+		window.addEventListener("keydown", (e) => {
+			if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== "KeyP") return;
+			e.preventDefault();
+			sheet.open();
+		}, true);
+		if (typeof GM_addValueChangeListener === "function") GM_addValueChangeListener(STORAGE_KEY, (_key, _old, _new, remote) => {
+			if (!remote) return;
+			settings = loadSettings();
+			apply();
+		});
+		apply();
 	}
 	bootstrap();
 })();
