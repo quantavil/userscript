@@ -1,217 +1,135 @@
-import { PerformerProfile } from './types';
+import type { Profile } from "./types";
 
-const NATIONALITY_MAP: Record<string, string> = {
-  american: 'US', russian: 'RU', czech: 'CZ', ukrainian: 'UA',
-  british: 'GB', english: 'GB', canadian: 'CA', australian: 'AU',
-  french: 'FR', german: 'DE', italian: 'IT', spanish: 'ES',
-  hungarian: 'HU', polish: 'PL', japanese: 'JP', brazilian: 'BR',
-  swedish: 'SE', dutch: 'NL', belgian: 'BE', austrian: 'AT',
-  swiss: 'CH', romanian: 'RO', slovak: 'SK', bulgarian: 'BG',
-  croatian: 'HR', colombian: 'CO', mexican: 'MX', venezuelan: 'VE',
-  argentinian: 'AR', chilean: 'CL', peruvian: 'PE', filipino: 'PH',
-  thai: 'TH', vietnamese: 'VN', chinese: 'CN', korean: 'KR',
-  taiwanese: 'TW', indian: 'IN', south_african: 'ZA', norwegian: 'NO',
-  danish: 'DK', finnish: 'FI', irish: 'IE', portuguese: 'PT',
-  greek: 'GR', turkish: 'TR', israeli: 'IL', latvian: 'LV',
-  lithuanian: 'LT', estonian: 'EE', belarusian: 'BY', moldovan: 'MD',
-  georgian: 'GE', armenian: 'AM', azerbaijani: 'AZ', kazakh: 'KZ',
-  uzbek: 'UZ', new_zealander: 'NZ', cuban: 'CU', puerto_rican: 'PR',
-  serbian: 'RS', slovenian: 'SI', bosnian: 'BA', montenegrin: 'ME',
-  albanian: 'AL', macedonian: 'MK', icelandic: 'IS', luxembourgish: 'LU',
-  maltese: 'MT', cypriot: 'CY', singaporean: 'SG', malaysian: 'MY',
-  indonesian: 'ID', egyptian: 'EG', moroccan: 'MA', tunisian: 'TN',
-  lebanese: 'LB', iranian: 'IR', nigerian: 'NG', kenyan: 'KE',
-  jamaican: 'JM', trinidadian: 'TT', dominican: 'DO', ecuadorian: 'EC',
-  uruguayan: 'UY', paraguayan: 'PY', bolivian: 'BO', costa_rican: 'CR',
-  panamanian: 'PA', guatemalan: 'GT', honduran: 'HN', salvadoran: 'SV',
-  nicaraguan: 'NI'
+const MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+export function ageFrom(born: string, now: number): number {
+  const [year, month, day] = born.split("-").map(Number);
+  const today = new Date(now);
+  const hadBirthday =
+    today.getMonth() + 1 > month || (today.getMonth() + 1 === month && today.getDate() >= day);
+  return today.getFullYear() - year - (hadBirthday ? 0 : 1);
+}
+
+function parseBorn(text: string): string | null {
+  const m = text.match(/(\d{1,2})(?:st|nd|rd|th)\s+of\s+([A-Za-z]+)\s+(\d{4})/);
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[2].toLowerCase()) + 1;
+  if (!month) return null;
+  return `${m[3]}-${String(month).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+}
+
+const firstNumber = (text: string | null | undefined): number | null => {
+  const m = text?.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
 };
 
-export function getCountryCode(nationality: string | null): string | null {
-  if (!nationality) return null;
-  const clean = nationality.trim().toLowerCase().replace(/\s+/g, '_');
-  return NATIONALITY_MAP[clean] || null;
+const list = (text: string): string[] =>
+  text
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/** True for block and interstitial pages served in place of a profile. */
+export function isBlockPage(html: string): boolean {
+  return /<title>[^<]*(Just a moment|Access denied|Attention Required)/i.test(html);
 }
 
-const domParser = new DOMParser();
+/** Reads a performer page. Returns null when the document is not one. */
+export function parseProfile(doc: Document, now = Date.now()): Profile | null {
+  const items = doc.querySelectorAll(".info-item");
+  if (!items.length && !doc.querySelector("#babename")) return null;
 
-export function parseProfileHtml(html: string, url: string, name: string): PerformerProfile {
-  if (html.includes('cf-chl-opt') || html.includes('challenge-platform') || /<title>\s*Just a moment\.\.\.\s*<\/title>/i.test(html)) {
-    throw new Error('Cloudflare challenge encountered.');
-  }
-
-  const doc = domParser.parseFromString(html, 'text/html');
-
-  const profile: PerformerProfile = {
-    name,
-    url,
-    scrapedAt: Date.now(),
-    personal: {
-      age: null, nationality: null, countryCode: null,
-      ethnicity: null, sexuality: null, professions: []
-    },
-    body: {
-      hairColor: null, eyeColor: null, heightCm: null, weightKg: null,
-      bodyType: null, measurements: null, bust: null, waist: null,
-      hips: null, cup: null, boobs: 'Unknown'
-    },
-    performances: { solo: [], girlGirl: [], boyGirl: [] },
-    rating: { score: null, votes: null, favorites: null }
+  const profile: Profile = {
+    v: 2,
+    scrapedAt: now,
+    born: null,
+    age: null,
+    country: null,
+    ethnicity: null,
+    professions: [],
+    hair: null,
+    eyes: null,
+    heightCm: null,
+    cup: null,
+    boobs: null,
+    acts: [],
+    rating: firstNumber(doc.querySelector(".rating-global strong")?.textContent),
+    favorites: firstNumber(doc.querySelector(".rating-fav > div")?.textContent),
   };
+  const acts = new Set<string>();
+  let born: string | null = null;
 
-  const infoItems = doc.querySelectorAll('#personal-info-block .info-item, .info-grid .info-item, #bioarea .info-item');
-  if (infoItems.length === 0) {
-    throw new Error('Verification failed: Personal info block is missing or empty.');
-  }
-  infoItems.forEach((item) => {
-    const labelEl = item.querySelector('.label');
-    const valueEl = item.querySelector('.value');
-    if (!labelEl || !valueEl) return;
-
-    const label = labelEl.textContent?.trim().toLowerCase().replace(':', '') || '';
-    const value = valueEl.textContent?.trim() || '';
+  for (const item of items) {
+    const label = item.querySelector(".label")?.textContent?.trim().replace(/:$/, "").toLowerCase();
+    const valueEl = item.querySelector(".value");
+    const value = valueEl?.textContent?.replace(/\s+/g, " ").trim();
+    if (!label || !valueEl || !value) continue;
 
     switch (label) {
-      case 'age': {
-        const match = value.match(/(\d+)/);
-        if (match) profile.personal.age = parseInt(match[1], 10);
+      case "age":
+        profile.age = firstNumber(value);
+        break;
+      case "born":
+        born = parseBorn(value);
+        break;
+      case "nationality":
+        profile.country =
+          valueEl
+            .querySelector(".fi")
+            ?.className.match(/\bfi-([a-z]{2})\b/)?.[1]
+            .toUpperCase() ?? null;
+        break;
+      case "ethnicity":
+        profile.ethnicity = value;
+        break;
+      case "professions":
+        profile.professions = list(value.replace(/\((former|active)\)/gi, "").toLowerCase());
+        break;
+      case "hair color":
+        profile.hair = value;
+        break;
+      case "eye color":
+        profile.eyes = value;
+        break;
+      case "height": {
+        const cm = value.match(/(\d+)\s*cm/i);
+        const feet = value.match(/(\d+)'\s*(\d+)/);
+        if (cm) profile.heightCm = Number(cm[1]);
+        else if (feet)
+          profile.heightCm = Math.round((Number(feet[1]) * 12 + Number(feet[2])) * 2.54);
         break;
       }
-      case 'nationality': {
-        // HTML: <span class="fi fi-us"></span> (American)
-        // Extract the word inside parentheses, or fall back to cleaned text
-        const parenMatch = value.match(/\(([^)]+)\)/);
-        if (parenMatch) {
-          profile.personal.nationality = parenMatch[1].trim();
-        } else {
-          profile.personal.nationality = value.replace(/[^\w\s-]/g, '').trim();
-        }
-        profile.personal.countryCode = getCountryCode(profile.personal.nationality);
+      case "bra/cup size":
+        profile.cup = value.match(/^\s*(?:\d+\s*)?([A-Za-z]{1,4})\b/)?.[1].toUpperCase() ?? null;
         break;
-      }
-      case 'ethnicity':
-        profile.personal.ethnicity = value;
+      case "boobs":
+        if (/real|natural/i.test(value)) profile.boobs = "Natural";
+        else if (/implant|fake|augmented|enhanced/i.test(value)) profile.boobs = "Implants";
         break;
-      case 'sexuality':
-        profile.personal.sexuality = value;
-        break;
-      case 'professions':
-        profile.personal.professions = value
-          .split(',')
-          .map((p) => p.replace(/\(former\)|\(active\)/gi, '').trim().toLowerCase())
-          .filter(Boolean);
-        break;
-      case 'hair color':
-        profile.body.hairColor = value;
-        break;
-      case 'eye color':
-        profile.body.eyeColor = value;
-        break;
-      case 'height': {
-        const cmMatch = value.match(/(\d+)\s*cm/i);
-        if (cmMatch) {
-          profile.body.heightCm = parseInt(cmMatch[1], 10);
-        } else {
-          const ftInMatch = value.match(/(\d+)'\s*(\d+)/);
-          if (ftInMatch) {
-            const ft = parseInt(ftInMatch[1], 10);
-            const inch = parseInt(ftInMatch[2], 10);
-            profile.body.heightCm = Math.round((ft * 12 + inch) * 2.54);
-          }
-        }
-        break;
-      }
-      case 'weight': {
-        const kgMatch = value.match(/(\d+)\s*kg/i);
-        if (kgMatch) {
-          profile.body.weightKg = parseInt(kgMatch[1], 10);
-        } else {
-          const lbsMatch = value.match(/(\d+)\s*lbs/i);
-          if (lbsMatch) {
-            profile.body.weightKg = Math.round(parseInt(lbsMatch[1], 10) * 0.453592);
-          }
-        }
-        break;
-      }
-      case 'body type':
-        profile.body.bodyType = value;
-        break;
-      case 'measurements': {
-        profile.body.measurements = value;
-        const mparts = value.match(/(\d+)\s*[-–—/]\s*(\d+)\s*[-–—/]\s*(\d+)/);
-        if (mparts) {
-          profile.body.bust = parseInt(mparts[1], 10) || null;
-          profile.body.waist = parseInt(mparts[2], 10) || null;
-          profile.body.hips = parseInt(mparts[3], 10) || null;
-        }
-        break;
-      }
-      case 'bra/cup size': {
-        const cleanVal = value.replace(/show\s*conversions.*/i, '').trim();
-        const cupMatch = cleanVal.match(/(?:\d+)?\s*([A-Za-z]+)/);
-        profile.body.cup = cupMatch ? cupMatch[1].toUpperCase() : null;
-        break;
-      }
-      case 'boobs': {
-        if (/real|natural/i.test(value)) {
-          profile.body.boobs = 'Natural';
-        } else if (/implant|fake|augmented|enhanced/i.test(value)) {
-          profile.body.boobs = 'Implants';
-        }
-        break;
-      }
-      case 'solo':
-        profile.performances.solo = value.split(',').map((p) => p.trim()).filter(Boolean);
-        break;
-      case 'girl/girl':
-        profile.performances.girlGirl = value.split(',').map((p) => p.trim()).filter(Boolean);
-        break;
-      case 'boy/girl':
-        profile.performances.boyGirl = value.split(',').map((p) => p.trim()).filter(Boolean);
+      case "solo":
+      case "girl/girl":
+      case "boy/girl":
+      case "special":
+        for (const act of list(value)) acts.add(act);
         break;
     }
-  });
-
-  // Parse ratings
-  const ratingBox = doc.querySelector('.rating-global');
-  if (ratingBox) {
-    const scoreStr = ratingBox.querySelector('strong')?.textContent || '';
-    const scoreMatch = scoreStr.match(/(\d+\.?\d*)/);
-    if (scoreMatch) profile.rating.score = parseFloat(scoreMatch[1]);
-
-    // The first <small> lives inside <strong> ("/10"); votes are in the sibling <small>
-    const smalls = Array.from(ratingBox.querySelectorAll('small'));
-    const votesEl = smalls.find((el) => /vote/i.test(el.textContent || '')) || smalls[smalls.length - 1];
-    const votesMatch = votesEl?.textContent?.replace(/,/g, '').match(/(\d+)/);
-    if (votesMatch) profile.rating.votes = parseInt(votesMatch[1], 10);
   }
 
-  const favBox = doc.querySelector('.rating-fav');
-  if (favBox) {
-    const favStr = favBox.querySelector('div')?.textContent || '';
-    const favMatch = favStr.replace(/,/g, '').match(/(\d+)/);
-    if (favMatch) profile.rating.favorites = parseInt(favMatch[1], 10);
-  }
-
+  profile.acts = [...acts];
+  // The printed age stops at death, so only trust the birth date when both agree.
+  if (born && (profile.age === null || profile.age === ageFrom(born, now))) profile.born = born;
   return profile;
-}
-
-export function extractPerformerName(thumb: HTMLElement, anchor?: HTMLAnchorElement | null): string {
-  const a = anchor || thumb.querySelector<HTMLAnchorElement>('a[href*="/babe/"]') || thumb.querySelector('a');
-  const url = a?.getAttribute('href') || '';
-  let name = '';
-  const textLink = thumb.querySelector('.thumbtext a');
-  if (textLink) {
-    name = textLink.textContent?.trim() || '';
-  } else {
-    const textEl = thumb.querySelector('.thumbtext');
-    if (textEl) {
-      const rawText = textEl.textContent || '';
-      const colonIdx = rawText.indexOf(':');
-      name = colonIdx !== -1 ? rawText.substring(colonIdx + 1).trim() : rawText.trim();
-    } else {
-      name = a?.getAttribute('title')?.trim() || url.split('/').pop()?.replace(/_/g, ' ') || '';
-    }
-  }
-  return name.split('\n')[0].replace(/\s*\d+(?:\.\d+)?\/10.*$/, '').replace(/^#\d+:\s*/, '').trim();
 }

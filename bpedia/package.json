@@ -1,16 +1,21 @@
 {
   "name": "bpedia-filter-userscript",
-  "version": "2.4.0",
-  "description": "Babepedia Advanced Filter and Badges userscript",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Filter, sort and badge Babepedia list pages",
   "license": "GPL-3.0-or-later",
   "type": "module",
-  "main": "dist/bpedia-filter.user.js",
   "scripts": {
     "dev": "vp dev",
     "build": "vp build",
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && bun test && vp check && knip && vp build"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "happy-dom": "^20.14.5",
+    "knip": "^6.56.0",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.2.0",
     "vite-plugin-monkey": "^8.1.1",

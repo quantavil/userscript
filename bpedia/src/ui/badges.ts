@@ -1,64 +1,39 @@
-import { PerformerProfile } from '../types';
+import { ageOf } from "../filters";
+import type { BadgeSettings, Profile } from "../types";
 
-export const Badges = {
-  /** Render badges on a thumbnail exactly once. Visibility is toggled via CSS on #thumbs. */
-  render(thumbshotEl: HTMLElement, profile: PerformerProfile): void {
-    if (thumbshotEl.hasAttribute('data-bp-badged')) return;
+function badge(kind: string, text: string, title: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = `bp-badge bp-badge-${kind}`;
+  span.textContent = text;
+  span.title = title;
+  return span;
+}
 
-    const anchor = thumbshotEl.querySelector('a');
-    if (!anchor) return;
-    thumbshotEl.setAttribute('data-bp-badged', 'true');
+/** Overlays stats on a card. Redraws only when the profile has been refreshed. */
+export function renderBadges(card: HTMLElement, profile: Profile): void {
+  const stamp = String(profile.scrapedAt);
+  const current = card.querySelector<HTMLElement>(":scope > .bp-badges");
+  if (current?.dataset.stamp === stamp) return;
+  current?.remove();
 
-    // Top-Left: Age
-    if (profile.personal.age) {
-      const badge = document.createElement('div');
-      badge.className = 'bp-badge bp-badge-top-left';
-      badge.textContent = `${profile.personal.age}y`;
-      anchor.appendChild(badge);
-    }
+  const row = document.createElement("div");
+  row.className = "bp-badges";
+  row.dataset.stamp = stamp;
 
-    // Bottom-Left: Combined Cup & Boobs (dot + cup letter or status)
-    if (profile.body.cup || profile.body.boobs !== 'Unknown') {
-      const badge = document.createElement('div');
-      badge.className = 'bp-badge bp-badge-bottom-left';
+  const age = ageOf(profile);
+  if (age !== null) row.append(badge("age", `${age}y`, "Age"));
 
-      if (profile.body.boobs !== 'Unknown') {
-        const color = profile.body.boobs === 'Natural' ? 'var(--bp-success)' : 'var(--bp-danger)';
-        const svgNS = 'http://www.w3.org/2000/svg';
-        const svg = document.createElementNS(svgNS, 'svg');
-        svg.setAttribute('viewBox', '0 0 10 10');
-        svg.setAttribute('width', '8');
-        svg.setAttribute('height', '8');
-        svg.setAttribute('role', 'img');
-        svg.setAttribute('aria-label', profile.body.boobs);
+  const boobs = profile.boobs === "Natural" ? "Nat" : profile.boobs ? "Imp" : "";
+  const body = [profile.cup, boobs].filter(Boolean).join(" · ");
+  if (body) row.append(badge("body", body, profile.boobs ?? "Cup size"));
 
-        const title = document.createElementNS(svgNS, 'title');
-        title.textContent = profile.body.boobs;
-        svg.appendChild(title);
+  if (profile.country) row.append(badge("country", profile.country, "Nationality"));
+  card.append(row);
+}
 
-        const circle = document.createElementNS(svgNS, 'circle');
-        circle.setAttribute('cx', '5');
-        circle.setAttribute('cy', '5');
-        circle.setAttribute('r', '4.5');
-        circle.setAttribute('fill', color);
-        svg.appendChild(circle);
-        badge.appendChild(svg);
-      }
-
-      const text = profile.body.cup || (profile.body.boobs === 'Natural' ? 'Nat' : 'Imp');
-      const span = document.createElement('span');
-      span.textContent = text;
-      badge.appendChild(span);
-
-      anchor.appendChild(badge);
-    }
-
-    // Bottom-Right: Country Code
-    if (profile.personal.countryCode) {
-      const badge = document.createElement('div');
-      badge.className = 'bp-badge bp-badge-bottom-right';
-      badge.textContent = profile.personal.countryCode;
-      anchor.appendChild(badge);
-    }
-  }
-};
+export function applyBadgeSettings(settings: BadgeSettings): void {
+  const root = document.documentElement.classList;
+  root.toggle("bp-hide-age", !settings.showAge);
+  root.toggle("bp-hide-body", !settings.showCupBoobs);
+  root.toggle("bp-hide-country", !settings.showCountry);
+}

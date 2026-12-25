@@ -1,185 +1,142 @@
-import { expect, test, describe } from 'bun:test';
-import { parseProfileHtml, extractPerformerName, getCountryCode } from '../src/parser';
-import { cleanUrl, validateFilterSettings } from '../src/cache';
+import { describe, expect, test } from "bun:test";
+import { Cache, normalizeProfile } from "../src/cache";
+import { DEFAULT_FILTERS } from "../src/filters";
+import { ageFrom, isBlockPage, parseProfile } from "../src/parser";
+import { profile, profilePage } from "./helpers";
 
-describe('cleanUrl', () => {
-  test('normalizes relative urls', () => {
-    expect(cleanUrl('/babe/Sydney_Sweeney')).toBe('Sydney_Sweeney');
-    expect(cleanUrl('/babe/Sydney_Sweeney/')).toBe('Sydney_Sweeney');
-    expect(cleanUrl('babe/Sydney_Sweeney')).toBe('Sydney_Sweeney');
-  });
+const NOW = Date.parse("2026-12-26T12:00:00");
+const parse = (html: string) =>
+  parseProfile(new DOMParser().parseFromString(html, "text/html") as unknown as Document, NOW);
 
-  test('normalizes absolute urls with www or non-www', () => {
-    expect(cleanUrl('https://www.babepedia.com/babe/Sydney_Sweeney')).toBe('Sydney_Sweeney');
-    expect(cleanUrl('https://babepedia.com/babe/Sydney_Sweeney/')).toBe('Sydney_Sweeney');
-    expect(cleanUrl('http://www.babepedia.com/babe/Sydney_Sweeney')).toBe('Sydney_Sweeney');
-  });
+const FULL = {
+  Age: "48 years old",
+  Born: "Monday <a href='/birthdays/18-09'>18th of September</a> <a href='/born-in-the-year/1978'>1978</a>",
+  Nationality: '<span class="fi fi-us"></span> (American)',
+  Ethnicity: "Caucasian",
+  Professions: "Adult Model, Camgirl (former), MILF Porn Star",
+  "Hair color": "Brown",
+  "Eye color": "Brown",
+  Height: "5'2\" (or 157 cm)",
+  "Bra/cup size": '34D <a href="#">show conversions</a><span> - UK: 34D</span>',
+  Boobs: "Fake/Enhanced",
+  Solo: "Masturbation, Dildo",
+  "Girl/girl": "Kissing, Dildo",
+  Special: "Squirting",
+};
 
-  test('strips query parameters and hashes', () => {
-    expect(cleanUrl('/babe/Sydney_Sweeney?page=2&ref=top')).toBe('Sydney_Sweeney');
-    expect(cleanUrl('/babe/Sydney_Sweeney#bio')).toBe('Sydney_Sweeney');
-  });
-
-  test('handles plain slug', () => {
-    expect(cleanUrl('Sydney_Sweeney')).toBe('Sydney_Sweeney');
-  });
-});
-
-describe('parseProfileHtml', () => {
-  const sampleHtml = `
-    <!DOCTYPE html>
-    <html>
-      <head><title>Test Performer</title></head>
-      <body>
-        <div class="rating-global">
-          <strong>8.9<small>/10</small></strong>
-          <small>1,234 votes</small>
-        </div>
-        <div class="rating-fav">
-          <div>5,678</div>
-          <small>Times Favorited</small>
-        </div>
-        <div id="personal-info-block">
-          <h2>Test Performer Biography</h2>
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="label">Age:</span>
-              <span class="value">28 years old</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Nationality:</span>
-              <span class="value"><span class="fi fi-us"></span> (American)</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Ethnicity:</span>
-              <span class="value"><a href="/caucasian">Caucasian</a></span>
-            </div>
-            <div class="info-item">
-              <span class="label">Height:</span>
-              <span class="value">5'7" (or 170 cm)</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Weight:</span>
-              <span class="value">125 lbs (or 57 kg)</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Measurements:</span>
-              <span class="value">34–24–34 in</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Bra/cup size:</span>
-              <span class="value">34D <small><a href="#" id="showcupconversions">show conversions</a></small><span id="cupconversions"> - UK: 34D</span></span>
-            </div>
-            <div class="info-item">
-              <span class="label">Boobs:</span>
-              <span class="value"><a href="/real">Real/Natural</a></span>
-            </div>
-            <div class="info-item">
-              <span class="label">Professions:</span>
-              <span class="value"><a href="/porn">Porn Star</a>, Model</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Hair color:</span>
-              <span class="value">Blonde</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Eye color:</span>
-              <span class="value">Blue</span>
-            </div>
-            <div class="info-item">
-              <span class="label">Solo:</span>
-              <span class="value">Nudity, Masturbation</span>
-            </div>
-          </div>
-        </div>
-      </body>
-    </html>
-  `;
-
-  test('correctly parses all profile fields and handles numbers with commas', () => {
-    const profile = parseProfileHtml(sampleHtml, '/babe/Test_Performer', 'Test Performer');
-    expect(profile.personal.age).toBe(28);
-    expect(profile.personal.nationality).toBe('American');
-    expect(profile.personal.countryCode).toBe('US');
-    expect(profile.personal.ethnicity).toBe('Caucasian');
-    expect(profile.personal.professions).toEqual(['porn star', 'model']);
-    expect(profile.body.heightCm).toBe(170);
-    expect(profile.body.weightKg).toBe(57);
-    expect(profile.body.bust).toBe(34);
-    expect(profile.body.waist).toBe(24);
-    expect(profile.body.hips).toBe(34);
-    expect(profile.body.cup).toBe('D');
-    expect(profile.body.boobs).toBe('Natural');
-    expect(profile.body.hairColor).toBe('Blonde');
-    expect(profile.body.eyeColor).toBe('Blue');
-    expect(profile.performances.solo).toEqual(['Nudity', 'Masturbation']);
-    expect(profile.rating.score).toBe(8.9);
-    expect(profile.rating.votes).toBe(1234);
-    expect(profile.rating.favorites).toBe(5678);
-  });
-
-  test('throws on Cloudflare challenge page', () => {
-    const cfHtml = `<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><div id="challenge-error-text"></div></body></html>`;
-    expect(() => parseProfileHtml(cfHtml, '/babe/Blocked', 'Blocked')).toThrow(/Cloudflare challenge|Verification failed/);
-  });
-
-  test('parses real Kendra Lust live HTML correctly', async () => {
-    const fs = await import('fs');
-    if (!fs.existsSync('/tmp/kendra.html')) return;
-    const html = fs.readFileSync('/tmp/kendra.html', 'utf-8');
-    const profile = parseProfileHtml(html, '/babe/Kendra_Lust', 'Kendra Lust');
-    expect(profile.personal.age).toBe(48);
-    expect(profile.personal.nationality).toBe('American');
-    expect(profile.personal.countryCode).toBe('US');
-    expect(profile.personal.ethnicity).toBe('Caucasian');
-    expect(profile.body.heightCm).toBe(157);
-    expect(profile.body.weightKg).toBe(64);
-    expect(profile.body.boobs).toBe('Implants');
-    expect(profile.body.cup).toBe('D');
-    expect(profile.rating.score).toBe(8.87);
-    expect(profile.rating.votes).toBe(1014);
-    expect(profile.rating.favorites).toBe(2317);
-  });
-
-  test('parses real Sydney Sweeney live HTML correctly', async () => {
-    const fs = await import('fs');
-    if (!fs.existsSync('/tmp/sydney.html')) return;
-    const html = fs.readFileSync('/tmp/sydney.html', 'utf-8');
-    const profile = parseProfileHtml(html, '/babe/Sydney_Sweeney', 'Sydney Sweeney');
-    expect(profile.personal.age).toBe(29);
-    expect(profile.personal.nationality).toBe('American');
-    expect(profile.personal.countryCode).toBe('US');
-    expect(profile.body.heightCm).toBe(160);
-    expect(profile.body.weightKg).toBe(50);
-    expect(profile.body.boobs).toBe('Natural');
-    expect(profile.body.cup).toBe('F');
-    expect(profile.rating.score).toBe(9.03);
-    expect(profile.rating.votes).toBe(3176);
-    expect(profile.rating.favorites).toBe(5825);
-  });
-});
-
-describe('validateFilterSettings', () => {
-  test('returns default settings on null or non-object', () => {
-    const res = validateFilterSettings(null);
-    expect(res.minAge).toBe(18);
-    expect(res.maxAge).toBe(70);
-    expect(res.boobs).toBe('all');
-  });
-
-  test('validates and preserves valid properties', () => {
-    const res = validateFilterSettings({
-      minAge: 25,
-      maxAge: 40,
-      boobs: 'natural',
-      ethnicities: ['Caucasian', 123, null],
-      searchQuery: 'Sydney'
+describe("parseProfile", () => {
+  test("reads a performer page", () => {
+    expect(parse(profilePage(FULL))).toEqual({
+      v: 2,
+      scrapedAt: NOW,
+      born: "1978-09-18",
+      age: 48,
+      country: "US",
+      ethnicity: "Caucasian",
+      professions: ["adult model", "camgirl", "milf porn star"],
+      hair: "Brown",
+      eyes: "Brown",
+      heightCm: 157,
+      cup: "D",
+      boobs: "Implants",
+      acts: ["Masturbation", "Dildo", "Kissing", "Squirting"],
+      rating: 8.8,
+      favorites: 2484,
     });
-    expect(res.minAge).toBe(25);
-    expect(res.maxAge).toBe(40);
-    expect(res.boobs).toBe('natural');
-    expect(res.ethnicities).toEqual(['Caucasian']);
-    expect(res.searchQuery).toBe('Sydney');
+  });
+
+  test("ignores a birth date that disagrees with the printed age", () => {
+    expect(parse(profilePage({ ...FULL, Age: "36 years old" }))?.born).toBeNull();
+  });
+
+  test("keeps a performer page with no biography", () => {
+    expect(parse('<h1 id="babename">Someone</h1>')?.age).toBeNull();
+  });
+
+  test("returns null for anything else", () => {
+    expect(parse("<title>Access denied</title><h1>Error 1015</h1>")).toBeNull();
   });
 });
 
+test("ageFrom turns over on the birthday", () => {
+  expect(ageFrom("2000-12-27", NOW)).toBe(25);
+  expect(ageFrom("2000-12-26", NOW)).toBe(26);
+});
+
+test("isBlockPage spots Cloudflare pages", () => {
+  expect(isBlockPage("<title>Access denied | www.babepedia.com used Cloudflare</title>")).toBe(
+    true,
+  );
+  expect(isBlockPage("<title>Just a moment...</title>")).toBe(true);
+  expect(isBlockPage("<title>Kendra Lust - Babepedia</title>")).toBe(false);
+});
+
+test("converts entries cached by 2.x and rejects junk", () => {
+  const old = {
+    scrapedAt: 5,
+    personal: { age: 20, countryCode: "DE", ethnicity: "Caucasian", professions: ["model"] },
+    body: { hairColor: "Red", cup: "B", boobs: "Unknown", heightCm: 165 },
+    performances: { solo: ["Kissing"], girlGirl: ["Kissing"], boyGirl: [] },
+    rating: { score: 7, favorites: 3 },
+  };
+  expect(normalizeProfile(old)).toMatchObject({
+    v: 2,
+    age: 20,
+    country: "DE",
+    hair: "Red",
+    boobs: null,
+    acts: ["Kissing"],
+    favorites: 3,
+  });
+  expect(normalizeProfile({ name: "junk" })).toBeNull();
+});
+
+test("clearing the cache keeps settings", () => {
+  Cache.set("Someone", profile());
+  Cache.setFilters({ ...DEFAULT_FILTERS, sort: "name", searchQuery: "abc" });
+  Cache.clearProfiles();
+  Cache.load();
+  expect(Cache.size()).toBe(0);
+  expect(Cache.getFilters()).toEqual({ ...DEFAULT_FILTERS, sort: "name" });
+});
+
+describe("backup", () => {
+  test("round-trips, keeping the newer copy of a profile", () => {
+    Cache.clearProfiles();
+    Cache.set("Kept", profile({ scrapedAt: 200, age: 40 }));
+    Cache.set("Updated", profile({ scrapedAt: 100 }));
+    const backup = JSON.parse(Cache.exportData());
+    backup.profiles.Kept = profile({ scrapedAt: 100, age: 20 });
+    backup.profiles.Updated = profile({ scrapedAt: 300, age: 55 });
+    backup.profiles.Added = profile();
+
+    expect(Cache.importData(JSON.stringify(backup))).toBe(2);
+    expect(Cache.get("Kept")?.age).toBe(40);
+    expect(Cache.get("Updated")?.age).toBe(55);
+    expect(Cache.get("Added")).not.toBeNull();
+  });
+
+  test("reads a 2.x backup and skips broken entries", () => {
+    Cache.clearProfiles();
+    const old = {
+      version: "2.3.0",
+      settings: { filter_settings: { minAge: 25 }, badge_settings: { showAge: false } },
+      profiles: {
+        Old: { scrapedAt: 1, personal: { age: 22 }, body: {}, performances: {} },
+        "bad/slug": profile(),
+        Junk: { name: "junk" },
+        Odd: { ...profile(), professions: "model", heightCm: "tall" },
+      },
+    };
+    expect(Cache.importData(JSON.stringify(old))).toBe(2);
+    expect(Cache.get("Old")?.age).toBe(22);
+    expect(Cache.get("Odd")).toMatchObject({ professions: [], heightCm: null });
+    expect(Cache.getFilters().minAge).toBe(25);
+    expect(Cache.getBadges().showAge).toBe(false);
+  });
+
+  test("refuses a file that is not a backup", () => {
+    expect(() => Cache.importData("{}")).toThrow();
+    expect(() => Cache.importData("not json")).toThrow();
+  });
+});

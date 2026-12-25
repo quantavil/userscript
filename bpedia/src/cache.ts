@@ -1,231 +1,162 @@
-import { GM_getValue, GM_setValue, GM_deleteValue, GM_listValues } from '$';
-import { PerformerProfile, BadgeSettings, FilterSettings } from './types';
+import { GM_deleteValue, GM_getValue, GM_listValues, GM_setValue } from "$";
+import { normalizeFilters } from "./filters";
+import type { BadgeSettings, Filters, Profile } from "./types";
 
-const PROFILE_PREFIX = 'bprof_';
-const BADGE_SETTINGS_KEY = 'badge_settings';
-const FILTER_SETTINGS_KEY = 'filter_settings';
-let filterSettingsTimeout: ReturnType<typeof setTimeout> | null = null;
-let inMemoryFilterSettings: FilterSettings | null = null;
-const dbCache = new Map<string, PerformerProfile>();
+const PREFIX = "bprof_";
+const FILTERS_KEY = "filter_settings";
+const BADGES_KEY = "badge_settings";
+const BLOCKED_KEY = "blocked_until";
+const BUDGET_KEY = "request_budget";
+const STALE_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
 
-const DEFAULT_BADGE_SETTINGS: BadgeSettings = {
-  showAge: true,
-  showCupBoobs: true,
-  showCountry: true
-};
+export interface Budget {
+  tokens: number;
+  at: number;
+}
 
-const DEFAULT_FILTER_SETTINGS: FilterSettings = {
-  minAge: 18,
-  maxAge: 70,
-  minHeight: 130,
-  maxHeight: 220,
-  minRating: 0,
-  minFavorites: 0,
-  boobs: 'all',
-  professionFilter: 'all',
-  ethnicities: [],
-  hairColors: [],
-  eyeColors: [],
-  cupSizes: [],
-  performances: [],
-  searchQuery: ''
-};
+const profiles = new Map<string, Profile>();
 
-const safeParse = <T>(json: string | null, fallback: T): T => {
-  if (!json) return fallback;
+const read = (key: string): unknown => {
   try {
-    return JSON.parse(json) as T;
+    return JSON.parse(GM_getValue<string>(key, "null"));
   } catch {
-    return fallback;
+    return null;
   }
 };
+const write = (key: string, value: unknown) => GM_setValue(key, JSON.stringify(value));
+
+const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+const number = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+const texts = (value: unknown) =>
+  Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+
+/**
+ * Cleans a stored or imported entry, converting the shape used before 3.0.
+ * Returns null for anything that is not a profile.
+ */
+export function normalizeProfile(input: any): Profile | null {
+  let raw = input;
+  if (raw?.v !== 2) {
+    const { personal, body, performances, rating } = raw ?? {};
+    if (!personal || !body || !performances) return null;
+    raw = {
+      scrapedAt: raw.scrapedAt,
+      age: personal.age,
+      country: personal.countryCode,
+      ethnicity: personal.ethnicity,
+      professions: personal.professions,
+      hair: body.hairColor,
+      eyes: body.eyeColor,
+      heightCm: body.heightCm,
+      cup: body.cup,
+      boobs: body.boobs,
+      acts: [
+        ...new Set([
+          ...texts(performances.solo),
+          ...texts(performances.girlGirl),
+          ...texts(performances.boyGirl),
+        ]),
+      ],
+      rating: rating?.score,
+      favorites: rating?.favorites,
+    };
+  }
+  const born = text(raw.born);
+  return {
+    v: 2,
+    scrapedAt: number(raw.scrapedAt) ?? 0,
+    born: born && /^\d{4}-\d{2}-\d{2}$/.test(born) ? born : null,
+    age: number(raw.age),
+    country: text(raw.country),
+    ethnicity: text(raw.ethnicity),
+    professions: texts(raw.professions),
+    hair: text(raw.hair),
+    eyes: text(raw.eyes),
+    heightCm: number(raw.heightCm),
+    cup: text(raw.cup),
+    boobs: raw.boobs === "Natural" || raw.boobs === "Implants" ? raw.boobs : null,
+    acts: texts(raw.acts),
+    rating: number(raw.rating),
+    favorites: number(raw.favorites),
+  };
+}
 
 export const Cache = {
-  initDbCache(): void {
-    dbCache.clear();
-    const allKeys = GM_listValues();
-    allKeys.forEach((key: string) => {
-      if (key.startsWith(PROFILE_PREFIX)) {
-        const clean = key.substring(PROFILE_PREFIX.length);
-        const val = GM_getValue<string | null>(key, null);
-        const parsed = safeParse<PerformerProfile | null>(val, null);
-        if (parsed) {
-          dbCache.set(clean, parsed);
-        }
-      }
-    });
-  },
-
-  getProfile(url: string): PerformerProfile | null {
-    const clean = cleanUrl(url);
-    return dbCache.get(clean) || null;
-  },
-
-  setProfile(url: string, profile: PerformerProfile): void {
-    const clean = cleanUrl(url);
-    dbCache.set(clean, profile);
-    const key = PROFILE_PREFIX + clean;
-    GM_setValue(key, JSON.stringify(profile));
-  },
-
-  getBadgeSettings(): BadgeSettings {
-    const stored = GM_getValue<string | null>(BADGE_SETTINGS_KEY, null);
-    return { ...DEFAULT_BADGE_SETTINGS, ...safeParse<Partial<BadgeSettings>>(stored, {}) };
-  },
-
-  setBadgeSettings(settings: BadgeSettings): void {
-    GM_setValue(BADGE_SETTINGS_KEY, JSON.stringify(settings));
-  },
-
-  getFilterSettings(): FilterSettings {
-    if (inMemoryFilterSettings) return inMemoryFilterSettings;
-    const stored = GM_getValue<string | null>(FILTER_SETTINGS_KEY, null);
-    inMemoryFilterSettings = validateFilterSettings(safeParse<any>(stored, {}));
-    return inMemoryFilterSettings;
-  },
-
-  setFilterSettings(settings: FilterSettings, debounce = false): void {
-    inMemoryFilterSettings = settings;
-    if (filterSettingsTimeout) clearTimeout(filterSettingsTimeout);
-    if (debounce) {
-      filterSettingsTimeout = setTimeout(() => {
-        GM_setValue(FILTER_SETTINGS_KEY, JSON.stringify(settings));
-        filterSettingsTimeout = null;
-      }, 300);
-    } else {
-      GM_setValue(FILTER_SETTINGS_KEY, JSON.stringify(settings));
+  load(): void {
+    profiles.clear();
+    for (const key of GM_listValues()) {
+      if (!key.startsWith(PREFIX)) continue;
+      const profile = normalizeProfile(read(key));
+      if (profile) profiles.set(key.slice(PREFIX.length), profile);
     }
   },
 
-  flushFilterSettings(): void {
-    if (filterSettingsTimeout) {
-      clearTimeout(filterSettingsTimeout);
-      filterSettingsTimeout = null;
-      if (inMemoryFilterSettings) {
-        GM_setValue(FILTER_SETTINGS_KEY, JSON.stringify(inMemoryFilterSettings));
-      }
-    }
+  get: (slug: string): Profile | null => profiles.get(slug) ?? null,
+
+  set(slug: string, profile: Profile): void {
+    profiles.set(slug, profile);
+    write(PREFIX + slug, profile);
   },
 
-  clearAllProfiles(): void {
-    dbCache.clear();
-    const allKeys = GM_listValues();
-    let count = 0;
-    allKeys.forEach((key: string) => {
-      if (key.startsWith(PROFILE_PREFIX)) {
-        GM_deleteValue(key);
-        count++;
-      }
-    });
-    console.log(`[BP Filter] Cleared ${count} cached profiles`);
+  isStale: (profile: Profile): boolean => Date.now() - profile.scrapedAt > STALE_AFTER_MS,
+
+  size: (): number => profiles.size,
+
+  clearProfiles(): void {
+    profiles.clear();
+    for (const key of GM_listValues()) if (key.startsWith(PREFIX)) GM_deleteValue(key);
   },
 
-  clearEverything(): void {
-    dbCache.clear();
-    inMemoryFilterSettings = null;
-    if (filterSettingsTimeout) {
-      clearTimeout(filterSettingsTimeout);
-      filterSettingsTimeout = null;
-    }
-    const allKeys = GM_listValues();
-    allKeys.forEach((key: string) => {
-      GM_deleteValue(key);
-    });
-    console.log('[BP Filter] Cleared all storage');
-  },
-
-  exportData(): string {
-    const data: {
-      version: string;
-      exportedAt: number;
-      settings: Record<string, any>;
-      profiles: Record<string, any>;
-    } = {
-      version: '2.3.0',
+  /** A backup of profiles and settings, in the same layout 2.x wrote. */
+  exportData: (): string =>
+    JSON.stringify({
+      version: 3,
       exportedAt: Date.now(),
-      settings: {
-        [BADGE_SETTINGS_KEY]: this.getBadgeSettings(),
-        [FILTER_SETTINGS_KEY]: this.getFilterSettings()
-      },
-      profiles: {}
-    };
+      settings: { [FILTERS_KEY]: Cache.getFilters(), [BADGES_KEY]: Cache.getBadges() },
+      profiles: Object.fromEntries(profiles),
+    }),
 
-    dbCache.forEach((profile, clean) => {
-      data.profiles[clean] = profile;
-    });
+  /**
+   * Merges a backup, keeping whichever copy of a profile is newer, and returns
+   * how many profiles it added or updated. Throws if the text is not a backup.
+   */
+  importData(json: string): number {
+    const data = JSON.parse(json);
+    if (!data?.profiles || typeof data.profiles !== "object") throw new Error("Not a backup");
 
-    return JSON.stringify(data, null, 2);
+    let count = 0;
+    for (const [slug, raw] of Object.entries(data.profiles)) {
+      const profile = normalizeProfile(raw);
+      const mine = profiles.get(slug);
+      if (!profile || !/^[^/?#]+$/.test(slug)) continue;
+      if (mine && mine.scrapedAt >= profile.scrapedAt) continue;
+      Cache.set(slug, profile);
+      count++;
+    }
+
+    const filters = data.settings?.[FILTERS_KEY];
+    if (filters) Cache.setFilters(normalizeFilters(filters));
+    const badges = data.settings?.[BADGES_KEY];
+    if (badges) Cache.setBadges({ ...Cache.getBadges(), ...badges });
+    return count;
   },
 
-  importData(jsonString: string): boolean {
-    try {
-      const data = JSON.parse(jsonString);
-      if (!data || typeof data !== 'object') return false;
+  getFilters: (): Filters => normalizeFilters(read(FILTERS_KEY)),
+  // A remembered search would silently empty the next list page.
+  setFilters: (filters: Filters) => write(FILTERS_KEY, { ...filters, searchQuery: "" }),
 
-      // Import profiles
-      if (data.profiles && typeof data.profiles === 'object') {
-        Object.entries(data.profiles).forEach(([rawUrl, profile]) => {
-          const clean = cleanUrl(rawUrl);
-          const key = PROFILE_PREFIX + clean;
-          if (profile && typeof profile === 'object') {
-            GM_setValue(key, JSON.stringify(profile));
-            dbCache.set(clean, profile as PerformerProfile);
-          }
-        });
-      }
+  getBadges(): BadgeSettings {
+    const stored = read(BADGES_KEY) as Partial<BadgeSettings> | null;
+    return { showAge: true, showCupBoobs: true, showCountry: true, ...stored };
+  },
+  setBadges: (badges: BadgeSettings) => write(BADGES_KEY, badges),
 
-      // Import settings
-      if (data.settings && typeof data.settings === 'object') {
-        Object.entries(data.settings).forEach(([key, val]) => {
-          if (key === BADGE_SETTINGS_KEY || key === FILTER_SETTINGS_KEY) {
-            if (key === FILTER_SETTINGS_KEY) {
-              const validated = validateFilterSettings(val);
-              GM_setValue(key, JSON.stringify(validated));
-              inMemoryFilterSettings = validated;
-            } else {
-              GM_setValue(key, JSON.stringify(val));
-            }
-          }
-        });
-      }
+  /** Shared across tabs, so a block seen in one stops requests in all. */
+  getBlockedUntil: (): number => Number(read(BLOCKED_KEY)) || 0,
+  setBlockedUntil: (until: number) => write(BLOCKED_KEY, until),
 
-      return true;
-    } catch (e) {
-      console.error('[BP Cache] Import failed:', e);
-      return false;
-    }
-  }
+  /** Request allowance left, kept so that page loads and tabs share it. */
+  getBudget: () => read(BUDGET_KEY) as Budget | null,
+  setBudget: (budget: Budget) => write(BUDGET_KEY, budget),
 };
-
-export function validateFilterSettings(input: any): FilterSettings {
-  const res = { ...DEFAULT_FILTER_SETTINGS };
-  if (!input || typeof input !== 'object') return res;
-
-  if (typeof input.searchQuery === 'string') res.searchQuery = input.searchQuery;
-  if (typeof input.minAge === 'number') res.minAge = input.minAge;
-  if (typeof input.maxAge === 'number') res.maxAge = input.maxAge;
-  if (typeof input.minHeight === 'number') res.minHeight = input.minHeight;
-  if (typeof input.maxHeight === 'number') res.maxHeight = input.maxHeight;
-  if (typeof input.minRating === 'number') res.minRating = input.minRating;
-  if (typeof input.minFavorites === 'number') res.minFavorites = input.minFavorites;
-  if (['all', 'natural', 'implants'].includes(input.boobs)) res.boobs = input.boobs;
-  if (['all', 'pornstar', 'non-pornstar'].includes(input.professionFilter)) res.professionFilter = input.professionFilter;
-  if (Array.isArray(input.ethnicities)) res.ethnicities = input.ethnicities.filter((x: any) => typeof x === 'string');
-  if (Array.isArray(input.hairColors)) res.hairColors = input.hairColors.filter((x: any) => typeof x === 'string');
-  if (Array.isArray(input.eyeColors)) res.eyeColors = input.eyeColors.filter((x: any) => typeof x === 'string');
-  if (Array.isArray(input.cupSizes)) res.cupSizes = input.cupSizes.filter((x: any) => typeof x === 'string');
-  if (Array.isArray(input.performances)) res.performances = input.performances.filter((x: any) => typeof x === 'string');
-
-  return res;
-}
-
-export function cleanUrl(url: string): string {
-  if (!url) return '';
-  return url
-    .replace(/^https?:\/\/[^/]+/, '')
-    .split('?')[0]
-    .split('#')[0]
-    .replace(/^\/?babe\//, '')
-    .replace(/^\//, '')
-    .replace(/\/$/, '');
-}

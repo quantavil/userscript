@@ -1,21 +1,18 @@
-import { mock } from 'bun:test';
-import { Window } from 'happy-dom';
+import { mock } from "bun:test";
+import { Window } from "happy-dom";
 
-const window = new Window({ url: 'https://www.babepedia.com' });
-(globalThis as any).window = window;
-(globalThis as any).document = window.document;
-(globalThis as any).DOMParser = window.DOMParser;
-(globalThis as any).HTMLElement = window.HTMLElement;
-(globalThis as any).HTMLAnchorElement = window.HTMLAnchorElement;
-(globalThis as any).Node = window.Node;
+const window = new Window({ url: "https://www.babepedia.com" });
+Object.assign(globalThis, {
+  window,
+  document: window.document,
+  DOMParser: window.DOMParser,
+});
 
-const mockGmStorage = new Map<string, any>();
+export const storage = new Map<string, unknown>();
 
-mock.module('$', () => ({
-  GM_getValue: (key: string, defaultValue?: any) => mockGmStorage.has(key) ? mockGmStorage.get(key) : defaultValue,
-  GM_setValue: (key: string, value: any) => mockGmStorage.set(key, value),
-  GM_deleteValue: (key: string) => mockGmStorage.delete(key),
-  GM_listValues: () => Array.from(mockGmStorage.keys()),
-  GM_xmlhttpRequest: () => {},
-  GM_addStyle: () => {}
+void mock.module("$", () => ({
+  GM_getValue: (key: string, fallback?: unknown) => storage.get(key) ?? fallback,
+  GM_setValue: (key: string, value: unknown) => void storage.set(key, value),
+  GM_deleteValue: (key: string) => void storage.delete(key),
+  GM_listValues: () => [...storage.keys()],
 }));
