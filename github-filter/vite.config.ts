@@ -20,7 +20,7 @@ export default defineConfig({
         version: pkg.version,
         description: pkg.description,
         match: ["https://github.com/*"],
-        grant: ["GM_registerMenuCommand"],
+        grant: ["GM_getValue", "GM_setValue", "GM_registerMenuCommand"],
         noframes: true,
         icon: "https://github.githubassets.com/favicons/favicon.svg",
         license: "GPL-3.0-or-later",

@@ -7,38 +7,48 @@ export interface Preset {
   state: FormState;
 }
 
-const read = <T>(key: string, fallback: T): T => {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw === null ? fallback : (JSON.parse(raw) as T);
-  } catch {
-    return fallback;
-  }
-};
+const hasGM = () => typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
 
-const write = (key: string, value: unknown) => {
+/** GM storage survives clearing github.com data; localStorage covers earlier versions. */
+function read(key: string): unknown {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    if (hasGM()) {
+      const value: unknown = GM_getValue(key);
+      if (value !== undefined) return value;
+    }
+    const raw = localStorage.getItem(key);
+    return raw === null ? undefined : JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+function write(key: string, value: unknown) {
+  try {
+    if (hasGM()) GM_setValue(key, value);
+    else localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* ignore storage quota errors */
   }
-};
+}
 
 export const getPresets = (): Preset[] => {
-  const raw = read<unknown>(STORE.presets, []);
-  // localStorage is shared with the page and can hold a corrupted or legacy shape.
+  const raw = read(STORE.presets);
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((p): p is Preset => {
-      if (!p || typeof p !== 'object') return false;
-      const candidate = p as Partial<Preset>;
-      return typeof candidate.id === 'string' && typeof candidate.name === 'string' && Boolean(candidate.id && candidate.name);
+      const candidate = p as Partial<Preset> | null;
+      return Boolean(candidate && typeof candidate.id === 'string' && typeof candidate.name === 'string' && candidate.id && candidate.name);
     })
     .map(p => ({ ...p, state: normalizeState(p.state) }));
 };
 
-export const addPreset = (name: string, state: FormState): Preset[] => {
-  const presets = [...getPresets(), { id: `p${Date.now().toString(36)}`, name, state }];
+/** Saving under an existing name overwrites that preset in place. */
+export const savePreset = (name: string, state: FormState): Preset[] => {
+  const presets = getPresets();
+  const existing = presets.find(p => p.name.toLowerCase() === name.toLowerCase());
+  if (existing) Object.assign(existing, { name, state });
+  else presets.push({ id: `p${Date.now().toString(36)}`, name, state });
   write(STORE.presets, presets);
   return presets;
 };
@@ -49,42 +59,5 @@ export const removePreset = (id: string): Preset[] => {
   return presets;
 };
 
-/** Carry legacy v7 presets over and clear abandoned cache keys. */
-export function migrateLegacyStorage() {
-  try {
-    const legacyPresets = localStorage.getItem('gh-adv-presets');
-    if (legacyPresets && !localStorage.getItem(STORE.presets)) {
-      const parsed: unknown = JSON.parse(legacyPresets);
-      const old = (Array.isArray(parsed) ? parsed : []) as {
-        id?: string;
-        name?: string;
-        fields?: Record<string, any>;
-      }[];
-      const migrated: Preset[] = old
-        .filter(p => p?.name)
-        .map((p, i) => ({
-          id: p.id ?? `p${i}`,
-          name: p.name!,
-          state: normalizeState({
-            sort: p.fields?.sort ?? '',
-            and: p.fields?.and ?? '',
-            or: p.fields?.or ?? '',
-            hide: p.fields?.hideKeys ?? '',
-            q: p.fields?.meta ?? {}
-          })
-        }));
-      write(STORE.presets, migrated);
-    }
-    localStorage.removeItem('gh-adv-presets');
-    localStorage.removeItem('gh-adv-theme');
-    localStorage.removeItem('ghf:theme');
-    localStorage.removeItem('gh-adv-scan');
-    localStorage.removeItem('ghf:scan');
-    localStorage.removeItem('ghf:releases');
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('gh-rel-')) localStorage.removeItem(key);
-    }
-  } catch {
-    /* ignore unreadable legacy state */
-  }
-}
+export const getButtonVisible = (): boolean => read(STORE.button) !== false;
+export const setButtonVisible = (visible: boolean) => write(STORE.button, visible);

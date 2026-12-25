@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { HIDDEN_ATTR } from "./config";
 import { scanResults } from "./scanner";
 
 const goTo = (url: string) => (window as any).happyDOM.setURL(url);
@@ -14,7 +15,7 @@ function renderResults(...descriptions: string[]) {
   return Array.from(document.querySelectorAll<HTMLElement>(".row"));
 }
 
-const hidden = (row: Element) => row.classList.contains("ghf-hidden");
+const hidden = (row: Element) => row.hasAttribute(HIDDEN_ATTR);
 
 beforeEach(() => {
   document.body.innerHTML = "";
@@ -39,15 +40,30 @@ describe("scanResults", () => {
     expect(hidden(telegram!)).toBe(true);
   });
 
-  it("re-hides a row after React rewrites its className", () => {
+  it("stays hidden when React rewrites the row className", () => {
     goTo("https://github.com/search?q=x&ghf_hide=spam");
     const [row] = renderResults("pure spam here");
     scanResults();
-    expect(hidden(row!)).toBe(true);
-
     row!.className = "row";
-    scanResults();
+
     expect(hidden(row!)).toBe(true);
+  });
+
+  it("counts matches without hiding them when revealed", () => {
+    goTo("https://github.com/search?q=x&ghf_hide=spam");
+    const [row] = renderResults("pure spam here", "fine");
+
+    expect(scanResults()).toBe(1);
+    expect(scanResults(true)).toBe(1);
+    expect(hidden(row!)).toBe(false);
+  });
+
+  it("ignores the text of GitHub's own row buttons", () => {
+    goTo("https://github.com/search?q=x&ghf_hide=star");
+    const [row] = renderResults("a library <button>Star</button>");
+
+    expect(scanResults()).toBe(0);
+    expect(hidden(row!)).toBe(false);
   });
 
   it("applies to any search type, not just repositories", () => {

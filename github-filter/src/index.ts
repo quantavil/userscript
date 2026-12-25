@@ -1,38 +1,35 @@
 import { NAME, NAV_EVENTS } from './config';
-import { syncLauncher } from './launcher';
-import { watchResults } from './scanner';
-import { migrateLegacyStorage } from './storage';
-import { injectStyles } from './styles';
-import { openPanel } from './ui';
+import { mountApp } from './ui';
 
-const safe = (step: () => void) => {
-  try {
-    step();
-  } catch {
-    /* userscript steps must never disrupt native page execution */
-  }
+const app = mountApp();
+
+// One throttled refresh for every kind of GitHub navigation and re-render.
+let timer: ReturnType<typeof setTimeout> | undefined;
+const schedule = () => {
+  if (timer !== undefined) return;
+  timer = setTimeout(() => {
+    timer = undefined;
+    app.refresh();
+  }, 120);
 };
 
-const refreshLauncher = () => safe(() => syncLauncher(openPanel));
+new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+for (const event of NAV_EVENTS) window.addEventListener(event, schedule);
+// Turbo events are dispatched on the document.
+for (const event of NAV_EVENTS) document.addEventListener(event, schedule);
 
-const init = () => {
-  safe(migrateLegacyStorage);
-  safe(injectStyles);
-  refreshLauncher();
-  safe(watchResults);
-};
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', init, { once: true });
-} else {
-  init();
-}
-
-const recheck = () => requestAnimationFrame(refreshLauncher);
-for (const event of NAV_EVENTS) document.addEventListener(event, recheck);
-window.addEventListener('popstate', recheck);
-window.addEventListener('pageshow', recheck);
+document.addEventListener(
+  'keydown',
+  e => {
+    // `code`, not `key`: Option+Shift+F types a different character on macOS.
+    if (e.code !== 'KeyF' || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    e.preventDefault();
+    app.toggle();
+  },
+  true
+);
 
 if (typeof GM_registerMenuCommand === 'function') {
-  GM_registerMenuCommand(NAME, openPanel);
+  GM_registerMenuCommand(`Open ${NAME} (Alt+Shift+F)`, app.toggle);
+  GM_registerMenuCommand('Show / hide floating button', app.toggleButton);
 }

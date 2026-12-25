@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
-import { FORKS_STOPS, STARS_STOPS } from "./config";
 import {
   buildHideMatcher,
   buildQuery,
   buildUrl,
   countActiveFilters,
   emptyState,
-  fromIndex,
+  isEmptyState,
   normalizeSort,
   normalizeState,
   parseUrl,
   queryParts,
+  queryWarnings,
   ratioToVal,
   removeQueryPart,
   shiftDays,
-  splitTerms,
+  stateForPage,
   stepValue,
   todayLocal,
-  toIndex,
+  tokenize,
   valToRatio,
 } from "./query";
 
@@ -31,10 +31,11 @@ describe("buildUrl", () => {
       or: "react, vue",
       lang: "python",
     });
-    expect(q(url)).toBe("rust async (react OR vue) language:python");
+    // No parentheses: GitHub repository search answers `(a OR b)` wrongly.
+    expect(q(url)).toBe("rust async react OR vue language:python");
   });
 
-  it("does not wrap a single OR term in parentheses", () => {
+  it("writes a single OR term without an operator", () => {
     expect(q(buildUrl({ ...emptyState(), or: "react" }))).toBe("react");
   });
 
@@ -90,18 +91,18 @@ describe("buildQuery", () => {
     expect(q(buildUrl(state))).toBe(buildQuery(state));
   });
 
-  it("keeps qualifier parts separate so the tape can colour the key", () => {
+  it("keeps parts separate so each one can be removed", () => {
     const parts = queryParts({
       ...emptyState(),
       or: "react, vue",
       lang: "python, -html",
       forks: { min: 10, max: 100 },
     });
-    expect(parts.map(p => ({ text: p.text, kind: p.kind }))).toEqual([
-      { text: "(react OR vue)", kind: "term" },
-      { text: "language:python", kind: "qualifier" },
-      { text: "-language:html", kind: "qualifier" },
-      { text: "forks:10..100", kind: "qualifier" },
+    expect(parts.map(p => p.text)).toEqual([
+      "react OR vue",
+      "language:python",
+      "-language:html",
+      "forks:10..100",
     ]);
   });
 
@@ -144,7 +145,8 @@ describe("parseUrl", () => {
 
   it("correctly handles language with spaces in quotes", () => {
     const parsed = parseUrl('?q=language%3A%22Jupyter+Notebook%22');
-    expect(parsed.lang).toBe('"Jupyter Notebook"');
+    expect(parsed.lang).toBe("Jupyter Notebook");
+    expect(buildQuery(parsed)).toBe('language:"Jupyter Notebook"');
   });
 
   it("reads shorthand qualifiers without eating the longhand", () => {
@@ -173,15 +175,83 @@ describe("parseUrl", () => {
   });
 });
 
-describe("splitTerms", () => {
-  it("keeps quoted qualifier values attached", () => {
-    const terms = splitTerms('rust language:"Jupyter Notebook" stars:>=500 -repo:"org/some repo"');
-    expect(terms).toEqual([
-      'rust',
+describe("tokenize", () => {
+  it("keeps quoted values and comma lists attached to their qualifier", () => {
+    expect(tokenize('rust, language:"Jupyter Notebook" in:name,description -repo:"a b"')).toEqual([
+      "rust",
       'language:"Jupyter Notebook"',
-      'stars:>=500',
-      '-repo:"org/some repo"'
+      "in:name,description",
+      '-repo:"a b"',
     ]);
+  });
+});
+
+describe("repository qualifiers", () => {
+  it("round-trips owner, topic, license, archived and fork", () => {
+    const state = {
+      ...emptyState(),
+      owner: "sindresorhus",
+      topic: "cli, node",
+      license: "mit",
+      archived: "false",
+      fork: "only",
+    };
+    const query = buildQuery(state);
+    expect(query).toBe("user:sindresorhus topic:cli topic:node license:mit archived:false fork:only");
+    expect(parseUrl(`?q=${encodeURIComponent(query)}`)).toEqual(state);
+  });
+
+  it("reads org: as the owner and leaves unknown choice values as text", () => {
+    expect(parseUrl("?q=org%3Amicrosoft").owner).toBe("microsoft");
+    expect(parseUrl("?q=fork%3Amaybe")).toMatchObject({ fork: "", and: "fork:maybe" });
+  });
+});
+
+describe("any-of words", () => {
+  it("parses a bare OR run, and the parentheses older versions wrote", () => {
+    for (const query of ["cli react OR vue stars:>=5", "cli (react OR vue) stars:>=5"]) {
+      expect(parseUrl(`?q=${encodeURIComponent(query)}`)).toMatchObject({
+        and: "cli",
+        or: "react, vue",
+        stars: { min: 5, max: 0 },
+      });
+    }
+  });
+
+  it("leaves OR between qualifiers untouched", () => {
+    expect(parseUrl("?q=language%3Ac+OR+language%3Ago")).toMatchObject({ or: "" });
+    expect(buildQuery(parseUrl("?q=a+OR+topic%3Ago"))).toBe("a OR topic:go");
+  });
+
+  it("does not double an OR the user typed", () => {
+    expect(buildQuery({ ...emptyState(), or: "react OR vue" })).toBe("react OR vue");
+  });
+
+  it("warns when GitHub would silently ignore them or reject the query", () => {
+    expect(queryWarnings({ ...emptyState(), or: "a, b", stars: { min: 1, max: 0 } })).toEqual([]);
+    expect(queryWarnings({ ...emptyState(), and: "tetris", or: "a, b" })[0]).toContain("ignores");
+    expect(queryWarnings({ ...emptyState(), or: "a b c d e f" })).toEqual([]);
+    expect(queryWarnings({ ...emptyState(), or: "a b c d e f g" })[0]).toContain("return nothing");
+  });
+});
+
+describe("relative dates", () => {
+  it("resolves “last N days” against today, so presets do not go stale", () => {
+    const state = { ...emptyState(), pushed: { from: "", to: "", days: 30 } };
+    expect(buildQuery(state)).toBe(`pushed:>=${shiftDays(todayLocal(), -30)}`);
+    expect(countActiveFilters(state)).toBe(1);
+    expect(normalizeState(state).pushed.days).toBe(30);
+  });
+});
+
+describe("stateForPage", () => {
+  it("prefills from the page being looked at", () => {
+    expect(stateForPage("/search", "?q=rust").and).toBe("rust");
+    expect(stateForPage("/topics/self-hosted", "").topic).toBe("self-hosted");
+    expect(stateForPage("/orgs/Microsoft/repositories", "", "microsoft")).toEqual(emptyState());
+    expect(stateForPage("/microsoft", "", "Microsoft").owner).toBe("Microsoft");
+    // A profile tag left over from an earlier page must not leak into this one.
+    expect(stateForPage("/trending", "", "microsoft")).toEqual(emptyState());
   });
 });
 
@@ -193,13 +263,13 @@ describe("removeQueryPart & countActiveFilters", () => {
       lang: "python, js",
       stars: { min: 100, max: 0 }
     };
-    expect(countActiveFilters(state)).toBe(3);
+    expect(countActiveFilters(state)).toBe(2);
 
     const parts = queryParts(state);
     const starPart = parts.find(p => p.fieldId === 'stars')!;
     const stateWithoutStars = removeQueryPart(state, starPart);
     expect(stateWithoutStars.stars).toEqual({ min: 0, max: 0 });
-    expect(countActiveFilters(stateWithoutStars)).toBe(2);
+    expect(countActiveFilters(stateWithoutStars)).toBe(1);
 
     const langPart = parts.find(p => p.token === 'python')!;
     const stateWithoutPython = removeQueryPart(stateWithoutStars, langPart);
@@ -239,6 +309,17 @@ describe("normalizeState", () => {
     expect(normalizeState({ stars: "nope", created: 7 })).toEqual(emptyState());
   });
 
+  it("keeps a v11 repo field as a repo: term", () => {
+    expect(normalizeState({ and: "x", repo: "a/b" }).and).toBe("x repo:a/b");
+    expect(normalizeState({ q: { repo: "a/b" } }).and).toBe("repo:a/b");
+  });
+
+  it("does not count the search words themselves as a filter", () => {
+    const state = { ...emptyState(), and: "rust" };
+    expect(countActiveFilters(state)).toBe(0);
+    expect(isEmptyState(state)).toBe(false);
+  });
+
   it("normalises an unsupported sort to an empty value", () => {
     expect(normalizeSort("stars")).toBe("stars");
     expect(normalizeSort("wat")).toBe("");
@@ -247,19 +328,6 @@ describe("normalizeState", () => {
 });
 
 describe("slider scale", () => {
-  it("maps the ends of the track to open bounds and supports 1", () => {
-    expect(fromIndex(STARS_STOPS, 0, "min")).toBe(0);
-    expect(fromIndex(STARS_STOPS, 1, "min")).toBe(1);
-    expect(toIndex(STARS_STOPS, 1, "min")).toBe(1);
-    expect(fromIndex(STARS_STOPS, STARS_STOPS.length - 1, "max")).toBe(0);
-    expect(toIndex(STARS_STOPS, 0, "max")).toBe(STARS_STOPS.length - 1);
-  });
-
-  it("snaps an off-scale value to the nearest stop but keeps it readable", () => {
-    expect(toIndex(STARS_STOPS, 600, "min")).toBe(toIndex(STARS_STOPS, 500, "min"));
-    expect(toIndex(FORKS_STOPS, 3, "max")).toBe(1);
-  });
-
   it("smoothly maps continuous ratios and roundtrips key thresholds", () => {
     // 0 / open bound
     expect(valToRatio(0, 100000, "min")).toBe(0);

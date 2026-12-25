@@ -1,4 +1,14 @@
-import { PARAM, QUALIFIERS, SEARCH_TYPE, SORTS } from './config';
+import {
+  CHOICE_FIELDS,
+  DATE_FIELDS,
+  isSearchPath,
+  MAX_OPERATORS,
+  NUMBER_FIELDS,
+  PARAM,
+  SEARCH_TYPE,
+  SORTS,
+  TEXT_FIELDS
+} from './config';
 
 export interface NumberRange {
   /** 0 means "no lower bound". */
@@ -11,6 +21,8 @@ export interface DateRange {
   /** `YYYY-MM-DD`, or empty for unbounded. */
   from: string;
   to: string;
+  /** “Last N days”: overrides `from`, so a saved preset stays relative to today. */
+  days?: number;
 }
 
 export interface FormState {
@@ -21,8 +33,12 @@ export interface FormState {
   /** Words whose results are hidden locally after the search runs. */
   hide: string;
   sort: string;
-  repo: string;
+  owner: string;
   lang: string;
+  topic: string;
+  license: string;
+  archived: string;
+  fork: string;
   stars: NumberRange;
   forks: NumberRange;
   created: DateRange;
@@ -34,23 +50,38 @@ export const emptyState = (): FormState => ({
   or: '',
   hide: '',
   sort: '',
-  repo: '',
+  owner: '',
   lang: '',
+  topic: '',
+  license: '',
+  archived: '',
+  fork: '',
   stars: { min: 0, max: 0 },
   forks: { min: 0, max: 0 },
   created: { from: '', to: '' },
   pushed: { from: '', to: '' }
 });
 
-/** Split user input on commas or whitespace, keeping quoted phrases intact. */
-export const tokenize = (input: string): string[] => input.match(/-?"[^"]*"|[^\s,]+/g) ?? [];
-
 /**
- * Split query terms from full GitHub query string, keeping quoted values attached
- * to qualifiers (e.g. language:"Jupyter Notebook" or -repo:"foo bar").
+ * Split input on commas or whitespace, keeping quoted phrases and whole
+ * qualifiers (`in:name,description`, `language:"Jupyter Notebook"`) intact.
  */
-export const splitTerms = (input: string): string[] =>
-  input.match(/-?(?:[\w-]+:)?(?:"[^"]*"|\S+)/g) ?? [];
+export const tokenize = (input: string): string[] =>
+  input.match(/-?(?:[\w-]+:(?:"[^"]*"|\S+)|"[^"]*"|[^\s,]+)/g) ?? [];
+
+/** Values of one field. Language names contain spaces, so only commas separate them. */
+export const fieldValues = (field: keyof FormState, value: string): string[] =>
+  field === 'lang'
+    ? value.split(',').map(item => item.trim()).filter(Boolean)
+    : tokenize(value);
+
+export const unquote = (value: string): string => value.replace(/"/g, '');
+
+const isQualifier = (token: string) => /^-?[\w-]+:/.test(token);
+const isOperator = (token: string) => token === 'AND' || token === 'OR' || token === 'NOT';
+
+/** The “any of” words, ignoring any `OR` the user typed between them. */
+const anyOfWords = (state: FormState) => tokenize(state.or).filter(token => token !== 'OR');
 
 const splitNegation = (token: string) =>
   token.startsWith('-') ? ([token.slice(1), '-'] as const) : ([token, ''] as const);
@@ -69,72 +100,78 @@ function numberRange(range: NumberRange): string | null {
   return null;
 }
 
+/** Turns “last N days” into a concrete lower bound. */
+export const resolveDate = (range: DateRange): DateRange =>
+  range.days ? { ...range, from: shiftDays(todayLocal(), -range.days) } : range;
+
 /** GitHub date bounds are whole days, inclusive on both ends. */
 function dateRange(range: DateRange): string | null {
-  if (range.from && range.to) {
-    if (range.from === range.to) return range.from;
-    const [from, to] = range.from <= range.to ? [range.from, range.to] : [range.to, range.from];
-    return `${from}..${to}`;
+  const { from, to } = resolveDate(range);
+  if (from && to) {
+    if (from === to) return from;
+    return from < to ? `${from}..${to}` : `${to}..${from}`;
   }
-  if (range.from) return `>=${range.from}`;
-  if (range.to) return `<=${range.to}`;
+  if (from) return `>=${from}`;
+  if (to) return `<=${to}`;
   return null;
 }
 
 export interface QueryPart {
   text: string;
-  kind: 'term' | 'qualifier';
-  fieldId?: keyof FormState;
+  fieldId: keyof FormState;
   token?: string;
 }
 
-/** Discrete query parts for rendering interactive chips and assembling the final search string. */
+/** Discrete query parts for rendering removable chips and assembling the search string. */
 export function queryParts(state: FormState): QueryPart[] {
-  const parts: QueryPart[] = tokenize(state.and).map(token => ({
-    text: token,
-    kind: 'term',
-    fieldId: 'and',
-    token
-  }));
+  const parts: QueryPart[] = tokenize(state.and).map(token => ({ text: token, fieldId: 'and', token }));
 
-  const anyOf = tokenize(state.or);
-  if (anyOf.length) {
-    parts.push({
-      text: anyOf.length === 1 ? anyOf[0]! : `(${anyOf.join(' OR ')})`,
-      kind: 'term',
-      fieldId: 'or'
-    });
+  // No parentheses: repository search does not support grouping and returns wrong results.
+  const anyOf = anyOfWords(state);
+  if (anyOf.length) parts.push({ text: anyOf.join(' OR '), fieldId: 'or' });
+
+  for (const field of TEXT_FIELDS) {
+    for (const token of fieldValues(field.id, state[field.id])) {
+      const [bare, negate] = splitNegation(token);
+      if (!bare) continue;
+      const value = /\s/.test(bare) && !bare.startsWith('"') ? `"${bare}"` : bare;
+      parts.push({ text: `${negate}${field.qualifier}:${value}`, fieldId: field.id, token });
+    }
   }
 
-  for (const field of QUALIFIERS) {
-    if (field.kind === 'text') {
-      for (const token of tokenize(state[field.id])) {
-        const [bare, negate] = splitNegation(token);
-        if (!bare) continue;
-        parts.push({
-          text: `${negate}${field.qualifier}:${bare}`,
-          kind: 'qualifier',
-          fieldId: field.id,
-          token
-        });
-      }
-      continue;
-    }
+  for (const field of CHOICE_FIELDS) {
+    if (state[field.id]) parts.push({ text: `${field.qualifier}:${state[field.id]}`, fieldId: field.id });
+  }
 
-    const value = field.kind === 'number' ? numberRange(state[field.id]) : dateRange(state[field.id]);
-    if (value) {
-      parts.push({
-        text: `${field.qualifier}:${value}`,
-        kind: 'qualifier',
-        fieldId: field.id
-      });
-    }
+  for (const id of NUMBER_FIELDS) {
+    const value = numberRange(state[id]);
+    if (value) parts.push({ text: `${id}:${value}`, fieldId: id });
+  }
+
+  for (const id of DATE_FIELDS) {
+    const value = dateRange(state[id]);
+    if (value) parts.push({ text: `${id}:${value}`, fieldId: id });
   }
 
   return parts;
 }
 
 export const buildQuery = (state: FormState): string => queryParts(state).map(part => part.text).join(' ');
+
+/** Combinations GitHub silently answers wrongly. */
+export function queryWarnings(state: FormState): string[] {
+  const warnings: string[] = [];
+  const hasRequiredWord = tokenize(state.and).some(
+    token => !isQualifier(token) && !isOperator(token) && !token.startsWith('-')
+  );
+  if (hasRequiredWord && anyOfWords(state).length > 1) {
+    warnings.push('GitHub ignores “Any of” words when “All of” words are set. Use one of the two.');
+  }
+  if (tokenize(buildQuery(state)).filter(isOperator).length > MAX_OPERATORS) {
+    warnings.push(`GitHub allows ${MAX_OPERATORS} AND/OR/NOT operators; this search would return nothing.`);
+  }
+  return warnings;
+}
 
 export function buildUrl(state: FormState): string {
   const url = new URL('https://github.com/search');
@@ -151,36 +188,29 @@ export function buildUrl(state: FormState): string {
 
 /** Removes a specific part from the form state (for 1-click chip removal). */
 export function removeQueryPart(state: FormState, part: QueryPart): FormState {
-  if (!part.fieldId) return state;
+  const id = part.fieldId;
   const next = { ...state };
-  if (part.fieldId === 'stars' || part.fieldId === 'forks') {
-    next[part.fieldId] = { min: 0, max: 0 };
-  } else if (part.fieldId === 'created' || part.fieldId === 'pushed') {
-    next[part.fieldId] = { from: '', to: '' };
-  } else if (part.fieldId === 'or') {
-    next.or = '';
-  } else if (part.token && (part.fieldId === 'and' || part.fieldId === 'repo' || part.fieldId === 'lang')) {
-    const current = tokenize(state[part.fieldId]);
-    const filtered = current.filter(t => t !== part.token);
-    next[part.fieldId] = filtered.join(part.fieldId === 'and' ? ' ' : ', ');
-  }
+  if (id === 'stars' || id === 'forks') next[id] = { min: 0, max: 0 };
+  else if (id === 'created' || id === 'pushed') next[id] = { from: '', to: '' };
+  else if (part.token) {
+    next[id] = fieldValues(id, state[id])
+      .filter(token => token !== part.token)
+      .join(id === 'and' ? ' ' : ', ');
+  } else next[id] = '';
   return next;
 }
 
+/** Filters in effect. The “all of” words are the search itself, so they do not count. */
 export function countActiveFilters(state: FormState): number {
-  let count = 0;
-  if (state.and.trim()) count += 1;
-  if (state.or.trim()) count += 1;
-  if (state.hide.trim()) count += 1;
-  if (state.sort) count += 1;
-  if (state.repo.trim()) count += 1;
-  if (state.lang.trim()) count += 1;
-  if (state.stars.min > 0 || state.stars.max > 0) count += 1;
-  if (state.forks.min > 0 || state.forks.max > 0) count += 1;
-  if (state.created.from || state.created.to) count += 1;
-  if (state.pushed.from || state.pushed.to) count += 1;
-  return count;
+  const texts = [state.or, state.hide, state.sort, state.archived, state.fork, ...TEXT_FIELDS.map(f => state[f.id])];
+  return [
+    ...texts.map(value => Boolean(value.trim())),
+    ...NUMBER_FIELDS.map(id => state[id].min > 0 || state[id].max > 0),
+    ...DATE_FIELDS.map(id => Boolean(state[id].days || state[id].from || state[id].to))
+  ].filter(Boolean).length;
 }
+
+export const isEmptyState = (state: FormState): boolean => !state.and.trim() && countActiveFilters(state) === 0;
 
 /* -------------------------------- parsing --------------------------------- */
 
@@ -241,50 +271,51 @@ function parseDateRange(value: string): DateRange | null {
 export const normalizeSort = (value: unknown): string =>
   typeof value === 'string' && SORTS.some(sort => sort.value === value) ? value : '';
 
-/** Extracts recognised qualifiers out of `query` into `state`; returns leftover free text. */
-function readQuery(state: FormState, query: string): string {
-  const free: string[] = [];
+/** Pulls the first `a OR b OR c` run of plain words out of the terms. */
+function takeAnyOf(terms: string[]): { anyOf: string[]; rest: string[] } {
+  const start = terms.indexOf('OR') - 1;
+  let end = start;
+  while (start >= 0 && terms[end + 1] === 'OR' && end + 2 < terms.length) end += 2;
+  const anyOf = start >= 0 ? terms.slice(start, end + 1).filter((_, i) => i % 2 === 0) : [];
+  // `language:a OR language:b` cannot be expressed by the panel; leave it untouched.
+  if (anyOf.length < 2 || anyOf.some(isQualifier)) return { anyOf: [], rest: terms };
+  return { anyOf, rest: [...terms.slice(0, start), ...terms.slice(end + 1)] };
+}
 
-  for (const term of splitTerms(query)) {
-    const keyword = term.match(/^(-?)([\w-]+):(.*)$/);
-    const [, negate = '', key = '', raw = ''] = keyword ?? [];
-    const lowered = key.toLowerCase();
-    const field =
-      keyword &&
-      QUALIFIERS.find(f => f.qualifier === lowered || ('aliases' in f && f.aliases?.includes(lowered)));
-    if (!field) {
-      free.push(term);
-      continue;
-    }
+/** Moves one recognised qualifier into `state`; false leaves the term as free text. */
+function readTerm(state: FormState, term: string): boolean {
+  const [, negate = '', key = '', raw = ''] = term.match(/^(-?)([\w-]+):(.+)$/) ?? [];
+  const name = key.toLowerCase();
 
-    if (field.kind === 'text') {
-      const isQuoted = raw.startsWith('"') && raw.endsWith('"');
-      const cleanRaw = isQuoted ? raw.slice(1, -1) : raw;
-      const values = isQuoted
-        ? [`${negate}"${cleanRaw}"`]
-        : tokenize(cleanRaw).map(value => `${negate}${value}`);
-      if (values.length) state[field.id] = [...tokenize(state[field.id]), ...values].join(', ');
-      continue;
-    }
+  const textField = TEXT_FIELDS.find(f => f.qualifier === name || (f.aliases as readonly string[]).includes(name));
+  if (textField) {
+    const values = /^".*"$/.test(raw) ? [unquote(raw)] : tokenize(raw);
+    state[textField.id] = [state[textField.id], ...values.map(value => `${negate}${value}`)]
+      .filter(Boolean)
+      .join(', ');
+    return true;
+  }
+  if (negate) return false;
 
-    if (negate) {
-      free.push(term);
-      continue;
-    }
-
-    if (field.kind === 'number') {
-      const range = parseNumberRange(raw);
-      if (range) state[field.id] = range;
-      else free.push(term);
-      continue;
-    }
-
-    const range = parseDateRange(raw);
-    if (range) state[field.id] = range;
-    else free.push(term);
+  const choice = CHOICE_FIELDS.find(f => f.qualifier === name);
+  if (choice) {
+    if (!choice.options.some(option => option.value === raw)) return false;
+    state[choice.id] = raw;
+    return true;
   }
 
-  return free.join(' ');
+  const numberId = NUMBER_FIELDS.find(id => id === name);
+  if (numberId) {
+    const range = parseNumberRange(raw);
+    if (range) state[numberId] = range;
+    return Boolean(range);
+  }
+
+  const dateId = DATE_FIELDS.find(id => id === name);
+  if (!dateId) return false;
+  const range = parseDateRange(raw);
+  if (range) state[dateId] = range;
+  return Boolean(range);
 }
 
 function stateFromQuery(query: string, sort = '', hide = ''): FormState {
@@ -292,18 +323,11 @@ function stateFromQuery(query: string, sort = '', hide = ''): FormState {
   state.sort = normalizeSort(sort);
   state.hide = hide;
 
-  let rest = query;
-  const group = rest.match(/\(([^()]+)\)/);
-  if (group?.[1]?.includes(' OR ')) {
-    state.or = group[1]
-      .split(' OR ')
-      .map(term => term.trim())
-      .filter(Boolean)
-      .join(', ');
-    rest = rest.replace(group[0], ' ');
-  }
-
-  state.and = readQuery(state, rest).replace(/\s+/g, ' ').trim();
+  // Older versions wrote `(a OR b)`; unwrap it so those URLs still load.
+  const ungrouped = query.replace(/\(([^()]*\sOR\s[^()]*)\)/g, ' $1 ');
+  const { anyOf, rest } = takeAnyOf(tokenize(ungrouped));
+  state.or = anyOf.join(', ');
+  state.and = rest.filter(term => !readTerm(state, term)).join(' ');
   return state;
 }
 
@@ -312,21 +336,37 @@ export const parseUrl = (search: string): FormState => {
   return stateFromQuery(params.get('q') ?? '', params.get('s') ?? '', params.get(PARAM.hide) ?? '');
 };
 
+/** What the panel should start with on the page the user is looking at. */
+export function stateForPage(pathname: string, search: string, profile = ''): FormState {
+  if (isSearchPath(pathname)) return parseUrl(search);
+  const state = emptyState();
+  const topic = pathname.match(/^\/topics\/([^/]+)/)?.[1];
+  if (topic) state.topic = decodeURIComponent(topic);
+  // The profile meta tag can outlive a soft navigation, so it must match the path.
+  else if (profile && pathname.split('/')[1]?.toLowerCase() === profile.toLowerCase()) state.owner = profile;
+  return state;
+}
+
 /* ------------------------------- normalising ------------------------------ */
 
+/** Translates the `q` record of v9 presets back into qualifier syntax. */
 function legacyQuery(q: unknown): string {
   if (!q || typeof q !== 'object') return '';
-  const source = q as Record<string, string>;
+  const source = q as Record<string, unknown>;
   const terms: string[] = [];
+  const fields = [
+    ...TEXT_FIELDS.map(f => [f.id, f.qualifier] as const),
+    ...[...NUMBER_FIELDS, ...DATE_FIELDS, 'repo'].map(id => [id, id] as const)
+  ];
 
-  for (const field of QUALIFIERS) {
-    const value = source[field.id];
+  for (const [id, qualifier] of fields) {
+    const value = source[id];
     if (typeof value !== 'string') continue;
     for (const token of tokenize(value)) {
       const [bare, negate] = splitNegation(token);
       if (!bare) continue;
-      const numeric = field.kind === 'number' && /^\d+$/.test(bare) ? `>=${bare}` : bare;
-      terms.push(`${negate}${field.qualifier}:${numeric}`);
+      const numeric = (id === 'stars' || id === 'forks') && /^\d+$/.test(bare) ? `>=${bare}` : bare;
+      terms.push(`${negate}${qualifier}:${numeric}`);
     }
   }
 
@@ -345,20 +385,26 @@ const isDateRange = (value: unknown): value is DateRange =>
   typeof (value as DateRange).from === 'string' &&
   typeof (value as DateRange).to === 'string';
 
+/** Coerces a stored preset of any version into a complete state. */
 export function normalizeState(raw: unknown): FormState {
   if (!raw || typeof raw !== 'object') return emptyState();
   const input = raw as Record<string, unknown>;
   const text = (key: string) => (typeof input[key] === 'string' ? (input[key] as string) : '');
 
   const state = stateFromQuery(legacyQuery(input.q), text('sort'), text('hide'));
-  state.and = text('and');
-  state.or = text('or');
+  // v11 had a repo field; it survives as a `repo:` term.
+  const repos = tokenize(text('repo')).map(repo => `repo:${repo}`);
+  state.and = [text('and'), state.and, ...repos].filter(Boolean).join(' ');
+  state.or = text('or') || state.or;
 
-  for (const field of QUALIFIERS) {
-    const value = input[field.id];
-    if (field.kind === 'text' && typeof value === 'string') state[field.id] = value;
-    else if (field.kind === 'number' && isNumberRange(value)) state[field.id] = value;
-    else if (field.kind === 'date' && isDateRange(value)) state[field.id] = value;
+  for (const { id } of [...TEXT_FIELDS, ...CHOICE_FIELDS]) {
+    if (typeof input[id] === 'string') state[id] = input[id] as string;
+  }
+  for (const id of NUMBER_FIELDS) {
+    if (isNumberRange(input[id])) state[id] = input[id] as NumberRange;
+  }
+  for (const id of DATE_FIELDS) {
+    if (isDateRange(input[id])) state[id] = input[id] as DateRange;
   }
 
   return state;
@@ -432,30 +478,17 @@ export function stepValue(
   return Math.max(1, Math.min(value - 1, quantizeVal(value / 1.25, max)));
 }
 
-export function toIndex(stops: readonly number[], value: number, end: 'min' | 'max'): number {
-  const last = stops.length - 1;
-  if (value <= 0) return end === 'min' ? 0 : last;
-
-  let best = 1;
-  for (let i = 1; i <= last; i += 1) {
-    if (Math.abs((stops[i] ?? 0) - value) < Math.abs((stops[best] ?? 0) - value)) best = i;
-  }
-  return best;
-}
-
-export function fromIndex(stops: readonly number[], index: number, end: 'min' | 'max'): number {
-  if (end === 'min') return index <= 0 ? 0 : (stops[index] ?? 0);
-  return index >= stops.length - 1 ? 0 : (stops[index] ?? 0);
-}
-
 /* --------------------------------- hide ----------------------------------- */
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function buildHideMatcher(input: string): RegExp | null {
-  const words = tokenize(input)
-    .map(w => w.replace(/^-?"|"$/g, '').trim())
+export const hideWords = (input: string): string[] =>
+  tokenize(input)
+    .map(word => word.replace(/^-?"|"$/g, '').trim())
     .filter(Boolean);
+
+export function buildHideMatcher(input: string): RegExp | null {
+  const words = hideWords(input);
   if (!words.length) return null;
   const alt = words.sort((a, b) => b.length - a.length).map(escapeRe).join('|');
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, 'iu');

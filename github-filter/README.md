@@ -2,9 +2,9 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-quantavil%2Fuserscript-181717?logo=github&logoColor=white)](https://github.com/quantavil/userscript)
 
-A filter panel for GitHub repository search: drag continuous smooth dual sliders for stars and forks, pick dates from a calendar, and watch the query compile as you go. Save presets right on the main panel, and hide results you never want to see.
+Advanced repository search from **any GitHub page**. Press `Alt+Shift+F` or the round button in the corner: sliders for stars and forks, date pickers, owner, topic, license, saved presets and a hide list.
 
-It uses GitHub's own Primer tokens, so the panel follows the page's light, dark, or auto theme with the native type scale, 32 px controls, and accessible focus rings. The launcher lives in GitHub's filter chrome instead of floating over the page.
+It uses GitHub's Primer colours, so it follows light, dark and auto themes. It lives in its own shadow root and does not depend on GitHub's page layout.
 
 ---
 
@@ -14,30 +14,40 @@ It uses GitHub's own Primer tokens, so the panel follows the page's light, dark,
 
 | Control | It searches |
 |---|---|
-| Stars, both thumbs at 500 and 1k | `stars:500..1000` |
-| Stars, left thumb at 500 | `stars:>=500` |
-| Forks, right thumb at 100 | `forks:<=100` |
-| Created, 2024-01-01 → 2024-06-30 | `created:2024-01-01..2024-06-30` |
-| Created, from 2024-01-01 | `created:>=2024-01-01` |
+| All of these words → `rust async` | `rust async` |
+| Any of these words → `react, vue` | `react OR vue` |
+| Owner or organisation → `sindresorhus` | `user:sindresorhus` |
 | Language → `python, -html` | `language:python -language:html` |
-| Any of these → `react, vue` | `(react OR vue)` |
-| All of these → `"machine learning"` | `"machine learning"` |
+| Language → `Jupyter Notebook` | `language:"Jupyter Notebook"` |
+| Topic → `cli` / License → `mit` | `topic:cli license:mit` |
+| Archived → Exclude | `archived:false` |
+| Forked repos → Only forks | `fork:only` |
+| Stars, 500 to 1k | `stars:500..1000` |
+| Stars, lower thumb at 500 | `stars:>=500` |
+| Forks, upper thumb at 100 | `forks:<=100` |
+| Created, 2024-01-01 → 2024-06-30 | `created:2024-01-01..2024-06-30` |
+| Pushed, `30d` | `pushed:>=` 30 days before today |
 
-The sliders are continuous and logarithmic across 5 orders of magnitude (from 1+ to 100k+ stars and 1+ to 25k+ forks), with pointer capture for buttery-smooth dragging and natural round-number snapping.
+GitHub limits `OR` in repository search, and the panel warns about both cases:
 
-Open the panel on a results page and it parses the current URL back into the controls, so you can adjust one filter and re-run. A pasted `stars:>500` is widened to `>=501`, which is the same set, and a `stars:500` with no operator reads as "at least 500" — writing 500 and getting only repos with *exactly* 500 stars is never what you wanted.
+- **Any of** is ignored when **All of** also has words. Use it with filters only.
+- More than 5 `AND`/`OR`/`NOT` operators returns nothing.
 
-### Remembers searches (Single-Page Presets)
+### Starts from where you are
 
-Save the current configuration under a name directly from the main panel. Saved presets display as compact interactive pills with 1-click loading into the form, a direct run button (`➔`), and safe 2-click delete confirmation (`del?`). Stored in `localStorage`.
+- On a results page the current URL is read back into the controls.
+- On a topic page the topic is filled in.
+- On a user or organisation profile the owner is filled in.
+
+Unsent edits are kept if you close and reopen the panel on the same page.
+
+### Presets
+
+Name the current filters and press Save. Saving under an existing name updates it. Chips at the top load a preset, run it (`➔`) or delete it (click twice). `7d`, `30d` and `1y` stay relative to the day you run them.
 
 ### Hides noise
 
-**Hide results containing** drops rows mentioning any of the given words. Matching is whole-word, so `bot` hides "a telegram bot" and leaves "robotics" alone, and it survives GitHub re-rendering the list.
-
-### Repository search only
-
-Every control maps to a repository qualifier, so the panel always searches `type=repositories`. The old scope switch (Code, Issues, PRs, Discussions, Users) is gone: half of those searches silently ignored `stars:` and `pushed:`, and the other half had nothing to filter by. Extension and size filters went with it — both are code-search concerns, and a repository search never reads them.
+**Hide results containing** drops result rows mentioning any of the words (whole words, so `bot` leaves "robotics" alone). A notice next to the button says how many were hidden and can show them.
 
 ---
 
@@ -48,18 +58,15 @@ Every control maps to a repository qualifier, so the panel always searches `type
 
 ## Using it
 
-The launcher sits inside GitHub's own filter chrome: under **Filter by** in the desktop/tablet results sidebar, and as a full-width **Advanced filters** row under the filter toolbar on phones. On the bare `/search` landing page (which has no sidebar yet) it falls back to a floating button. Opening it from there works the same; selecting **GitHub Filter** in your userscript manager's menu always works.
+| Action | How |
+|---|---|
+| Open / close | `Alt+Shift+F`, the corner button, or the userscript manager menu |
+| Search | `Enter` in a filter field, or **Search** |
+| Search in a new tab | `Ctrl+Enter` / `⌘+Enter` |
+| Close | `Esc` or click outside |
+| Hide the corner button | Userscript manager menu → **Show / hide floating button** |
 
-- **Unified Single Page**: No dual tabs or separate pages. All filters, live query tape, and saved presets reside in one compact, elegant view.
-- **Symmetric Quick Chips**: 1-click modern language filters (`TypeScript`, `Python`, `Rust`, `Go`, `Zig`, `Swift`, `Kotlin`, `Dart`, `C++`, `C`), symmetric metric chips for Stars (`1+`, `10+`, `100+`, `1k+`, `10k+`) and Forks (`1+`, `10+`, `100+`, `1k+`), and date presets (`7d`, `30d`, `1y`) integrated compactly into section headers.
-- **Silky Smooth Logarithmic Dual Sliders**: Continuous pointer-captured dual sliders with smooth logarithmic travel, active accent fill, grab feedback, and natural round numbers across 5 orders of magnitude (from 1+ to 100k+).
-- **Single-Page Presets**: View saved presets as compact chips with 1-click loading, a direct run button, and safe 2-click delete (`del?`); save current filters instantly via inline input.
-- **Interactive Live Query Tape**: Live query parts render as clickable chips with instant 1-click removal (`×`) and 1-click copy with announced feedback
-- **Active Filter Badge**: The launcher displays an active filter count pill whenever filters are applied on the current search
-- **Mobile Bottom Sheet**: On phones (≤767px) the panel opens as an elevated bottom sheet with a drag handle, a definite `85dvh` height with momentum scrolling (`-webkit-overflow-scrolling: touch`), enlarged touch hit targets, and 16px inputs to prevent iOS Safari auto-zoom. Tablets keep the 440px drawer and get coarse-pointer-sized controls.
-- **GitHub Themes**: The panel reads Primer tokens, so it matches light, dark, and auto without a separate switch.
-- `Enter` in any text field or clicking Search runs the query on GitHub
-- `Esc`, or a click outside, closes the panel
+On phones the panel opens as a bottom sheet with larger touch targets.
 
 ## Development
 
@@ -76,9 +83,7 @@ bun run check   # tsc + test + lint + knip + build
 
 ## Notes
 
-State lives in `localStorage` under the `ghf:` prefix. Presets saved by v7 or v9 are migrated on first run; a v9 preset's `size` and `extension` values are dropped because those filters no longer exist.
-
-Earlier versions added a badge to each result showing the repository's latest release. It has been removed: checking every result meant a request per row, which GitHub rate-limited, and the answer was not reliable enough to be worth the cost. The leftover cache is cleared on upgrade.
+Presets are kept in the userscript manager's storage. Presets from earlier versions in `localStorage` are picked up automatically; an old `repo` field becomes a `repo:` term.
 
 ## License
 

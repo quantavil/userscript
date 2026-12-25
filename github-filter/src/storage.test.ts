@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { emptyState } from "./query";
-import { addPreset, getPresets, migrateLegacyStorage, removePreset } from "./storage";
+import { getPresets, removePreset, savePreset } from "./storage";
 
 const store = "ghf:presets";
 
@@ -31,7 +31,7 @@ describe("preset storage", () => {
   });
 
   it("adds and removes presets", () => {
-    const afterAdd = addPreset("Rust", { ...emptyState(), lang: "rust" });
+    const afterAdd = savePreset("Rust", { ...emptyState(), lang: "rust" });
     expect(afterAdd).toHaveLength(1);
     expect(getPresets()[0]!.name).toBe("Rust");
 
@@ -40,10 +40,32 @@ describe("preset storage", () => {
     expect(getPresets()).toEqual([]);
   });
 
-  it("ignores a corrupted legacy payload", () => {
-    localStorage.setItem("gh-adv-presets", JSON.stringify({ not: "an array" }));
-    migrateLegacyStorage();
-    expect(getPresets()).toEqual([]);
-    expect(localStorage.getItem("gh-adv-presets")).toBeNull();
+  it("overwrites a preset saved under the same name", () => {
+    savePreset("Rust", { ...emptyState(), lang: "rust" });
+    const presets = savePreset("rust", { ...emptyState(), lang: "go" });
+
+    expect(presets).toHaveLength(1);
+    expect(presets[0]!.state.lang).toBe("go");
+  });
+});
+
+describe("GM storage", () => {
+  const gm = new Map<string, unknown>();
+  beforeEach(() => {
+    gm.clear();
+    vi.stubGlobal("GM_getValue", (key: string) => gm.get(key));
+    vi.stubGlobal("GM_setValue", (key: string, value: unknown) => gm.set(key, value));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("picks up localStorage presets, then keeps them in GM storage", () => {
+    localStorage.setItem(store, JSON.stringify([{ id: "p1", name: "Old", state: emptyState() }]));
+    expect(getPresets()).toHaveLength(1);
+
+    savePreset("New", emptyState());
+    expect(gm.get(store)).toHaveLength(2);
+    removePreset("p1");
+    localStorage.clear();
+    expect(getPresets().map(p => p.name)).toEqual(["New"]);
   });
 });
