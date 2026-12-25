@@ -1,6 +1,6 @@
 {
   "name": "bpedia-filter-userscript",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "description": "Filter, sort and badge Babepedia list pages",
   "license": "GPL-3.0-or-later",

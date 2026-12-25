@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Babepedia Advanced Filter & Badges
 // @namespace    quantavil/bpedia
-// @version      3.0.0
+// @version      3.1.0
 // @author       quantavil
 // @description  Filter, sort and badge performers on Babepedia list pages without tripping the site's rate limit.
 // @license      GPL-3.0-or-later
@@ -496,29 +496,66 @@
 			}
 		} };
 	}
-	_css(".thumbshot{position:relative}.thumbshot.bp-hidden{display:none!important}.bp-sorting{flex-wrap:wrap;align-items:flex-start;display:flex!important}.bp-badges{z-index:15;pointer-events:none;flex-wrap:wrap;gap:3px;display:flex;position:absolute;inset:5px 5px auto}.bp-badge{color:#fff;text-shadow:none;background:#14100ec7;border-radius:4px;padding:2px 6px;font:700 11px/1.4 system-ui,sans-serif}.bp-badge-country{margin-left:auto}.thumbshotsmall .bp-badge{padding:1px 3px;font-size:9px}.bp-hide-age .bp-badge-age,.bp-hide-body .bp-badge-body,.bp-hide-country .bp-badge-country{display:none}");
-	function badge(kind, text, title) {
+	_css(".thumbshot{position:relative}.thumbshot.bp-hidden{display:none!important}.bp-sorting{flex-wrap:wrap;align-items:flex-start;display:flex!important}.bp-frame{max-width:100%;line-height:0;display:inline-block;position:relative}.bp-strip{z-index:15;color:#fff;text-align:left;text-shadow:0 1px 2px #000;white-space:nowrap;background:linear-gradient(#0000,#000000d9);flex-wrap:wrap;align-items:center;gap:2px 7px;padding:16px 6px 5px;font:700 11px/16px system-ui,sans-serif;display:flex;position:absolute;inset:auto 0 0}.bp-nat,.bp-imp{margin-left:3px;font-size:10px}.bp-nat{color:#5eead4}.bp-imp{color:#1c1a19;text-shadow:none;background:#fbbf24;border-radius:3px;padding:1px 4px}.bp-sorted{color:#1c1a19;text-shadow:none;background:#fff;border-radius:3px;padding:0 4px}.bp-country{margin-left:auto}.thumbshotsmall .bp-strip{gap:1px 5px;padding:12px 4px 3px;font-size:10px}.bp-hide-age .bp-age,.bp-hide-body .bp-body,.bp-hide-country .bp-country{display:none}");
+	var compact = new Intl.NumberFormat("en", {
+		notation: "compact",
+		maximumFractionDigits: 1
+	});
+	function part(kind, title, ...children) {
 		const span = document.createElement("span");
-		span.className = `bp-badge bp-badge-${kind}`;
-		span.textContent = text;
+		span.className = `bp-${kind}`;
 		span.title = title;
+		span.append(...children);
 		return span;
 	}
-	function renderBadges(card, profile) {
-		const stamp = String(profile.scrapedAt);
-		const current = card.querySelector(":scope > .bp-badges");
-		if (current?.dataset.stamp === stamp) return;
-		current?.remove();
-		const row = document.createElement("div");
-		row.className = "bp-badges";
-		row.dataset.stamp = stamp;
+	function sortedBy(profile, sort, ratingPrinted) {
+		const { heightCm, favorites, rating } = profile;
+		if ((sort === "tallest" || sort === "shortest") && heightCm !== null) return part("sorted", "Height", `${heightCm} cm`);
+		if (sort === "favorites" && favorites !== null) return part("sorted", `${favorites} favorites`, `♥ ${compact.format(favorites)}`);
+		if (sort === "rating" && rating !== null && !ratingPrinted) return part("sorted", "Rating out of 10", `★ ${rating.toFixed(1)}`);
+		return null;
+	}
+	function body({ cup, boobs }) {
+		if (!cup && !boobs) return null;
+		const title = [boobs, cup && `cup ${cup}`].filter(Boolean).join(", ");
+		const el = part("body", title, cup ?? "");
+		if (boobs) {
+			const word = boobs === "Natural" ? "nat" : "imp";
+			el.append(part(word, title, word.toUpperCase()));
+		}
+		return el;
+	}
+	function photoFrame(card) {
+		const existing = card.querySelector(".bp-frame");
+		if (existing) return existing;
+		const photo = card.querySelector("a[href*=\"/babe/\"] > img");
+		if (!photo) return null;
+		const frame = document.createElement("span");
+		frame.className = "bp-frame";
+		photo.replaceWith(frame);
+		frame.append(photo);
+		return frame;
+	}
+	function renderBadges(card, profile, sort, ratingPrinted) {
+		const frame = photoFrame(card);
+		const stamp = `${profile.scrapedAt}:${sort}`;
+		if (!frame || frame.dataset.stamp === stamp) return;
+		frame.dataset.stamp = stamp;
+		frame.querySelector(".bp-strip")?.remove();
+		const strip = document.createElement("span");
+		strip.className = "bp-strip";
 		const age = ageOf(profile);
-		if (age !== null) row.append(badge("age", `${age}y`, "Age"));
-		const boobs = profile.boobs === "Natural" ? "Nat" : profile.boobs ? "Imp" : "";
-		const body = [profile.cup, boobs].filter(Boolean).join(" · ");
-		if (body) row.append(badge("body", body, profile.boobs ?? "Cup size"));
-		if (profile.country) row.append(badge("country", profile.country, "Nationality"));
-		card.append(row);
+		if (age !== null) {
+			const el = part("age", "Age", `${age}y`);
+			el.classList.toggle("bp-sorted", sort === "youngest" || sort === "oldest");
+			strip.append(el);
+		}
+		const cup = body(profile);
+		if (cup) strip.append(cup);
+		const metric = sortedBy(profile, sort, ratingPrinted);
+		if (metric) strip.append(metric);
+		if (profile.country) strip.append(part("country", tagLabel("countries", profile.country), profile.country));
+		frame.append(strip);
 	}
 	function applyBadgeSettings(settings) {
 		const root = document.documentElement.classList;
@@ -908,7 +945,7 @@
 		for (const item of subjects) {
 			const { card, profile } = item;
 			if (profile) {
-				renderBadges(card.el, profile);
+				renderBadges(card.el, profile, filters.sort, card.cardRating !== null);
 				for (const key of TAG_KEYS) for (const value of tagValues(profile, key)) tags[key].set(value, (tags[key].get(value) ?? 0) + 1);
 			} else if (!failed.has(card.slug) && needsProfile(filters, card.cardRating)) unchecked++;
 			const visible = matches(item, filters);

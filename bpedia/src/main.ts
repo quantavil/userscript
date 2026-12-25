@@ -90,7 +90,7 @@ function apply(): PanelView {
   for (const item of subjects) {
     const { card, profile } = item;
     if (profile) {
-      renderBadges(card.el, profile);
+      renderBadges(card.el, profile, filters.sort, card.cardRating !== null);
       for (const key of TAG_KEYS)
         for (const value of tagValues(profile, key))
           tags[key].set(value, (tags[key].get(value) ?? 0) + 1);

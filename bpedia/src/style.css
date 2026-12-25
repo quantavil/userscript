@@ -14,38 +14,72 @@
   align-items: flex-start;
 }
 
-.bp-badges {
+/* Shrink-wraps the photo without changing how it sits in the card. */
+.bp-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.bp-strip {
   position: absolute;
-  inset: 5px 5px auto;
+  inset: auto 0 0;
   z-index: 15;
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
-  pointer-events: none;
-}
-
-.bp-badge {
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(20, 16, 14, 0.78);
+  align-items: center;
+  gap: 2px 7px;
+  padding: 16px 6px 5px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 85%));
   color: #fff;
   font:
-    700 11px/1.4 system-ui,
+    700 11px/16px system-ui,
     sans-serif;
+  text-align: left;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+}
+
+/* Natural is the usual case, so it stays quiet. Implants get a solid tag. */
+.bp-nat,
+.bp-imp {
+  margin-left: 3px;
+  font-size: 10px;
+}
+
+.bp-nat {
+  color: #5eead4;
+}
+
+.bp-imp {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #fbbf24;
+  color: #1c1a19;
   text-shadow: none;
 }
 
-.bp-badge-country {
+.bp-sorted {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #fff;
+  color: #1c1a19;
+  text-shadow: none;
+}
+
+.bp-country {
   margin-left: auto;
 }
 
-.thumbshotsmall .bp-badge {
-  padding: 1px 3px;
-  font-size: 9px;
+.thumbshotsmall .bp-strip {
+  gap: 1px 5px;
+  padding: 12px 4px 3px;
+  font-size: 10px;
 }
 
-.bp-hide-age .bp-badge-age,
-.bp-hide-body .bp-badge-body,
-.bp-hide-country .bp-badge-country {
+.bp-hide-age .bp-age,
+.bp-hide-body .bp-body,
+.bp-hide-country .bp-country {
   display: none;
 }

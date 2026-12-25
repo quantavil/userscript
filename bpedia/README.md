@@ -4,7 +4,7 @@ Filters, sorts and badges the performers on Babepedia list pages: Top 100, searc
 
 ## Features
 
-- **Badges** on each card: age, cup size with natural or implant, nationality.
+- **Stats strip** along the bottom of each photo: age, cup size, natural (teal) or implants (amber tag), nationality, and the height, favorites or rating you are sorting by. Hover for details.
 - **Filters:** name or alias, porn star or not, breasts, age, height, rating, favorites, nationality, ethnicity, cup, hair, eyes, acts.
 - **Sort** by rating, favorites, age, height or name.
 - **Rate-limit safe:** profiles for cards on screen are fetched first, the rest only when a filter or sort needs them, slowly and one at a time. If Babepedia asks for a pause, the script waits and shows a countdown.

@@ -21,5 +21,6 @@ Userscript that filters, sorts and badges performer cards on Babepedia list page
 - **Cards:** `.thumbshot` is used for performers, galleries, OnlyFans accounts and sidebar entries. Performers are those linking to `/babe/`; skip `.menuthumb`.
 - **Layouts:** most lists are CSS grid; search results are inline-block, so sorting turns them into flex rows.
 - **Profile markup:** `.info-item` with `.label` and `.value`; nationality is the `fi-xx` flag class; the printed age stops at death.
+- **Photos:** the caption is shifted 5px up over the line gap, so overlays are pinned to a wrapper around the `img` (`.bp-frame`), not placed after it.
 - **Images:** jQuery Lazy loads them on `scroll`/`resize` only; dispatch `scroll` after moving or hiding cards.
 - **Theme:** dark mode is `body.lightsoff`.

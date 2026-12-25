@@ -15,7 +15,7 @@ export default defineConfig({
       userscript: {
         name: "Babepedia Advanced Filter & Badges",
         namespace: "quantavil/bpedia",
-        version: "3.0.0",
+        version: "3.1.0",
         description:
           "Filter, sort and badge performers on Babepedia list pages without tripping the site's rate limit.",
         author: "quantavil",
