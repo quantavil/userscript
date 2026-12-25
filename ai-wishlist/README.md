@@ -39,6 +39,6 @@ bun audit
 
 Build output: `dist/ai-wishlist.user.js`. Install it in Violentmonkey or Tampermonkey, then refresh a supported site. Supported matches: `https://www.amazon.in/*`, `https://www.amazon.com/*`, `https://www.flipkart.com/*`.
 
-Architecture and constraints: [AGENTS.md](AGENTS.md). Findings and verification limits: [modernization audit](docs/modernization-audit.md).
+Architecture and constraints: [AGENTS.md](AGENTS.md).
 
 GPL-3.0-or-later; see [LICENSE](LICENSE).

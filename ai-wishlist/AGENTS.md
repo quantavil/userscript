@@ -33,4 +33,4 @@ Local GM storage is shared across matched origins, not cloud sync. Chat history 
 
 Tests use real jsdom documents and committed `tests/fixtures/` HTML. Exclude exact HTML parser fixtures from Oxfmt: formatting inline JSON assignments as JavaScript can remove JSON property quotes. Do not use /tmp fixtures or Bun test imports. Tests import `vite-plus/test`.
 
-See [audit](docs/modernization-audit.md) and [ledger](docs/modernization-ledger.md) for evidence and browser limitations. Avoid unsupported severity claims about innerHTML, @connect or observer performance.
+Avoid unsupported severity claims about innerHTML, @connect or observer performance.
