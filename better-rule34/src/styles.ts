@@ -1,6 +1,6 @@
 export const CSS = `
 /* ==========================================================================
-   Better Rule34Video - Industrial Brutalism + Erotic Latex Edition
+   Better Rule34Video: dark industrial theme
    ========================================================================== */
 
 body {
@@ -53,10 +53,8 @@ body {
   text-decoration: none !important;
   color: inherit !important;
   width: 100% !important;
-  outline: none !important;
 }
 
-.item.thumb .wrap_image,
 .th .wrap_image {
   position: relative !important;
   border-radius: 2px !important;
@@ -153,7 +151,6 @@ body {
   display: none !important;
 }
 
-.item.thumb .video-comments-count,
 .item.thumb [class*="comment" i] {
   display: none !important;
 }
@@ -191,12 +188,33 @@ ins.adsbyjuicy {
   font: 700 11px/1.4 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .br34-autopager-error { border-color: #ff0055; color: #ff0055; }
-.br34-retry {
-  margin-left: 6px; padding: 4px 10px; color: #ff0055; background: transparent;
+.br34-retry, .br34-more, .br34-clear {
+  padding: 6px 12px; color: #ff0055; background: transparent;
   border: 1px solid #ff0055; border-radius: 4px; cursor: pointer;
   font: 800 10px/1 'JetBrains Mono', monospace; letter-spacing: 0.08em;
 }
-.br34-retry:hover { background: #ff0055; color: #000; }
+.br34-retry, .br34-clear { margin-left: 8px; }
+.br34-retry:hover, .br34-more:hover, .br34-clear:hover { background: #ff0055; color: #000; }
+
+/* Bar above the list while a min rating, min views or hide-watched filter is on */
+.br34-chip {
+  width: 100%; flex-basis: 100%; grid-column: 1 / -1; box-sizing: border-box; clear: both;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px;
+  margin: 0 0 14px; padding: 7px 10px;
+  border: 1px solid rgba(255, 0, 85, 0.4); border-radius: 6px;
+  color: #e5e5e9; background: rgba(255, 0, 85, 0.07);
+  font: 700 11px/1.4 'JetBrains Mono', monospace; letter-spacing: 0.04em;
+}
+
+/* Keyboard focus */
+.item.thumb .th:focus-visible,
+.br34-mark:focus-visible,
+.br34-retry:focus-visible,
+.br34-more:focus-visible,
+.br34-clear:focus-visible {
+  outline: 2px solid #ff0055 !important;
+  outline-offset: 2px;
+}
 
 /* Page boundary between auto-loaded pages */
 .br34-page-sep {
@@ -247,7 +265,7 @@ ins.adsbyjuicy {
 
 /* Min rating and min views inside the ALL FILTERS sheet */
 .br34-root { margin-top: 2px; }
-.br34-count { margin: 8px 0 0; }
+.br34-count { margin: 0; }
 
 /* Video page: "Mark watched" in the action row, and the fallback button */
 .vp-btn.br34-watch-btn.is-on { color: #ff0055; }

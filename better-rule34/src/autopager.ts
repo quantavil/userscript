@@ -1,4 +1,5 @@
 import { cleanAds } from './adcleaner';
+import { h } from './dom';
 import { cardIdOf, isAdCard, parseKvsParameters, resolveNextPageUrl } from './parse';
 import { appendPageToPath, isPaginationKey, pageNumberFromPath, stripPageSegment } from './routes';
 
@@ -139,6 +140,18 @@ function resolveNextUrl(root: Document | Element, baseUrl: string): string | nul
   return parseNextLink(root, baseUrl, activeSort).url;
 }
 
+/** The page number a listing URL asks for, or null when it names none. */
+function pageOf(urlStr: string): number | null {
+  try {
+    const url = new URL(urlStr, window.location.href);
+    const query = url.searchParams.get('from_videos') ?? url.searchParams.get('from');
+    const n = Number.parseInt(query ?? '', 10);
+    return n > 0 ? n : pageNumberFromPath(url.pathname);
+  } catch {
+    return null;
+  }
+}
+
 /** Page 2, 3, ... of a listing, appended below the first as you scroll. */
 export class AutoPager {
   private container: HTMLElement | null = null;
@@ -146,17 +159,19 @@ export class AutoPager {
   private sentinel: HTMLElement | null = null;
   private observer: IntersectionObserver | null = null;
   private nextUrl: string | null = null;
-  private currentPage = 1;
+  /** Last page shown. Only used when the next URL names no page. */
+  private lastPage = 1;
   private generation = 0;
   private activeFetch: AbortController | null = null;
   private isLoading = false;
-  private isAppending = false;
+  /** The last fetch failed. Nothing loads again until the retry button is pressed. */
+  private failed = false;
   private scrollBound = false;
   private readonly seenCardIds = new Set<string>();
   private readonly onNewCards: (elements: HTMLElement[]) => void;
 
   private readonly maybeLoad = (): void => {
-    if (this.isLoading || !this.nextUrl || !this.sentinel) return;
+    if (this.isLoading || this.failed || !this.nextUrl || !this.sentinel) return;
     if (this.sentinel.getBoundingClientRect().top <= window.innerHeight + LOAD_AHEAD_PX)
       void this.loadNextPage();
   };
@@ -166,33 +181,20 @@ export class AutoPager {
   }
 
   init(): void {
-    unclipBodyOverflow();
-    if (!isListingPage()) return;
-    this.container = findVideosContainer();
-    if (!this.container) return;
-    this.currentPage = this.detectCurrentPageNumber();
-    this.indexExistingCards();
-    this.nextUrl = resolveNextUrl(document, window.location.href);
-    this.mountStatusElements();
-    this.setupObserver();
-    if (!this.scrollBound) {
-      this.scrollBound = true;
-      let ticking = false;
-      const onScroll = (): void => {
-        if (ticking) return;
-        ticking = true;
-        requestAnimationFrame(() => {
-          ticking = false;
-          this.maybeLoad();
-        });
-      };
-      window.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('resize', onScroll, { passive: true });
-    }
-  }
-
-  getIsAppending(): boolean {
-    return this.isAppending;
+    this.start();
+    if (this.scrollBound || !this.container) return;
+    this.scrollBound = true;
+    let ticking = false;
+    const onScroll = (): void => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        this.maybeLoad();
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
   }
 
   /** Loads the next page if the end of the list is near. Call after the list shrinks (filters). */
@@ -206,46 +208,32 @@ export class AutoPager {
     this.activeFetch?.abort();
     this.activeFetch = null;
     for (const sep of document.querySelectorAll('.br34-page-sep')) sep.remove();
+    this.start();
+  }
+
+  /** Reads the list on screen and gets ready to load the page after it. */
+  private start(): void {
+    unclipBodyOverflow();
     this.container = findVideosContainer();
+    if (!this.container) return;
     this.indexExistingCards();
-    this.currentPage = this.detectCurrentPageNumber();
+    this.lastPage = pageOf(window.location.href) ?? 1;
     this.isLoading = false;
-    this.isAppending = false;
+    this.failed = false;
     this.nextUrl = resolveNextUrl(document, window.location.href);
     this.mountStatusElements();
     this.setupObserver();
   }
 
-  private indexExistingCards(): void {
-    this.seenCardIds.clear();
-    if (!this.container) return;
-    for (const card of this.container.querySelectorAll<HTMLElement>('.item.thumb')) {
-      if (isAdCard(card)) {
-        card.remove();
-        continue;
-      }
-      const id = cardIdOf(card);
-      if (id) this.seenCardIds.add(id);
-    }
+  private nextPageNumber(): number {
+    return (this.nextUrl && pageOf(this.nextUrl)) || this.lastPage + 1;
   }
 
-  private detectCurrentPageNumber(): number {
-    try {
-      const url = new URL(window.location.href);
-      for (const key of [
-        'from_videos',
-        'from_videos+from_albums',
-        'from_videos from_albums',
-        'from',
-        'page',
-        'p',
-      ]) {
-        const n = Number.parseInt(url.searchParams.get(key) || '', 10);
-        if (n > 0) return n;
-      }
-      return pageNumberFromPath(url.pathname) ?? 1;
-    } catch {
-      return 1;
+  private indexExistingCards(): void {
+    this.seenCardIds.clear();
+    for (const card of this.container?.querySelectorAll<HTMLElement>('.item.thumb') ?? []) {
+      const id = cardIdOf(card);
+      if (id) this.seenCardIds.add(id);
     }
   }
 
@@ -272,21 +260,42 @@ export class AutoPager {
 
   private updateStatusDisplay(): void {
     if (!this.statusContainer) return;
-    if (this.isLoading) {
-      this.statusContainer.innerHTML = `<div class="br34-autopager-loading"><div class="br34-spinner"></div><span>LOADING PAGE ${this.currentPage + 1}…</span></div>`;
-    } else if (!this.nextUrl) {
-      this.statusContainer.innerHTML = `<div class="br34-autopager-end">[ END OF LIST · ${this.seenCardIds.size} VIDEOS ]</div>`;
-    } else {
-      this.statusContainer.innerHTML = '';
-    }
+    this.statusContainer.replaceChildren(this.statusNode());
   }
 
-  private showError(): void {
-    if (!this.statusContainer) return;
-    this.statusContainer.innerHTML = `<div class="br34-autopager-end br34-autopager-error">[ COULD NOT LOAD PAGE · <button type="button" class="br34-retry">RETRY</button> ]</div>`;
-    this.statusContainer
-      .querySelector('button')
-      ?.addEventListener('click', () => void this.loadNextPage());
+  private statusNode(): HTMLElement {
+    if (this.isLoading) {
+      return h(
+        'div',
+        { class: 'br34-autopager-loading', role: 'status' },
+        h('div', { class: 'br34-spinner' }),
+        h('span', {}, `LOADING PAGE ${this.nextPageNumber()}…`),
+      );
+    }
+    if (this.failed) {
+      return h(
+        'div',
+        { class: 'br34-autopager-end br34-autopager-error', role: 'alert' },
+        `COULD NOT LOAD PAGE ${this.nextPageNumber()} · `,
+        this.loadButton('br34-retry', 'RETRY'),
+      );
+    }
+    if (!this.nextUrl) {
+      return h(
+        'div',
+        { class: 'br34-autopager-end' },
+        `END OF LIST · ${this.seenCardIds.size} VIDEOS`,
+      );
+    }
+    // Scrolling loads the next page on its own. The button covers a list too short to
+    // scroll, which happens when the filters hide most of it.
+    return this.loadButton('br34-more', `LOAD PAGE ${this.nextPageNumber()}`);
+  }
+
+  private loadButton(className: string, label: string): HTMLButtonElement {
+    const button = h('button', { type: 'button', class: className }, label);
+    button.addEventListener('click', () => void this.loadNextPage());
+    return button;
   }
 
   /** Fetches a page and returns its not-yet-seen cards, prepared for display. */
@@ -331,43 +340,36 @@ export class AutoPager {
     if (!this.container) return;
 
     const gen = this.generation;
-    this.isLoading = true;
-    this.updateStatusDisplay();
     const fetchUrl = this.nextUrl;
+    const page = this.nextPageNumber();
+    this.isLoading = true;
+    this.failed = false;
+    this.updateStatusDisplay();
     let added: HTMLElement[] = [];
-    let failed = false;
 
     try {
       const { doc, cards, finalUrl } = await this.fetchCards(fetchUrl, gen);
       if (gen !== this.generation) return;
-      this.currentPage++;
+      this.lastPage = page;
 
       if (cards.length === 0) {
         // An empty or repeated page means the list is over. Without this, path paging
         // would keep counting past the last page forever.
         this.nextUrl = null;
       } else {
-        this.isAppending = true;
-        try {
-          const sep = document.createElement('div');
-          sep.className = 'br34-page-sep';
-          sep.textContent = `[ PAGE ${this.currentPage} ]`;
-          this.container.append(sep, ...cards);
-        } finally {
-          window.setTimeout(() => (this.isAppending = false), 50);
-        }
+        const sep = h('div', { class: 'br34-page-sep' }, `[ PAGE ${page} ]`);
+        this.container.append(sep, ...cards);
         this.nextUrl = resolveNextUrl(doc, finalUrl);
         added = cards;
       }
     } catch (err) {
       if (gen !== this.generation) return;
-      failed = true;
+      this.failed = true;
       console.error('[Better Rule34] AutoPager error:', err);
-      this.showError();
     } finally {
       if (gen === this.generation) {
         this.isLoading = false;
-        if (!failed) this.updateStatusDisplay();
+        this.updateStatusDisplay();
         unclipBodyOverflow();
       }
     }

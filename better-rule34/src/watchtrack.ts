@@ -1,11 +1,12 @@
+import { h } from './dom';
+import { isAllowedHost } from './parse';
 import { isWatched, markWatched, onWatchChange, toggleWatched } from './watchstore';
 
 /** Share of the video that must play before it counts as watched. */
 const WATCH_THRESHOLD = 0.85;
 /** Larger jumps in playback time are seeks, not watching. */
 const MAX_JUMP_SECONDS = 2;
-const CHECK_ICON =
-  '<svg class="vp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"></path></svg>';
+const CHECK_PATH = 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z';
 
 export function watchIdFromPath(pathname: string): string | null {
   const match = /^\/videos?\/(\d{1,12})(?:\/|$)/.exec(pathname);
@@ -56,15 +57,21 @@ export function createCoverageTracker(
   };
 }
 
-/** The site's own player source lives under /get_file/. Ad players do not. */
-function findMainVideo(): HTMLVideoElement | null {
-  for (const v of document.querySelectorAll<HTMLVideoElement>('video')) {
-    const src = v.currentSrc || v.src || v.querySelector<HTMLSourceElement>('source')?.src || '';
-    if (src.includes('/get_file/')) return v;
+/**
+ * True for the page's own player. Card previews and ad players do not count. The site's
+ * video files live under /get_file/; a player may also use a blob or its own host.
+ */
+function isMainVideo(v: HTMLVideoElement): boolean {
+  if (v.closest('.item.thumb')) return false;
+  const src = v.currentSrc || v.src || v.querySelector('source')?.src || '';
+  if (src.includes('/get_file/')) return true;
+  if (!v.closest('#kt_player, .player, .video-player')) return false;
+  if (!/^https?:/i.test(src)) return true;
+  try {
+    return isAllowedHost(new URL(src).hostname);
+  } catch {
+    return false;
   }
-  return document.querySelector<HTMLVideoElement>(
-    '#kt_player video, .player video, .video-player video',
-  );
 }
 
 let attached = false;
@@ -75,46 +82,32 @@ export function attachWatchTracker(): void {
   if (!id || attached) return;
   attached = true;
 
-  let bound: HTMLVideoElement | null = null;
+  let video: HTMLVideoElement | null = null;
   let tracker: CoverageTracker | null = null;
-  let trackedDuration = 0;
+  let duration = 0;
 
-  const onMeta = (): void => {
-    if (!bound) return;
-    const d = bound.duration;
-    // durationchange also fires mid-playback. Keep progress unless the length really changed.
-    if (!Number.isFinite(d) || d <= 0 || (tracker && Math.abs(d - trackedDuration) < 1)) return;
-    trackedDuration = d;
-    tracker = createCoverageTracker(d);
-  };
-  const onTime = (): void => {
-    if (!bound || !tracker) return;
-    const playing = !bound.paused && !bound.seeking && !bound.ended;
+  const onTime = (e: Event): void => {
+    const v = e.target;
+    if (!(v instanceof HTMLVideoElement) || !isMainVideo(v)) return;
+    const d = v.duration;
+    if (!Number.isFinite(d) || d <= 0) return;
+    // A new player or a new length (an ad before the video) starts the count over.
+    if (!tracker || v !== video || Math.abs(d - duration) >= 1) {
+      video = v;
+      duration = d;
+      tracker = createCoverageTracker(d);
+    }
+    const playing = !v.paused && !v.seeking && !v.ended;
     // A manual mark stays manual.
-    if (tracker.update(bound.currentTime, playing) && !isWatched(id)) markWatched(id, false);
+    if (tracker.update(v.currentTime, playing) && !isWatched(id)) markWatched(id, false);
   };
-  const onReset = (): void => tracker?.reset();
-  const bind = (v: HTMLVideoElement): void => {
-    if (v === bound) return;
-    bound = v;
-    tracker = null;
-    trackedDuration = 0;
-    v.addEventListener('loadedmetadata', onMeta);
-    v.addEventListener('durationchange', onMeta);
-    v.addEventListener('timeupdate', onTime);
-    v.addEventListener('pause', onReset);
-    v.addEventListener('seeking', onReset);
-    onMeta();
+  const onBreak = (e: Event): void => {
+    if (e.target === video) tracker?.reset();
   };
-
-  const first = findMainVideo();
-  if (first) bind(first);
-  // The player is often created after load (on press play), so keep watching the DOM.
-  new MutationObserver(() => {
-    if (bound?.isConnected) return;
-    const v = findMainVideo();
-    if (v && v !== bound) bind(v);
-  }).observe(document.body || document.documentElement, { childList: true, subtree: true });
+  // Media events do not bubble, so capture them. This also covers a player created later.
+  document.addEventListener('timeupdate', onTime, true);
+  document.addEventListener('pause', onBreak, true);
+  document.addEventListener('seeking', onBreak, true);
 }
 
 function paintToggle(button: HTMLButtonElement): void {
@@ -126,11 +119,22 @@ function paintToggle(button: HTMLButtonElement): void {
   if (label) label.textContent = on ? 'Watched' : 'Mark watched';
 }
 
+function checkIcon(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'vp-ico');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', CHECK_PATH);
+  svg.append(path);
+  return svg;
+}
+
 function floatingHost(): HTMLElement {
   let dock = document.querySelector<HTMLElement>('.br34-dock');
   if (!dock) {
-    dock = document.createElement('div');
-    dock.className = 'br34-dock';
+    dock = h('div', { class: 'br34-dock' });
     (document.body || document.documentElement).append(dock);
   }
   return dock;
@@ -147,11 +151,12 @@ export function mountWatchToggle(): void {
   if (!id) return;
   let button = document.querySelector<HTMLButtonElement>('.br34-watch-btn');
   if (!button) {
-    button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'vp-btn br34-watch-btn';
-    button.dataset.id = id;
-    button.innerHTML = `${CHECK_ICON}<span class="vp-btn__label"></span>`;
+    button = h(
+      'button',
+      { type: 'button', class: 'vp-btn br34-watch-btn', 'data-id': id },
+      checkIcon(),
+      h('span', { class: 'vp-btn__label' }),
+    );
     button.addEventListener('click', () => toggleWatched(id));
   }
   if (!button.isConnected) {

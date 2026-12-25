@@ -15,7 +15,6 @@ const AD_SELECTOR = [
   'iframe[src*="juicy"]',
   'iframe[src*="gentlefieldpattern"]',
   'iframe[src*="trialhd"]',
-  '.item.thumb a[href*="/v1/d.php"]',
   'template[data-r34c="ads"]',
 ].join(',');
 

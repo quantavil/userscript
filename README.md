@@ -58,7 +58,7 @@ A curated, production-grade monorepo of modern userscripts, browser extensions, 
 | **[greasey-fork-filter](./greasey-fork-filter)** | Persistent Greasy Fork script listing filter to hide low-quality scripts by install threshold, author, or keyword. |
 | **[reddit-manager](./reddit-manager)** | Export/import Reddit subscriptions and clean up visible posts and comments from a responsive, keyboard-accessible panel with light/dark themes. |
 | **[better-alternativeto](./better-alternativeto)** | AlternativeTo enhancer adding direct website/GitHub/app-store chips to cards, pinned compact filter bar with likes range, and accessible dark mode. |
-| **[better-rule34](./better-rule34)** | Rule34Video enhancements: in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup. |
+| **[better-rule34](./better-rule34)** | Rule34Video enhancements: in-sheet minimum rating, view count and watched filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup. |
 | **[bpedia](./bpedia)** | Babepedia enhancer adding advanced multi-attribute filtering, glassmorphic badges, and thumbnail grid optimizations. |
 
 ---

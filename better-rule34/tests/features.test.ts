@@ -71,22 +71,27 @@ describe('autoplay selection', () => {
 
 describe('sheet filter choices', () => {
   it('loads saved choices and falls back to Any when unreadable', () => {
-    expect(loadFilter(null)).toEqual({ minRating: 0, minViews: 0 });
-    expect(loadFilter('not json')).toEqual({ minRating: 0, minViews: 0 });
+    expect(loadFilter(null)).toEqual({ minRating: 0, minViews: 0, hideWatched: false });
+    expect(loadFilter('not json')).toEqual({ minRating: 0, minViews: 0, hideWatched: false });
     expect(loadFilter(JSON.stringify({ minRating: 'x', minViews: null }))).toEqual({
       minRating: 0,
       minViews: 0,
+      hideWatched: false,
     });
   });
 
   it('snaps saved values to the nearest choice and clamps out-of-range ones', () => {
-    expect(loadFilter(JSON.stringify({ minRating: 78, minViews: 4000 }))).toEqual({
+    expect(
+      loadFilter(JSON.stringify({ minRating: 78, minViews: 4000, hideWatched: false })),
+    ).toEqual({
       minRating: 80,
       minViews: 5000,
+      hideWatched: false,
     });
     expect(loadFilter(JSON.stringify({ minRating: 500, minViews: -5 }))).toEqual({
       minRating: 95,
       minViews: 0,
+      hideWatched: false,
     });
     expect(nearestPreset(999999, VIEWS_PRESETS)).toBe(500000);
     expect(nearestPreset(72000, VIEWS_PRESETS)).toBe(75000);
@@ -102,6 +107,7 @@ describe('sheet filter choices', () => {
       {
         minRating: 70,
         minViews: 0,
+        hideWatched: false,
       },
     );
   });

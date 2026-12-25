@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Better Rule34Video
 // @namespace    https://github.com/quantavil/userscript/
-// @version      2.1.0
+// @version      2.2.0
 // @author       quantavil
 // @description  Rule34Video enhancements: in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup.
 // @license      GPL-3.0-or-later
@@ -69,7 +69,8 @@
 	}
 	var DEFAULT_FILTER = {
 		minRating: 0,
-		minViews: 0
+		minViews: 0,
+		hideWatched: false
 	};
 	var VIEW_UNIT_MULTIPLIER = {
 		K: 1e3,
@@ -91,38 +92,34 @@
 		const match = /(\d{1,3})\s*%/.exec(ratingStr ?? "");
 		return match ? Math.min(100, Number.parseInt(match[1], 10)) : null;
 	}
-	var AD_URL_PATTERNS = [
-		"/v1/d.php",
-		"sadbaguette",
-		"ku34bh9la09",
-		"traffic",
-		"adserver",
-		"juicy",
-		"gentlefieldpattern",
-		"trialhd",
-		"exoclick"
-	];
+	var SITE_ORIGIN = "https://rule34video.com/";
 	var ALLOWED_HOSTS = [
 		"rule34video.com",
 		"rule34video.party",
 		"rule35video.com"
 	];
+	var AD_PATH = "/v1/d.php";
 	function isAllowedHost(hostname) {
 		const host = hostname.toLowerCase();
 		const currentHost = typeof window !== "undefined" ? window.location?.hostname?.toLowerCase() : "";
 		return (currentHost ? [...ALLOWED_HOSTS, currentHost] : ALLOWED_HOSTS).some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+	}
+	function isAdLink(href) {
+		if (!href || href.startsWith("#")) return false;
+		try {
+			const url = new URL(href, SITE_ORIGIN);
+			if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+			return !isAllowedHost(url.hostname) || url.pathname.includes(AD_PATH);
+		} catch {
+			return false;
+		}
 	}
 	function isAdCard(el) {
 		if (el.classList.contains("spot-thumb") || el.closest(".spots")) return true;
 		if (el.querySelector("iframe") || el.querySelector("template[data-r34c=\"ads\"]")) return true;
 		const header = el.querySelector("header");
 		if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? "")) return true;
-		const href = el.querySelector("a.th, a[href]")?.getAttribute("href") || "";
-		if (AD_URL_PATTERNS.some((pattern) => href.includes(pattern))) return true;
-		if (/^https?:\/\//i.test(href)) try {
-			if (!isAllowedHost(new URL(href).hostname)) return true;
-		} catch {}
-		return false;
+		return isAdLink(el.querySelector("a.th, a[href]")?.getAttribute("href") ?? "");
 	}
 	function videoIdFromHref(href) {
 		return /(?:video|videos)\/(\d+)/.exec(href || "")?.[1] ?? "";
@@ -143,7 +140,8 @@
 			viewsCount: parseViews(views?.textContent?.trim() ?? "") ?? parseViews(views?.getAttribute("data-views") || views?.getAttribute("title") || views?.getAttribute("aria-label") || "")
 		};
 	}
-	function matchesClientFilter(card, filter) {
+	function matchesClientFilter(card, filter, watched = false) {
+		if (filter.hideWatched && watched) return false;
 		if (filter.minRating > 0 && card.ratingPercent !== null && card.ratingPercent < filter.minRating) return false;
 		if (filter.minViews > 0 && card.viewsCount !== null && card.viewsCount < filter.minViews) return false;
 		return true;
@@ -154,14 +152,9 @@
 			if (!trimmedHref || trimmedHref.startsWith("#") || trimmedHref.startsWith("javascript:")) return "";
 			const current = new URL(currentUrlStr);
 			const next = new URL(trimmedHref, current.href);
-			if (!next.search && current.search) {
-				const carried = new URLSearchParams();
-				current.searchParams.forEach((val, key) => {
-					if (!isPaginationKey(key)) carried.append(key, val);
-				});
-				next.search = carried.toString();
-			} else if (current.search && next.search) current.searchParams.forEach((val, key) => {
-				if (!isPaginationKey(key) && !next.searchParams.has(key)) next.searchParams.set(key, val);
+			const own = new Set(next.searchParams.keys());
+			current.searchParams.forEach((val, key) => {
+				if (!isPaginationKey(key) && !own.has(key)) next.searchParams.append(key, val);
 			});
 			return next.toString();
 		} catch {
@@ -204,12 +197,17 @@
 		"iframe[src*=\"juicy\"]",
 		"iframe[src*=\"gentlefieldpattern\"]",
 		"iframe[src*=\"trialhd\"]",
-		".item.thumb a[href*=\"/v1/d.php\"]",
 		"template[data-r34c=\"ads\"]"
 	].join(",");
 	function cleanAds(root = document) {
 		for (const el of root.querySelectorAll(AD_SELECTOR)) (el.closest(".item.thumb") ?? el).remove();
 		for (const thumb of root.querySelectorAll(".item.thumb")) if (isAdCard(thumb)) thumb.remove();
+	}
+	function h(tag, attrs = {}, ...children) {
+		const el = document.createElement(tag);
+		for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+		el.append(...children);
+		return el;
 	}
 	var FETCH_TIMEOUT_MS = 2e4;
 	var LOAD_AHEAD_PX = 1200;
@@ -283,54 +281,52 @@
 	function resolveNextUrl(root, baseUrl) {
 		return parseNextLink(root, baseUrl, readActiveSort(document)).url;
 	}
+	function pageOf(urlStr) {
+		try {
+			const url = new URL(urlStr, window.location.href);
+			const query = url.searchParams.get("from_videos") ?? url.searchParams.get("from");
+			const n = Number.parseInt(query ?? "", 10);
+			return n > 0 ? n : pageNumberFromPath(url.pathname);
+		} catch {
+			return null;
+		}
+	}
 	var AutoPager = class {
 		container = null;
 		statusContainer = null;
 		sentinel = null;
 		observer = null;
 		nextUrl = null;
-		currentPage = 1;
+		lastPage = 1;
 		generation = 0;
 		activeFetch = null;
 		isLoading = false;
-		isAppending = false;
+		failed = false;
 		scrollBound = false;
 		seenCardIds = new Set();
 		onNewCards;
 		maybeLoad = () => {
-			if (this.isLoading || !this.nextUrl || !this.sentinel) return;
+			if (this.isLoading || this.failed || !this.nextUrl || !this.sentinel) return;
 			if (this.sentinel.getBoundingClientRect().top <= window.innerHeight + LOAD_AHEAD_PX) this.loadNextPage();
 		};
 		constructor(options) {
 			this.onNewCards = options.onNewCards;
 		}
 		init() {
-			unclipBodyOverflow();
-			if (!isListingPage()) return;
-			this.container = findVideosContainer();
-			if (!this.container) return;
-			this.currentPage = this.detectCurrentPageNumber();
-			this.indexExistingCards();
-			this.nextUrl = resolveNextUrl(document, window.location.href);
-			this.mountStatusElements();
-			this.setupObserver();
-			if (!this.scrollBound) {
-				this.scrollBound = true;
-				let ticking = false;
-				const onScroll = () => {
-					if (ticking) return;
-					ticking = true;
-					requestAnimationFrame(() => {
-						ticking = false;
-						this.maybeLoad();
-					});
-				};
-				window.addEventListener("scroll", onScroll, { passive: true });
-				window.addEventListener("resize", onScroll, { passive: true });
-			}
-		}
-		getIsAppending() {
-			return this.isAppending;
+			this.start();
+			if (this.scrollBound || !this.container) return;
+			this.scrollBound = true;
+			let ticking = false;
+			const onScroll = () => {
+				if (ticking) return;
+				ticking = true;
+				requestAnimationFrame(() => {
+					ticking = false;
+					this.maybeLoad();
+				});
+			};
+			window.addEventListener("scroll", onScroll, { passive: true });
+			window.addEventListener("resize", onScroll, { passive: true });
 		}
 		nudge() {
 			this.maybeLoad();
@@ -340,44 +336,28 @@
 			this.activeFetch?.abort();
 			this.activeFetch = null;
 			for (const sep of document.querySelectorAll(".br34-page-sep")) sep.remove();
+			this.start();
+		}
+		start() {
+			unclipBodyOverflow();
 			this.container = findVideosContainer();
+			if (!this.container) return;
 			this.indexExistingCards();
-			this.currentPage = this.detectCurrentPageNumber();
+			this.lastPage = pageOf(window.location.href) ?? 1;
 			this.isLoading = false;
-			this.isAppending = false;
+			this.failed = false;
 			this.nextUrl = resolveNextUrl(document, window.location.href);
 			this.mountStatusElements();
 			this.setupObserver();
 		}
+		nextPageNumber() {
+			return this.nextUrl && pageOf(this.nextUrl) || this.lastPage + 1;
+		}
 		indexExistingCards() {
 			this.seenCardIds.clear();
-			if (!this.container) return;
-			for (const card of this.container.querySelectorAll(".item.thumb")) {
-				if (isAdCard(card)) {
-					card.remove();
-					continue;
-				}
+			for (const card of this.container?.querySelectorAll(".item.thumb") ?? []) {
 				const id = cardIdOf(card);
 				if (id) this.seenCardIds.add(id);
-			}
-		}
-		detectCurrentPageNumber() {
-			try {
-				const url = new URL(window.location.href);
-				for (const key of [
-					"from_videos",
-					"from_videos+from_albums",
-					"from_videos from_albums",
-					"from",
-					"page",
-					"p"
-				]) {
-					const n = Number.parseInt(url.searchParams.get(key) || "", 10);
-					if (n > 0) return n;
-				}
-				return pageNumberFromPath(url.pathname) ?? 1;
-			} catch {
-				return 1;
 			}
 		}
 		mountStatusElements() {
@@ -396,14 +376,27 @@
 		}
 		updateStatusDisplay() {
 			if (!this.statusContainer) return;
-			if (this.isLoading) this.statusContainer.innerHTML = `<div class="br34-autopager-loading"><div class="br34-spinner"></div><span>LOADING PAGE ${this.currentPage + 1}…</span></div>`;
-			else if (!this.nextUrl) this.statusContainer.innerHTML = `<div class="br34-autopager-end">[ END OF LIST · ${this.seenCardIds.size} VIDEOS ]</div>`;
-			else this.statusContainer.innerHTML = "";
+			this.statusContainer.replaceChildren(this.statusNode());
 		}
-		showError() {
-			if (!this.statusContainer) return;
-			this.statusContainer.innerHTML = `<div class="br34-autopager-end br34-autopager-error">[ COULD NOT LOAD PAGE · <button type="button" class="br34-retry">RETRY</button> ]</div>`;
-			this.statusContainer.querySelector("button")?.addEventListener("click", () => void this.loadNextPage());
+		statusNode() {
+			if (this.isLoading) return h("div", {
+				class: "br34-autopager-loading",
+				role: "status"
+			}, h("div", { class: "br34-spinner" }), h("span", {}, `LOADING PAGE ${this.nextPageNumber()}…`));
+			if (this.failed) return h("div", {
+				class: "br34-autopager-end br34-autopager-error",
+				role: "alert"
+			}, `COULD NOT LOAD PAGE ${this.nextPageNumber()} · `, this.loadButton("br34-retry", "RETRY"));
+			if (!this.nextUrl) return h("div", { class: "br34-autopager-end" }, `END OF LIST · ${this.seenCardIds.size} VIDEOS`);
+			return this.loadButton("br34-more", `LOAD PAGE ${this.nextPageNumber()}`);
+		}
+		loadButton(className, label) {
+			const button = h("button", {
+				type: "button",
+				class: className
+			}, label);
+			button.addEventListener("click", () => void this.loadNextPage());
+			return button;
 		}
 		async fetchCards(url, gen) {
 			const controller = new AbortController();
@@ -449,38 +442,31 @@
 			this.container = findVideosContainer();
 			if (!this.container) return;
 			const gen = this.generation;
-			this.isLoading = true;
-			this.updateStatusDisplay();
 			const fetchUrl = this.nextUrl;
+			const page = this.nextPageNumber();
+			this.isLoading = true;
+			this.failed = false;
+			this.updateStatusDisplay();
 			let added = [];
-			let failed = false;
 			try {
 				const { doc, cards, finalUrl } = await this.fetchCards(fetchUrl, gen);
 				if (gen !== this.generation) return;
-				this.currentPage++;
+				this.lastPage = page;
 				if (cards.length === 0) this.nextUrl = null;
 				else {
-					this.isAppending = true;
-					try {
-						const sep = document.createElement("div");
-						sep.className = "br34-page-sep";
-						sep.textContent = `[ PAGE ${this.currentPage} ]`;
-						this.container.append(sep, ...cards);
-					} finally {
-						window.setTimeout(() => this.isAppending = false, 50);
-					}
+					const sep = h("div", { class: "br34-page-sep" }, `[ PAGE ${page} ]`);
+					this.container.append(sep, ...cards);
 					this.nextUrl = resolveNextUrl(doc, finalUrl);
 					added = cards;
 				}
 			} catch (err) {
 				if (gen !== this.generation) return;
-				failed = true;
+				this.failed = true;
 				console.error("[Better Rule34] AutoPager error:", err);
-				this.showError();
 			} finally {
 				if (gen === this.generation) {
 					this.isLoading = false;
-					if (!failed) this.updateStatusDisplay();
+					this.updateStatusDisplay();
 					unclipBodyOverflow();
 				}
 			}
@@ -774,7 +760,7 @@
 	function shouldNewTabClick(e) {
 		return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 	}
-	var OWN_CONTROLS = ".br34-mark, .br34-watch-btn";
+	var CONTROLS = "button, [role=\"button\"], input, select, label";
 	var wired = false;
 	function initNewTab(scope = document) {
 		hardenAnchorsIn(scope);
@@ -782,7 +768,7 @@
 		wired = true;
 		document.addEventListener("click", (e) => {
 			const target = e.target instanceof Element ? e.target : null;
-			if (!target || target.closest(OWN_CONTROLS)) return;
+			if (!target || target.closest(CONTROLS)) return;
 			const anchor = target.closest(VIDEO_LINK_SELECTOR);
 			if (!anchor || !videoIdFromHref(anchor.getAttribute("href") || "")) return;
 			hardenAnchor(anchor);
@@ -842,15 +828,32 @@
 		} catch {
 			saved = {};
 		}
-		const rating = Math.min(100, Math.max(0, finiteOr(saved.minRating, 0)));
-		const views = Math.max(0, finiteOr(saved.minViews, 0));
 		return {
-			minRating: nearestPreset(rating, RATING_PRESETS),
-			minViews: nearestPreset(views, VIEWS_PRESETS)
+			minRating: nearestPreset(finiteOr(saved.minRating, 0), RATING_PRESETS),
+			minViews: nearestPreset(finiteOr(saved.minViews, 0), VIEWS_PRESETS),
+			hideWatched: saved.hideWatched === true
 		};
 	}
-	function pill(kind, value, label) {
-		return `<button type="button" class="fs-opt radio" aria-pressed="false" data-br34-kind="${kind}" data-br34-value="${value}">${label}</button>`;
+	var WATCHED_PRESETS = [0, 1];
+	function watchedLabel(hide) {
+		return hide ? "Hide" : "Show";
+	}
+	function section(kind, title, ariaLabel, presets, label) {
+		const pills = presets.map((value) => h("button", {
+			type: "button",
+			class: "fs-opt radio",
+			"aria-pressed": "false",
+			"data-br34-kind": kind,
+			"data-br34-value": String(value)
+		}, label(value)));
+		return h("div", { class: "fs-sec" }, h("div", { class: "fs-sec__h" }, h("h3", {}, title), h("span", {
+			class: "fs-right fs-hint",
+			"data-out": kind
+		})), h("div", {
+			class: "fs-opts",
+			role: "group",
+			"aria-label": ariaLabel
+		}, ...pills));
 	}
 	function readStorage() {
 		try {
@@ -861,44 +864,62 @@
 	}
 	var SheetFilter = class {
 		onChange;
-		root;
-		count;
+		roots = new Set();
+		shown = "";
+		chipText = h("span");
+		chip;
 		filter;
 		constructor(onChange) {
 			this.onChange = onChange;
 			this.filter = loadFilter(readStorage());
-			this.root = document.createElement("div");
-			this.root.className = "br34-root";
-			this.root.innerHTML = `
-      <div class="fs-sec">
-        <div class="fs-sec__h"><h3>Min rating</h3><span class="fs-right fs-hint" data-out="rating"></span></div>
-        <div class="fs-opts" role="group" aria-label="Minimum rating">
-          ${RATING_PRESETS.map((v) => pill("rating", v, ratingLabel(v))).join("")}
-        </div>
-      </div>
-      <div class="fs-sec">
-        <div class="fs-sec__h"><h3>Min views</h3><span class="fs-right fs-hint" data-out="views"></span></div>
-        <div class="fs-opts" role="group" aria-label="Minimum views">
-          ${VIEWS_PRESETS.map((v) => pill("views", v, viewsLabel(v))).join("")}
-        </div>
-        <p class="fs-hint br34-count"></p>
-      </div>`;
-			this.count = this.root.querySelector(".br34-count");
-			this.root.addEventListener("click", this.onPillClick);
+			const clear = h("button", {
+				type: "button",
+				class: "br34-clear"
+			}, "CLEAR");
+			clear.addEventListener("click", () => this.reset());
+			this.chip = h("div", {
+				class: "br34-chip",
+				role: "status"
+			}, this.chipText, clear);
 			this.paint();
 		}
 		getFilter() {
 			return { ...this.filter };
 		}
 		mount(body) {
-			if (this.root.parentElement !== body || body.lastElementChild !== this.root) body.append(this.root);
+			const existing = body.querySelector(":scope > .br34-root");
+			const root = existing ?? this.build();
+			if (body.lastElementChild !== root) body.append(root);
+			if (existing) return;
+			for (const old of this.roots) if (!old.isConnected) this.roots.delete(old);
+			this.roots.add(root);
+			this.paint();
+		}
+		build() {
+			const root = h("div", { class: "br34-root" }, section("rating", "Min rating", "Minimum rating", RATING_PRESETS, ratingLabel), section("views", "Min views", "Minimum views", VIEWS_PRESETS, viewsLabel), section("watched", "Watched", "Watched videos", WATCHED_PRESETS, watchedLabel), h("p", { class: "fs-hint br34-count" }));
+			root.addEventListener("click", this.onPillClick);
+			return root;
 		}
 		reset() {
 			this.filter = { ...DEFAULT_FILTER };
 			this.commit();
 		}
-		setCount(visible, total) {
-			this.count.textContent = `${visible} of ${total} loaded videos shown`;
+		setCount(visible, total, list) {
+			this.shown = `${visible} of ${total} loaded videos shown`;
+			this.paintCount();
+			const { minRating, minViews, hideWatched } = this.filter;
+			const active = [
+				minRating > 0 ? `${ratingLabel(minRating)} rating` : "",
+				minViews > 0 ? `${viewsLabel(minViews)} views` : "",
+				hideWatched ? "watched hidden" : ""
+			].filter(Boolean);
+			if (!list || active.length === 0) {
+				this.chip.remove();
+				return;
+			}
+			const text = `FILTERS: ${active.join(" · ")} · ${visible} of ${total} shown`;
+			if (this.chipText.textContent !== text) this.chipText.textContent = text;
+			if (this.chip.nextElementSibling !== list) list.before(this.chip);
 		}
 		onPillClick = (e) => {
 			const pillEl = e.target instanceof Element ? e.target.closest("[data-br34-kind]") : null;
@@ -906,8 +927,10 @@
 			e.stopPropagation();
 			const value = Number(pillEl.dataset.br34Value);
 			if (!Number.isFinite(value)) return;
-			if (pillEl.dataset.br34Kind === "rating") this.filter.minRating = value;
-			else this.filter.minViews = value;
+			const kind = pillEl.dataset.br34Kind;
+			if (kind === "rating") this.filter.minRating = value;
+			else if (kind === "views") this.filter.minViews = value;
+			else this.filter.hideWatched = value === 1;
 			this.commit();
 		};
 		commit() {
@@ -917,18 +940,37 @@
 			} catch {}
 			this.onChange({ ...this.filter });
 		}
-		paint() {
-			for (const btn of this.root.querySelectorAll("[data-br34-kind]")) {
-				const current = btn.dataset.br34Kind === "rating" ? this.filter.minRating : this.filter.minViews;
-				const on = Number(btn.dataset.br34Value) === current;
-				btn.classList.toggle("is-on", on);
-				btn.setAttribute("aria-pressed", String(on));
+		paintCount() {
+			for (const root of this.roots) {
+				const count = root.querySelector(".br34-count");
+				if (count.textContent !== this.shown) count.textContent = this.shown;
 			}
-			this.root.querySelector("[data-out=\"rating\"]").textContent = ratingLabel(this.filter.minRating);
-			this.root.querySelector("[data-out=\"views\"]").textContent = viewsLabel(this.filter.minViews);
+		}
+		paint() {
+			const { minRating, minViews, hideWatched } = this.filter;
+			const current = {
+				rating: minRating,
+				views: minViews,
+				watched: Number(hideWatched)
+			};
+			const labels = {
+				rating: ratingLabel(minRating),
+				views: viewsLabel(minViews),
+				watched: watchedLabel(current.watched)
+			};
+			for (const root of this.roots) {
+				for (const btn of root.querySelectorAll("[data-br34-kind]")) {
+					const on = Number(btn.dataset.br34Value) === current[btn.dataset.br34Kind];
+					btn.classList.toggle("is-on", on);
+					btn.setAttribute("aria-pressed", String(on));
+				}
+				for (const out of root.querySelectorAll("[data-out]")) out.textContent = labels[out.dataset.out];
+			}
+			this.paintCount();
 		}
 	};
-	function setFieldValue(input, value) {
+	function typeDuration(sheet, field, value) {
+		const input = sheet.querySelector(`[data-sec="dur"] [data-field="${field}"]`);
 		if (!input) return;
 		input.value = value;
 		input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -940,23 +982,18 @@
 		if (!durSec || !opts) return;
 		let btn = opts.querySelector(`[${DUR_PRESET_ATTR}="1-60"]`);
 		if (!btn) {
-			btn = document.createElement("button");
-			btn.type = "button";
-			btn.className = "fs-opt radio";
-			btn.setAttribute(DUR_PRESET_ATTR, "1-60");
-			btn.setAttribute("aria-pressed", "false");
-			btn.textContent = "1–60 min";
+			btn = h("button", {
+				type: "button",
+				class: "fs-opt radio",
+				[DUR_PRESET_ATTR]: "1-60",
+				"aria-pressed": "false"
+			}, "1–60 min");
 			btn.addEventListener("click", (e) => {
 				e.stopPropagation();
+				const sheet = body.parentElement ?? document;
 				durSec.querySelector("[data-set=\"dur|custom\"]")?.click();
-				const applyRange = () => {
-					const sec = body.querySelector("[data-sec=\"dur\"]") ?? durSec;
-					setFieldValue(sec.querySelector("[data-field=\"dmin\"]"), DUR_MIN_MINUTES);
-					setFieldValue(sec.querySelector("[data-field=\"dmax\"]"), DUR_MAX_MINUTES);
-					mountDurationPreset(body);
-				};
-				if (durSec.querySelector("[data-field=\"dmin\"]")) applyRange();
-				else queueMicrotask(applyRange);
+				typeDuration(sheet, "dmin", DUR_MIN_MINUTES);
+				typeDuration(sheet, "dmax", DUR_MAX_MINUTES);
 			});
 			const customBtn = opts.querySelector("[data-set=\"dur|custom\"]");
 			opts.insertBefore(btn, customBtn);
@@ -969,7 +1006,7 @@
 	}
 	var CSS = `
 /* ==========================================================================
-   Better Rule34Video - Industrial Brutalism + Erotic Latex Edition
+   Better Rule34Video: dark industrial theme
    ========================================================================== */
 
 body {
@@ -1022,10 +1059,8 @@ body {
   text-decoration: none !important;
   color: inherit !important;
   width: 100% !important;
-  outline: none !important;
 }
 
-.item.thumb .wrap_image,
 .th .wrap_image {
   position: relative !important;
   border-radius: 2px !important;
@@ -1122,7 +1157,6 @@ body {
   display: none !important;
 }
 
-.item.thumb .video-comments-count,
 .item.thumb [class*="comment" i] {
   display: none !important;
 }
@@ -1160,12 +1194,33 @@ ins.adsbyjuicy {
   font: 700 11px/1.4 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .br34-autopager-error { border-color: #ff0055; color: #ff0055; }
-.br34-retry {
-  margin-left: 6px; padding: 4px 10px; color: #ff0055; background: transparent;
+.br34-retry, .br34-more, .br34-clear {
+  padding: 6px 12px; color: #ff0055; background: transparent;
   border: 1px solid #ff0055; border-radius: 4px; cursor: pointer;
   font: 800 10px/1 'JetBrains Mono', monospace; letter-spacing: 0.08em;
 }
-.br34-retry:hover { background: #ff0055; color: #000; }
+.br34-retry, .br34-clear { margin-left: 8px; }
+.br34-retry:hover, .br34-more:hover, .br34-clear:hover { background: #ff0055; color: #000; }
+
+/* Bar above the list while a min rating, min views or hide-watched filter is on */
+.br34-chip {
+  width: 100%; flex-basis: 100%; grid-column: 1 / -1; box-sizing: border-box; clear: both;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px;
+  margin: 0 0 14px; padding: 7px 10px;
+  border: 1px solid rgba(255, 0, 85, 0.4); border-radius: 6px;
+  color: #e5e5e9; background: rgba(255, 0, 85, 0.07);
+  font: 700 11px/1.4 'JetBrains Mono', monospace; letter-spacing: 0.04em;
+}
+
+/* Keyboard focus */
+.item.thumb .th:focus-visible,
+.br34-mark:focus-visible,
+.br34-retry:focus-visible,
+.br34-more:focus-visible,
+.br34-clear:focus-visible {
+  outline: 2px solid #ff0055 !important;
+  outline-offset: 2px;
+}
 
 /* Page boundary between auto-loaded pages */
 .br34-page-sep {
@@ -1216,7 +1271,7 @@ ins.adsbyjuicy {
 
 /* Min rating and min views inside the ALL FILTERS sheet */
 .br34-root { margin-top: 2px; }
-.br34-count { margin: 8px 0 0; }
+.br34-count { margin: 0; }
 
 /* Video page: "Mark watched" in the action row, and the fallback button */
 .vp-btn.br34-watch-btn.is-on { color: #ff0055; }
@@ -1229,7 +1284,7 @@ ins.adsbyjuicy {
 `;
 	var WATCH_THRESHOLD = .85;
 	var MAX_JUMP_SECONDS = 2;
-	var CHECK_ICON = "<svg class=\"vp-ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z\"></path></svg>";
+	var CHECK_PATH = "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z";
 	function watchIdFromPath(pathname) {
 		const match = /^\/videos?\/(\d{1,12})(?:\/|$)/.exec(pathname);
 		return match ? match[1] : null;
@@ -1261,53 +1316,45 @@ ins.adsbyjuicy {
 			}
 		};
 	}
-	function findMainVideo() {
-		for (const v of document.querySelectorAll("video")) if ((v.currentSrc || v.src || v.querySelector("source")?.src || "").includes("/get_file/")) return v;
-		return document.querySelector("#kt_player video, .player video, .video-player video");
+	function isMainVideo(v) {
+		if (v.closest(".item.thumb")) return false;
+		const src = v.currentSrc || v.src || v.querySelector("source")?.src || "";
+		if (src.includes("/get_file/")) return true;
+		if (!v.closest("#kt_player, .player, .video-player")) return false;
+		if (!/^https?:/i.test(src)) return true;
+		try {
+			return isAllowedHost(new URL(src).hostname);
+		} catch {
+			return false;
+		}
 	}
 	var attached = false;
 	function attachWatchTracker() {
 		const id = watchIdFromPath(window.location.pathname);
 		if (!id || attached) return;
 		attached = true;
-		let bound = null;
+		let video = null;
 		let tracker = null;
-		let trackedDuration = 0;
-		const onMeta = () => {
-			if (!bound) return;
-			const d = bound.duration;
-			if (!Number.isFinite(d) || d <= 0 || tracker && Math.abs(d - trackedDuration) < 1) return;
-			trackedDuration = d;
-			tracker = createCoverageTracker(d);
+		let duration = 0;
+		const onTime = (e) => {
+			const v = e.target;
+			if (!(v instanceof HTMLVideoElement) || !isMainVideo(v)) return;
+			const d = v.duration;
+			if (!Number.isFinite(d) || d <= 0) return;
+			if (!tracker || v !== video || Math.abs(d - duration) >= 1) {
+				video = v;
+				duration = d;
+				tracker = createCoverageTracker(d);
+			}
+			const playing = !v.paused && !v.seeking && !v.ended;
+			if (tracker.update(v.currentTime, playing) && !isWatched(id)) markWatched(id, false);
 		};
-		const onTime = () => {
-			if (!bound || !tracker) return;
-			const playing = !bound.paused && !bound.seeking && !bound.ended;
-			if (tracker.update(bound.currentTime, playing) && !isWatched(id)) markWatched(id, false);
+		const onBreak = (e) => {
+			if (e.target === video) tracker?.reset();
 		};
-		const onReset = () => tracker?.reset();
-		const bind = (v) => {
-			if (v === bound) return;
-			bound = v;
-			tracker = null;
-			trackedDuration = 0;
-			v.addEventListener("loadedmetadata", onMeta);
-			v.addEventListener("durationchange", onMeta);
-			v.addEventListener("timeupdate", onTime);
-			v.addEventListener("pause", onReset);
-			v.addEventListener("seeking", onReset);
-			onMeta();
-		};
-		const first = findMainVideo();
-		if (first) bind(first);
-		new MutationObserver(() => {
-			if (bound?.isConnected) return;
-			const v = findMainVideo();
-			if (v && v !== bound) bind(v);
-		}).observe(document.body || document.documentElement, {
-			childList: true,
-			subtree: true
-		});
+		document.addEventListener("timeupdate", onTime, true);
+		document.addEventListener("pause", onBreak, true);
+		document.addEventListener("seeking", onBreak, true);
 	}
 	function paintToggle(button) {
 		const on = isWatched(button.dataset.id ?? "");
@@ -1317,11 +1364,21 @@ ins.adsbyjuicy {
 		const label = button.querySelector(".vp-btn__label");
 		if (label) label.textContent = on ? "Watched" : "Mark watched";
 	}
+	function checkIcon() {
+		const ns = "http://www.w3.org/2000/svg";
+		const svg = document.createElementNS(ns, "svg");
+		svg.setAttribute("class", "vp-ico");
+		svg.setAttribute("viewBox", "0 0 24 24");
+		svg.setAttribute("aria-hidden", "true");
+		const path = document.createElementNS(ns, "path");
+		path.setAttribute("d", CHECK_PATH);
+		svg.append(path);
+		return svg;
+	}
 	function floatingHost() {
 		let dock = document.querySelector(".br34-dock");
 		if (!dock) {
-			dock = document.createElement("div");
-			dock.className = "br34-dock";
+			dock = h("div", { class: "br34-dock" });
 			(document.body || document.documentElement).append(dock);
 		}
 		return dock;
@@ -1332,11 +1389,11 @@ ins.adsbyjuicy {
 		if (!id) return;
 		let button = document.querySelector(".br34-watch-btn");
 		if (!button) {
-			button = document.createElement("button");
-			button.type = "button";
-			button.className = "vp-btn br34-watch-btn";
-			button.dataset.id = id;
-			button.innerHTML = `${CHECK_ICON}<span class="vp-btn__label"></span>`;
+			button = h("button", {
+				type: "button",
+				class: "vp-btn br34-watch-btn",
+				"data-id": id
+			}, checkIcon(), h("span", { class: "vp-btn__label" }));
 			button.addEventListener("click", () => toggleWatched(id));
 		}
 		if (!button.isConnected) {
@@ -1358,12 +1415,16 @@ ins.adsbyjuicy {
 	var SHEET_MARK = "[data-sec=\"date\"], [data-sec=\"dur\"]";
 	var SHEET_RESET = ".fs-sheet__foot [data-act=\"reset\"]";
 	var managed = new Map();
-	var filterBar = null;
-	var currentFilter = null;
+	var filterBar = new SheetFilter(onFilterChange);
+	var autoplay = new AutoplayController({
+		maxActive: MAX_ACTIVE_PREVIEWS,
+		minRatio: MIN_VISIBLE_RATIO,
+		enabled: !saveDataOn(),
+		isEligible: (card) => !card.classList.contains("br34-watched") && card.dataset.br34Hidden !== "true"
+	});
 	var autoPager = null;
-	var autoplay = null;
-	var lastListKey = null;
-	var watchSubscribed = false;
+	var lastListKey = "";
+	var lastSort = null;
 	var emptyPages = 0;
 	var scanTimer = 0;
 	function saveDataOn() {
@@ -1371,47 +1432,42 @@ ins.adsbyjuicy {
 	}
 	function injectStyles() {
 		if (document.getElementById("br34-styles")) return;
-		const style = document.createElement("style");
-		style.id = "br34-styles";
-		style.textContent = CSS;
-		(document.head || document.documentElement).append(style);
+		(document.head || document.documentElement).append(h("style", { id: "br34-styles" }, CSS));
 	}
 	function adopt(el) {
 		if (managed.has(el)) return;
-		if (isAdCard(el)) {
-			el.remove();
-			return;
-		}
 		const data = extractCardData(el);
 		if (!data) return;
 		managed.set(el, data);
 		hardenAnchorsIn(el);
 		decorateCard(el, data.id, isWatched(data.id));
-		autoplay?.observe(el);
+		autoplay.observe(el);
 	}
 	function scanCards() {
-		const container = findVideosContainer();
-		if (container) for (const el of container.querySelectorAll(".item.thumb")) adopt(el);
+		for (const el of document.querySelectorAll(".item.thumb")) adopt(el);
 		for (const el of Array.from(managed.keys())) {
 			if (el.isConnected) continue;
 			managed.delete(el);
-			autoplay?.unobserve(el);
+			autoplay.unobserve(el);
 		}
 	}
 	function applyFilter() {
-		if (!currentFilter) return;
-		let visible = 0;
-		for (const [el, data] of managed) {
-			const ok = matchesClientFilter(data, currentFilter);
-			el.dataset.br34Hidden = ok ? "false" : "true";
-			if (ok) visible++;
+		if (isListingPage()) {
+			const filter = filterBar.getFilter();
+			let visible = 0;
+			for (const [el, data] of managed) {
+				const ok = matchesClientFilter(data, filter, isWatched(data.id));
+				el.dataset.br34Hidden = ok ? "false" : "true";
+				if (ok) visible++;
+			}
+			filterBar.setCount(visible, managed.size, findVideosContainer());
 		}
-		filterBar?.setCount(visible, managed.size);
-		autoplay?.refresh();
+		autoplay.refresh();
 	}
 	function syncWatchState() {
 		for (const [el, data] of managed) paintCard(el, isWatched(data.id));
-		autoplay?.refresh();
+		applyFilter();
+		autoPager?.nudge();
 	}
 	function syncUrlSort(sortBy) {
 		try {
@@ -1439,11 +1495,10 @@ ins.adsbyjuicy {
 		return `${window.location.pathname}?${params}|${readActiveSort(document) ?? ""}|${topCardIds(5).join(",")}`;
 	}
 	function mountSheetControls() {
-		if (!filterBar) return;
+		if (!isListingPage()) return;
 		for (const body of document.querySelectorAll(".fs-sheet__body")) if (body.querySelector("[data-sec=\"date\"]") && body.querySelector("[data-sec=\"dur\"]")) {
 			mountDurationPreset(body);
 			filterBar.mount(body);
-			return;
 		}
 	}
 	function refresh() {
@@ -1452,22 +1507,34 @@ ins.adsbyjuicy {
 		mountSheetControls();
 		scanCards();
 		applyFilter();
+		mountWatchToggle();
 	}
 	function reloadList() {
-		syncUrlSort(readActiveSort(document));
+		const sort = readActiveSort(document);
+		if (sort !== lastSort) syncUrlSort(sort);
+		lastSort = sort;
 		managed.clear();
-		autoplay?.reset();
+		autoplay.reset();
 		emptyPages = 0;
 		refresh();
 		autoPager?.reset();
 		lastListKey = currentListKey();
 	}
-	function syncList() {
-		if (currentListKey() !== lastListKey) reloadList();
-		else refresh();
+	function startAutoPager() {
+		autoPager = new AutoPager({ onNewCards });
+		autoPager.init();
+		lastSort = readActiveSort(document);
+		lastListKey = currentListKey();
 	}
-	function onFilterChange(filter) {
-		currentFilter = filter;
+	function sync() {
+		if (autoPager && isListingPage() && currentListKey() !== lastListKey) {
+			reloadList();
+			return;
+		}
+		refresh();
+		if (!autoPager && isListingPage() && findVideosContainer()) startAutoPager();
+	}
+	function onFilterChange() {
 		emptyPages = 0;
 		applyFilter();
 		autoPager?.nudge();
@@ -1475,51 +1542,19 @@ ins.adsbyjuicy {
 	function onNewCards(els) {
 		for (const el of els) adopt(el);
 		applyFilter();
+		lastListKey = currentListKey();
 		emptyPages = els.some((el) => el.dataset.br34Hidden !== "true") ? 0 : emptyPages + 1;
 		if (emptyPages < MAX_EMPTY_PAGES) autoPager?.nudge();
 	}
 	function boot() {
 		injectStyles();
-		unclipBodyOverflow();
-		cleanAds();
 		initNewTab(document);
-		if (!isListingPage()) {
-			attachWatchTracker();
-			mountWatchToggle();
-			return;
-		}
-		if (!findVideosContainer()) return;
-		filterBar ??= new SheetFilter(onFilterChange);
-		currentFilter = filterBar.getFilter();
-		autoplay ??= new AutoplayController({
-			maxActive: MAX_ACTIVE_PREVIEWS,
-			minRatio: MIN_VISIBLE_RATIO,
-			enabled: !saveDataOn(),
-			isEligible: (card) => !card.classList.contains("br34-watched") && card.dataset.br34Hidden !== "true"
-		});
-		if (!watchSubscribed) {
-			watchSubscribed = true;
-			onWatchChange(syncWatchState);
-		}
-		if (!autoPager) {
-			refresh();
-			autoPager = new AutoPager({ onNewCards });
-			autoPager.init();
-			lastListKey = currentListKey();
-			return;
-		}
-		syncList();
+		attachWatchTracker();
+		sync();
 	}
 	function scheduleScan() {
 		window.clearTimeout(scanTimer);
-		scanTimer = window.setTimeout(() => {
-			if (!isListingPage()) return;
-			if (!filterBar) {
-				boot();
-				return;
-			}
-			syncList();
-		}, SCAN_DELAY_MS);
+		scanTimer = window.setTimeout(sync, SCAN_DELAY_MS);
 	}
 	function hasSelector(nodes, selector) {
 		for (const node of nodes) {
@@ -1528,19 +1563,23 @@ ins.adsbyjuicy {
 		}
 		return false;
 	}
-	document.addEventListener("click", (e) => {
-		if (e.target instanceof Element && e.target.closest(SHEET_RESET)) filterBar?.reset();
-	}, true);
+	function onSheetInput(e) {
+		if (!(e.target instanceof Element)) return;
+		if (e.type === "click" && e.target.closest(SHEET_RESET)) filterBar.reset();
+		if (e.target.closest(`[data-sec="dur"], ${SHEET_RESET}`)) window.setTimeout(mountSheetControls);
+	}
+	document.addEventListener("click", onSheetInput, true);
+	document.addEventListener("input", onSheetInput, true);
+	onWatchChange(syncWatchState);
 	if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
 	else boot();
 	window.addEventListener("load", boot);
 	new MutationObserver((mutations) => {
-		const appending = autoPager?.getIsAppending() ?? false;
 		let cards = false;
 		let sheet = false;
 		for (const m of mutations) {
 			sheet ||= hasSelector(m.addedNodes, SHEET_MARK);
-			if (!appending) cards ||= hasSelector(m.addedNodes, ".item.thumb") || hasSelector(m.removedNodes, ".item.thumb");
+			cards ||= hasSelector(m.addedNodes, ".item.thumb") || hasSelector(m.removedNodes, ".item.thumb");
 		}
 		if (sheet) mountSheetControls();
 		if (cards) scheduleScan();

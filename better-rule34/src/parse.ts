@@ -4,6 +4,7 @@ import type { CardData, FilterState } from './types';
 export const DEFAULT_FILTER: FilterState = {
   minRating: 0,
   minViews: 0,
+  hideWatched: false,
 };
 
 const VIEW_UNIT_MULTIPLIER: Record<string, number> = {
@@ -35,25 +36,31 @@ export function parseRatingPercent(ratingStr: string): number | null {
   return match ? Math.min(100, Number.parseInt(match[1], 10)) : null;
 }
 
-const AD_URL_PATTERNS = [
-  '/v1/d.php',
-  'sadbaguette',
-  'ku34bh9la09',
-  'traffic',
-  'adserver',
-  'juicy',
-  'gentlefieldpattern',
-  'trialhd',
-  'exoclick',
-];
-
+const SITE_ORIGIN = 'https://rule34video.com/';
 const ALLOWED_HOSTS = ['rule34video.com', 'rule34video.party', 'rule35video.com'];
+/** The ad redirect the site serves from its own domain. */
+const AD_PATH = '/v1/d.php';
 
-function isAllowedHost(hostname: string): boolean {
+export function isAllowedHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   const currentHost = typeof window !== 'undefined' ? window.location?.hostname?.toLowerCase() : '';
   const hosts = currentHost ? [...ALLOWED_HOSTS, currentHost] : ALLOWED_HOSTS;
   return hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+}
+
+/**
+ * True when a card link leads off the site or to the ad redirect. Words in a video's slug
+ * never count: titles like "juicy" or "traffic" are real videos.
+ */
+function isAdLink(href: string): boolean {
+  if (!href || href.startsWith('#')) return false;
+  try {
+    const url = new URL(href, SITE_ORIGIN);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    return !isAllowedHost(url.hostname) || url.pathname.includes(AD_PATH);
+  } catch {
+    return false;
+  }
 }
 
 /** True for sponsored cards: spot thumbs, iframes, "AD" headers, and ad-network links. */
@@ -63,17 +70,7 @@ export function isAdCard(el: HTMLElement): boolean {
   const header = el.querySelector('header');
   if (header && /^\s*(ad|ads|advert\w*|sponsor\w*)\s*$/i.test(header.textContent ?? ''))
     return true;
-  const href = el.querySelector<HTMLAnchorElement>('a.th, a[href]')?.getAttribute('href') || '';
-  if (AD_URL_PATTERNS.some((pattern) => href.includes(pattern))) return true;
-  if (/^https?:\/\//i.test(href)) {
-    try {
-      const u = new URL(href);
-      if (!isAllowedHost(u.hostname)) return true;
-    } catch {
-      // ignore invalid URLs
-    }
-  }
-  return false;
+  return isAdLink(el.querySelector('a.th, a[href]')?.getAttribute('href') ?? '');
 }
 
 /** Extracts the numeric video id from a card href like "/video/12345/slug/". Returns '' when absent. */
@@ -121,7 +118,8 @@ export function extractCardData(el: HTMLElement): CardData | null {
  * True when the card passes the filters. A value that could not be read never hides a
  * card, so a markup change on the site cannot blank the whole list.
  */
-export function matchesClientFilter(card: CardData, filter: FilterState): boolean {
+export function matchesClientFilter(card: CardData, filter: FilterState, watched = false): boolean {
+  if (filter.hideWatched && watched) return false;
   if (filter.minRating > 0 && card.ratingPercent !== null && card.ratingPercent < filter.minRating)
     return false;
   if (filter.minViews > 0 && card.viewsCount !== null && card.viewsCount < filter.minViews)
@@ -143,17 +141,10 @@ export function resolveNextPageUrl(currentUrlStr: string, nextRawHref: string): 
     const current = new URL(currentUrlStr);
     const next = new URL(trimmedHref, current.href);
 
-    if (!next.search && current.search) {
-      const carried = new URLSearchParams();
-      current.searchParams.forEach((val, key) => {
-        if (!isPaginationKey(key)) carried.append(key, val);
-      });
-      next.search = carried.toString();
-    } else if (current.search && next.search) {
-      current.searchParams.forEach((val, key) => {
-        if (!isPaginationKey(key) && !next.searchParams.has(key)) next.searchParams.set(key, val);
-      });
-    }
+    const own = new Set(next.searchParams.keys());
+    current.searchParams.forEach((val, key) => {
+      if (!isPaginationKey(key) && !own.has(key)) next.searchParams.append(key, val);
+    });
     return next.toString();
   } catch {
     return nextRawHref;

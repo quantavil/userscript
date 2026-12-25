@@ -1,3 +1,4 @@
+import { h } from './dom';
 import { DEFAULT_FILTER } from './parse';
 import type { FilterState } from './types';
 
@@ -32,26 +33,61 @@ function finiteOr(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-/** Reads the saved choices. Anything unreadable means "Any". */
+/** Reads the saved choices. Anything unreadable means "Any" and watched videos shown. */
 export function loadFilter(raw: string | null): FilterState {
-  let saved: { minRating?: unknown; minViews?: unknown } = {};
+  let saved: { minRating?: unknown; minViews?: unknown; hideWatched?: unknown } = {};
   try {
     saved = (raw ? JSON.parse(raw) : null) ?? {};
   } catch {
     saved = {};
   }
-  const rating = Math.min(100, Math.max(0, finiteOr(saved.minRating, 0)));
-  const views = Math.max(0, finiteOr(saved.minViews, 0));
   return {
-    minRating: nearestPreset(rating, RATING_PRESETS),
-    minViews: nearestPreset(views, VIEWS_PRESETS),
+    minRating: nearestPreset(finiteOr(saved.minRating, 0), RATING_PRESETS),
+    minViews: nearestPreset(finiteOr(saved.minViews, 0), VIEWS_PRESETS),
+    hideWatched: saved.hideWatched === true,
   };
 }
 
-type Kind = 'rating' | 'views';
+type Kind = 'rating' | 'views' | 'watched';
 
-function pill(kind: Kind, value: number, label: string): string {
-  return `<button type="button" class="fs-opt radio" aria-pressed="false" data-br34-kind="${kind}" data-br34-value="${value}">${label}</button>`;
+const WATCHED_PRESETS = [0, 1] as const;
+
+function watchedLabel(hide: number): string {
+  return hide ? 'Hide' : 'Show';
+}
+
+/** One titled row of pills, built with the site's own sheet classes. */
+function section(
+  kind: Kind,
+  title: string,
+  ariaLabel: string,
+  presets: readonly number[],
+  label: (value: number) => string,
+): HTMLDivElement {
+  const pills = presets.map((value) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'fs-opt radio',
+        'aria-pressed': 'false',
+        'data-br34-kind': kind,
+        'data-br34-value': String(value),
+      },
+      label(value),
+    ),
+  );
+  return h(
+    'div',
+    { class: 'fs-sec' },
+    h(
+      'div',
+      { class: 'fs-sec__h' },
+      h('h3', {}, title),
+      h('span', { class: 'fs-right fs-hint', 'data-out': kind }),
+    ),
+    h('div', { class: 'fs-opts', role: 'group', 'aria-label': ariaLabel }, ...pills),
+  );
 }
 
 function readStorage(): string | null {
@@ -63,35 +99,24 @@ function readStorage(): string | null {
 }
 
 /**
- * Min rating and min views, as two rows of pills inside the site's ALL FILTERS sheet.
- * They use the site's own pill classes, so they look like Date and Duration.
+ * Min rating, min views and watched videos, as rows of pills inside the site's ALL FILTERS
+ * sheet. They use the site's own pill classes, so they look like Date and Duration.
  * Filtering runs in the browser on the cards already loaded.
  */
 export class SheetFilter {
-  private readonly root: HTMLElement;
-  private readonly count: HTMLElement;
+  /** One per sheet: the site keeps a desktop drawer and a phone sheet side by side. */
+  private readonly roots = new Set<HTMLElement>();
+  private shown = '';
+  private readonly chipText = h('span');
+  /** Sits above the list while a filter is on, so hidden videos are never a mystery. */
+  private readonly chip: HTMLElement;
   private filter: FilterState;
 
   constructor(private readonly onChange: (filter: FilterState) => void) {
     this.filter = loadFilter(readStorage());
-    this.root = document.createElement('div');
-    this.root.className = 'br34-root';
-    this.root.innerHTML = `
-      <div class="fs-sec">
-        <div class="fs-sec__h"><h3>Min rating</h3><span class="fs-right fs-hint" data-out="rating"></span></div>
-        <div class="fs-opts" role="group" aria-label="Minimum rating">
-          ${RATING_PRESETS.map((v) => pill('rating', v, ratingLabel(v))).join('')}
-        </div>
-      </div>
-      <div class="fs-sec">
-        <div class="fs-sec__h"><h3>Min views</h3><span class="fs-right fs-hint" data-out="views"></span></div>
-        <div class="fs-opts" role="group" aria-label="Minimum views">
-          ${VIEWS_PRESETS.map((v) => pill('views', v, viewsLabel(v))).join('')}
-        </div>
-        <p class="fs-hint br34-count"></p>
-      </div>`;
-    this.count = this.root.querySelector<HTMLElement>('.br34-count')!;
-    this.root.addEventListener('click', this.onPillClick);
+    const clear = h('button', { type: 'button', class: 'br34-clear' }, 'CLEAR');
+    clear.addEventListener('click', () => this.reset());
+    this.chip = h('div', { class: 'br34-chip', role: 'status' }, this.chipText, clear);
     this.paint();
   }
 
@@ -99,20 +124,53 @@ export class SheetFilter {
     return { ...this.filter };
   }
 
-  /** Puts the controls at the end of the sheet body. Safe to call again after the site re-renders. */
+  /** Puts the controls at the end of a sheet body. Safe to call again after the site re-renders. */
   mount(body: HTMLElement): void {
-    if (this.root.parentElement !== body || body.lastElementChild !== this.root)
-      body.append(this.root);
+    const existing = body.querySelector<HTMLElement>(':scope > .br34-root');
+    const root = existing ?? this.build();
+    if (body.lastElementChild !== root) body.append(root);
+    if (existing) return;
+    for (const old of this.roots) if (!old.isConnected) this.roots.delete(old);
+    this.roots.add(root);
+    this.paint();
   }
 
-  /** Clear all in the sheet. */
+  private build(): HTMLElement {
+    const root = h(
+      'div',
+      { class: 'br34-root' },
+      section('rating', 'Min rating', 'Minimum rating', RATING_PRESETS, ratingLabel),
+      section('views', 'Min views', 'Minimum views', VIEWS_PRESETS, viewsLabel),
+      section('watched', 'Watched', 'Watched videos', WATCHED_PRESETS, watchedLabel),
+      h('p', { class: 'fs-hint br34-count' }),
+    );
+    root.addEventListener('click', this.onPillClick);
+    return root;
+  }
+
+  /** Clear all, from the sheet or from the bar above the list. */
   reset(): void {
     this.filter = { ...DEFAULT_FILTER };
     this.commit();
   }
 
-  setCount(visible: number, total: number): void {
-    this.count.textContent = `${visible} of ${total} loaded videos shown`;
+  /** Updates the sheet's count line and the bar above `list`. */
+  setCount(visible: number, total: number, list: HTMLElement | null): void {
+    this.shown = `${visible} of ${total} loaded videos shown`;
+    this.paintCount();
+    const { minRating, minViews, hideWatched } = this.filter;
+    const active = [
+      minRating > 0 ? `${ratingLabel(minRating)} rating` : '',
+      minViews > 0 ? `${viewsLabel(minViews)} views` : '',
+      hideWatched ? 'watched hidden' : '',
+    ].filter(Boolean);
+    if (!list || active.length === 0) {
+      this.chip.remove();
+      return;
+    }
+    const text = `FILTERS: ${active.join(' · ')} · ${visible} of ${total} shown`;
+    if (this.chipText.textContent !== text) this.chipText.textContent = text;
+    if (this.chip.nextElementSibling !== list) list.before(this.chip);
   }
 
   private readonly onPillClick = (e: Event): void => {
@@ -123,8 +181,10 @@ export class SheetFilter {
     e.stopPropagation();
     const value = Number(pillEl.dataset.br34Value);
     if (!Number.isFinite(value)) return;
-    if (pillEl.dataset.br34Kind === 'rating') this.filter.minRating = value;
-    else this.filter.minViews = value;
+    const kind = pillEl.dataset.br34Kind;
+    if (kind === 'rating') this.filter.minRating = value;
+    else if (kind === 'views') this.filter.minViews = value;
+    else this.filter.hideWatched = value === 1;
     this.commit();
   };
 
@@ -138,22 +198,40 @@ export class SheetFilter {
     this.onChange({ ...this.filter });
   }
 
-  private paint(): void {
-    for (const btn of this.root.querySelectorAll<HTMLButtonElement>('[data-br34-kind]')) {
-      const current =
-        btn.dataset.br34Kind === 'rating' ? this.filter.minRating : this.filter.minViews;
-      const on = Number(btn.dataset.br34Value) === current;
-      btn.classList.toggle('is-on', on);
-      btn.setAttribute('aria-pressed', String(on));
+  private paintCount(): void {
+    for (const root of this.roots) {
+      const count = root.querySelector<HTMLElement>('.br34-count')!;
+      if (count.textContent !== this.shown) count.textContent = this.shown;
     }
-    this.root.querySelector('[data-out="rating"]')!.textContent = ratingLabel(
-      this.filter.minRating,
-    );
-    this.root.querySelector('[data-out="views"]')!.textContent = viewsLabel(this.filter.minViews);
+  }
+
+  private paint(): void {
+    const { minRating, minViews, hideWatched } = this.filter;
+    const current = { rating: minRating, views: minViews, watched: Number(hideWatched) };
+    const labels = {
+      rating: ratingLabel(minRating),
+      views: viewsLabel(minViews),
+      watched: watchedLabel(current.watched),
+    };
+    for (const root of this.roots) {
+      for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-br34-kind]')) {
+        const on = Number(btn.dataset.br34Value) === current[btn.dataset.br34Kind as Kind];
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-pressed', String(on));
+      }
+      for (const out of root.querySelectorAll<HTMLElement>('[data-out]'))
+        out.textContent = labels[out.dataset.out as Kind];
+    }
+    this.paintCount();
   }
 }
 
-function setFieldValue(input: HTMLInputElement | null, value: string): void {
+/**
+ * Types into a custom duration input. The input is looked up each time, from the sheet
+ * that holds the body, because the site rebuilds the body when a duration pill is clicked.
+ */
+function typeDuration(sheet: ParentNode, field: 'dmin' | 'dmax', value: string): void {
+  const input = sheet.querySelector<HTMLInputElement>(`[data-sec="dur"] [data-field="${field}"]`);
   if (!input) return;
   input.value = value;
   input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -171,24 +249,17 @@ export function mountDurationPreset(body: HTMLElement): void {
 
   let btn = opts.querySelector<HTMLButtonElement>(`[${DUR_PRESET_ATTR}="1-60"]`);
   if (!btn) {
-    btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'fs-opt radio';
-    btn.setAttribute(DUR_PRESET_ATTR, '1-60');
-    btn.setAttribute('aria-pressed', 'false');
-    btn.textContent = '1–60 min';
+    btn = h(
+      'button',
+      { type: 'button', class: 'fs-opt radio', [DUR_PRESET_ATTR]: '1-60', 'aria-pressed': 'false' },
+      '1–60 min',
+    );
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const customBtn = durSec.querySelector<HTMLButtonElement>('[data-set="dur|custom"]');
-      customBtn?.click();
-      const applyRange = (): void => {
-        const sec = body.querySelector<HTMLElement>('[data-sec="dur"]') ?? durSec;
-        setFieldValue(sec.querySelector<HTMLInputElement>('[data-field="dmin"]'), DUR_MIN_MINUTES);
-        setFieldValue(sec.querySelector<HTMLInputElement>('[data-field="dmax"]'), DUR_MAX_MINUTES);
-        mountDurationPreset(body);
-      };
-      if (durSec.querySelector('[data-field="dmin"]')) applyRange();
-      else queueMicrotask(applyRange);
+      const sheet = body.parentElement ?? document;
+      durSec.querySelector<HTMLButtonElement>('[data-set="dur|custom"]')?.click();
+      typeDuration(sheet, 'dmin', DUR_MIN_MINUTES);
+      typeDuration(sheet, 'dmax', DUR_MAX_MINUTES);
     });
     const customBtn = opts.querySelector('[data-set="dur|custom"]');
     opts.insertBefore(btn, customBtn);

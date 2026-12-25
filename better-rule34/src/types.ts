@@ -9,4 +9,5 @@ export interface CardData {
 export interface FilterState {
   minRating: number;
   minViews: number;
+  hideWatched: boolean;
 }

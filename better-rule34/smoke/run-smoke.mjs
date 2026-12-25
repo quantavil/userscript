@@ -164,14 +164,27 @@ function fakeVideo(doc, src) {
     'count line starts correct',
     $(root, '.br34-count').textContent === '3 of 3 loaded videos shown',
   );
+  // The live site swaps in a new sheet body when a duration pill is clicked.
+  body.addEventListener('click', (e) => {
+    if (!e.target.closest?.('[data-set="dur|custom"]')) return;
+    const next = body.cloneNode(false);
+    next.innerHTML = SHEET_BODY;
+    body.replaceWith(next);
+  });
   const durPreset = $(body, '[data-sec="dur"] [data-br34-dur="1-60"]');
   check('1–60 min duration preset is mounted', !!durPreset);
   durPreset?.click();
+  await tick(30);
+  const live = $(doc, '.fs-sheet__body');
+  check(
+    'controls come back after the sheet body is rebuilt',
+    live !== body && !!$(live, '.br34-root'),
+  );
   check(
     '1–60 min preset fills custom min/max inputs',
-    $(body, '[data-sec="dur"] [data-field="dmin"]').value === '1' &&
-      $(body, '[data-sec="dur"] [data-field="dmax"]').value === '60' &&
-      durPreset.getAttribute('aria-pressed') === 'true',
+    $(live, '[data-sec="dur"] [data-field="dmin"]').value === '1' &&
+      $(live, '[data-sec="dur"] [data-field="dmax"]').value === '60' &&
+      $(live, '[data-br34-dur="1-60"]').getAttribute('aria-pressed') === 'true',
   );
   check('one mark button per card', $$(doc, '.br34-mark').length === 3);
 
@@ -634,6 +647,73 @@ function fakeVideo(doc, src) {
   N.window.dispatchEvent(new N.window.Event('scroll'));
   await tick(120);
   check('1-page listing does not attempt to fetch page 2', fetches === 0);
+}
+
+// ---- new: filter bar, hide watched, ad slugs, related videos, failed pages ----
+{
+  const P = await makeWindow(
+    listing(
+      card(941).replace('</svg>', '</svg><button type="button" class="vv">2 versions</button>'),
+    ).replace('<body>', `<body>${SHEET}`),
+  );
+  const bodies = $$(P.document, '.fs-sheet__body');
+  check(
+    'every sheet gets the rows and the duration preset (desktop drawer and phone sheet)',
+    bodies.length === 2 && bodies.every((b) => $(b, '.br34-root') && $(b, '[data-br34-dur]')),
+  );
+  $(bodies[1], '[data-br34-kind="rating"][data-br34-value="95"]').click();
+  check(
+    'a choice made in one sheet shows in both',
+    bodies.every((b) =>
+      $(b, '[data-br34-value="95"][data-br34-kind="rating"]').classList.contains('is-on'),
+    ),
+  );
+  $(P.document, '.vv').click();
+  check('a site button inside a card does not open the video', P.opened.length === 0);
+}
+{
+  const N = await makeWindow(listing(card(901) + card(902, { rating: 40 })));
+  const doc = N.document;
+  check('no filter bar while every filter is Any', !$(doc, '.br34-chip'));
+  $(doc, '[data-br34-kind="rating"][data-br34-value="80"]').click();
+  check(
+    'filter bar explains what is hidden',
+    $(doc, '.br34-chip')?.textContent.includes('80%+ rating') &&
+      $(doc, '.br34-chip').textContent.includes('1 of 2 shown'),
+  );
+  $(doc, '.br34-clear').click();
+  check('CLEAR on the bar shows everything again', hiddenCount(doc) === 0 && !$(doc, '.br34-chip'));
+  $(doc, '[data-br34-kind="watched"][data-br34-value="1"]').click();
+  $(doc, '.br34-mark').click();
+  check('hide watched drops a card as soon as it is marked', hiddenCount(doc) === 1);
+}
+{
+  const slug = card(911).replace('slug-911', 'juicy-traffic');
+  const S = await makeWindow(listing(slug + card(912)));
+  check('a slug with ad words is still a video', $$(S.document, '.item.thumb').length === 2);
+}
+{
+  const V = await makeWindow(
+    `<!doctype html><html><body><div class="vp-actions"></div><div class="thumbs">${card(921)}</div></body></html>`,
+    { url: 'https://rule34video.com/video/1/x/' },
+  );
+  check('related videos on a video page get MARK', !!$(V.document, '.thumbs .br34-mark'));
+}
+{
+  let calls = 0;
+  const F = await makeWindow(listing(card(931)), {
+    fetchImpl: async () => {
+      calls++;
+      return { ok: false, status: 503 };
+    },
+  });
+  await tick(60);
+  F.window.dispatchEvent(new F.window.Event('scroll'));
+  await tick(60);
+  check('a failed page is not fetched again on scroll', calls === 1, `calls=${calls}`);
+  $(F.document, '.br34-retry').click();
+  await tick(60);
+  check('RETRY fetches it again', calls === 2, `calls=${calls}`);
 }
 
 console.log(failures === 0 ? '\nALL SMOKE CHECKS PASSED' : `\n${failures} SMOKE CHECK(S) FAILED`);

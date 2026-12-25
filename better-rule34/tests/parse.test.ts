@@ -197,12 +197,16 @@ describe('matchesClientFilter', () => {
     expect(matchesClientFilter(card, { ...DEFAULT_FILTER, minRating: 98 })).toBe(false);
     expect(matchesClientFilter(card, { ...DEFAULT_FILTER, minViews: 10000 })).toBe(false);
     expect(matchesClientFilter(card, { ...DEFAULT_FILTER, minViews: 5000 })).toBe(true);
-    expect(matchesClientFilter(card, { minViews: 1000, minRating: 90 })).toBe(true);
+    expect(matchesClientFilter(card, { minViews: 1000, minRating: 90, hideWatched: false })).toBe(
+      true,
+    );
   });
 
   it('never hides a card whose rating or views could not be read', () => {
     const unreadable: CardData = { id: '2', ratingPercent: null, viewsCount: null };
-    expect(matchesClientFilter(unreadable, { minRating: 90, minViews: 50000 })).toBe(true);
+    expect(
+      matchesClientFilter(unreadable, { minRating: 90, minViews: 50000, hideWatched: false }),
+    ).toBe(true);
   });
 });
 

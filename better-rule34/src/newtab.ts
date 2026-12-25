@@ -32,8 +32,8 @@ export function shouldNewTabClick(e: ClickModifiers): boolean {
   return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 }
 
-/** Our own controls sit inside card links and handle their own clicks. */
-const OWN_CONTROLS = '.br34-mark, .br34-watch-btn';
+/** Controls inside a card link (MARK, the site's "2 versions") keep their own click. */
+const CONTROLS = 'button, [role="button"], input, select, label';
 let wired = false;
 
 /** One delegated listener for the whole document. Repeat calls are no-ops. */
@@ -45,7 +45,7 @@ export function initNewTab(scope: ParentNode = document): void {
     'click',
     (e) => {
       const target = e.target instanceof Element ? e.target : null;
-      if (!target || target.closest(OWN_CONTROLS)) return;
+      if (!target || target.closest(CONTROLS)) return;
       const anchor = target.closest<HTMLAnchorElement>(VIDEO_LINK_SELECTOR);
       if (!anchor || !videoIdFromHref(anchor.getAttribute('href') || '')) return;
       hardenAnchor(anchor);

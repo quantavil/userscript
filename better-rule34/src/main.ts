@@ -8,12 +8,13 @@ import {
 } from './autopager';
 import { AutoplayController } from './autoplay';
 import { decorateCard, paintCard } from './cardmark';
+import { h } from './dom';
 import { hardenAnchorsIn, initNewTab } from './newtab';
-import { cardIdOf, extractCardData, isAdCard, matchesClientFilter } from './parse';
+import { cardIdOf, extractCardData, matchesClientFilter } from './parse';
 import { isPaginationKey, stripPageSegment } from './routes';
 import { mountDurationPreset, SheetFilter } from './sheetfilter';
 import { CSS } from './styles';
-import type { CardData, FilterState } from './types';
+import type { CardData } from './types';
 import { isWatched, onWatchChange } from './watchstore';
 import { attachWatchTracker, mountWatchToggle } from './watchtrack';
 
@@ -30,13 +31,18 @@ const SHEET_RESET = '.fs-sheet__foot [data-act="reset"]';
 
 /** Card element to its parsed data. */
 const managed = new Map<HTMLElement, CardData>();
-let filterBar: SheetFilter | null = null;
-let currentFilter: FilterState | null = null;
+const filterBar = new SheetFilter(onFilterChange);
+const autoplay = new AutoplayController({
+  maxActive: MAX_ACTIVE_PREVIEWS,
+  minRatio: MIN_VISIBLE_RATIO,
+  enabled: !saveDataOn(),
+  isEligible: (card) =>
+    !card.classList.contains('br34-watched') && card.dataset.br34Hidden !== 'true',
+});
 let autoPager: AutoPager | null = null;
-let autoplay: AutoplayController | null = null;
 /** Identifies the list last shown. A different key means the site replaced the list. */
-let lastListKey: string | null = null;
-let watchSubscribed = false;
+let lastListKey = '';
+let lastSort: string | null = null;
 let emptyPages = 0;
 let scanTimer = 0;
 
@@ -49,57 +55,53 @@ function saveDataOn(): boolean {
 
 function injectStyles(): void {
   if (document.getElementById('br34-styles')) return;
-  const style = document.createElement('style');
-  style.id = 'br34-styles';
-  style.textContent = CSS;
-  (document.head || document.documentElement).append(style);
+  (document.head || document.documentElement).append(h('style', { id: 'br34-styles' }, CSS));
 }
 
 /** Registers one card: parse it, add the watched toggle, and queue its preview. */
 function adopt(el: HTMLElement): void {
   if (managed.has(el)) return;
-  if (isAdCard(el)) {
-    el.remove();
-    return;
-  }
   const data = extractCardData(el);
   if (!data) return;
   managed.set(el, data);
   hardenAnchorsIn(el);
   decorateCard(el, data.id, isWatched(data.id));
-  autoplay?.observe(el);
+  autoplay.observe(el);
 }
 
+/** Takes in every video card on the page: the list, side sections and related videos. */
 function scanCards(): void {
-  const container = findVideosContainer();
-  if (container) {
-    for (const el of container.querySelectorAll<HTMLElement>('.item.thumb')) adopt(el);
-  }
+  for (const el of document.querySelectorAll<HTMLElement>('.item.thumb')) adopt(el);
   for (const el of Array.from(managed.keys())) {
     if (el.isConnected) continue;
     managed.delete(el);
-    autoplay?.unobserve(el);
+    autoplay.unobserve(el);
   }
 }
 
+/** Filters apply on listing pages only, where the controls and the bar that explain them are. */
 function applyFilter(): void {
-  if (!currentFilter) return;
-  let visible = 0;
-  for (const [el, data] of managed) {
-    const ok = matchesClientFilter(data, currentFilter);
-    el.dataset.br34Hidden = ok ? 'false' : 'true';
-    if (ok) visible++;
+  if (isListingPage()) {
+    const filter = filterBar.getFilter();
+    let visible = 0;
+    for (const [el, data] of managed) {
+      const ok = matchesClientFilter(data, filter, isWatched(data.id));
+      el.dataset.br34Hidden = ok ? 'false' : 'true';
+      if (ok) visible++;
+    }
+    filterBar.setCount(visible, managed.size, findVideosContainer());
   }
-  filterBar?.setCount(visible, managed.size);
-  autoplay?.refresh();
+  autoplay.refresh();
 }
 
 function syncWatchState(): void {
   for (const [el, data] of managed) paintCard(el, isWatched(data.id));
-  autoplay?.refresh();
+  applyFilter();
+  // Hiding watched cards can leave the page too short to scroll.
+  autoPager?.nudge();
 }
 
-/** Writes the active sort into the address bar without a reload. */
+/** Writes the active sort into the address bar without a reload, and drops the page number. */
 function syncUrlSort(sortBy: string | null): void {
   try {
     const url = new URL(window.location.href);
@@ -115,7 +117,7 @@ function syncUrlSort(sortBy: string | null): void {
   }
 }
 
-/** Top `limit` real card ids on the page. Ad cards have no id and are skipped. */
+/** Top `limit` real card ids in the list. Ad cards have no id and are skipped. */
 function topCardIds(limit: number): string[] {
   const ids: string[] = [];
   for (const el of findVideosContainer()?.querySelectorAll<HTMLElement>('.item.thumb') ?? []) {
@@ -139,14 +141,13 @@ function currentListKey(): string {
   return `${window.location.pathname}?${params}|${readActiveSort(document) ?? ''}|${topCardIds(5).join(',')}`;
 }
 
-/** Puts the rating and views pills into the ALL FILTERS sheet body, if the sheet is on the page. */
+/** Puts our rows into each ALL FILTERS sheet on the page. */
 function mountSheetControls(): void {
-  if (!filterBar) return;
+  if (!isListingPage()) return;
   for (const body of document.querySelectorAll<HTMLElement>('.fs-sheet__body')) {
     if (body.querySelector('[data-sec="date"]') && body.querySelector('[data-sec="dur"]')) {
       mountDurationPreset(body);
       filterBar.mount(body);
-      return;
     }
   }
 }
@@ -157,26 +158,42 @@ function refresh(): void {
   mountSheetControls();
   scanCards();
   applyFilter();
+  // Does nothing away from a video page.
+  mountWatchToggle();
 }
 
 /** The site replaced the list: start the list over. */
 function reloadList(): void {
-  syncUrlSort(readActiveSort(document));
+  const sort = readActiveSort(document);
+  // Only a new sort rewrites the address. Anything else keeps the page number it shows.
+  if (sort !== lastSort) syncUrlSort(sort);
+  lastSort = sort;
   managed.clear();
-  autoplay?.reset();
+  autoplay.reset();
   emptyPages = 0;
   refresh();
   autoPager?.reset();
   lastListKey = currentListKey();
 }
 
-function syncList(): void {
-  if (currentListKey() !== lastListKey) reloadList();
-  else refresh();
+function startAutoPager(): void {
+  autoPager = new AutoPager({ onNewCards });
+  autoPager.init();
+  lastSort = readActiveSort(document);
+  lastListKey = currentListKey();
 }
 
-function onFilterChange(filter: FilterState): void {
-  currentFilter = filter;
+/** Brings the page up to date. Safe to call any number of times. */
+function sync(): void {
+  if (autoPager && isListingPage() && currentListKey() !== lastListKey) {
+    reloadList();
+    return;
+  }
+  refresh();
+  if (!autoPager && isListingPage() && findVideosContainer()) startAutoPager();
+}
+
+function onFilterChange(): void {
   emptyPages = 0;
   applyFilter();
   // A filter can leave the page too short to scroll. Pull in more until it fills.
@@ -186,6 +203,8 @@ function onFilterChange(filter: FilterState): void {
 function onNewCards(els: HTMLElement[]): void {
   for (const el of els) adopt(el);
   applyFilter();
+  // Our own append is not the site swapping the list.
+  lastListKey = currentListKey();
   const anyVisible = els.some((el) => el.dataset.br34Hidden !== 'true');
   emptyPages = anyVisible ? 0 : emptyPages + 1;
   if (emptyPages < MAX_EMPTY_PAGES) autoPager?.nudge();
@@ -193,51 +212,14 @@ function onNewCards(els: HTMLElement[]): void {
 
 function boot(): void {
   injectStyles();
-  unclipBodyOverflow();
-  cleanAds();
   initNewTab(document);
-
-  if (!isListingPage()) {
-    attachWatchTracker();
-    mountWatchToggle();
-    return;
-  }
-  if (!findVideosContainer()) return;
-
-  filterBar ??= new SheetFilter(onFilterChange);
-  currentFilter = filterBar.getFilter();
-  autoplay ??= new AutoplayController({
-    maxActive: MAX_ACTIVE_PREVIEWS,
-    minRatio: MIN_VISIBLE_RATIO,
-    enabled: !saveDataOn(),
-    isEligible: (card) =>
-      !card.classList.contains('br34-watched') && card.dataset.br34Hidden !== 'true',
-  });
-  if (!watchSubscribed) {
-    watchSubscribed = true;
-    onWatchChange(syncWatchState);
-  }
-
-  if (!autoPager) {
-    refresh();
-    autoPager = new AutoPager({ onNewCards });
-    autoPager.init();
-    lastListKey = currentListKey();
-    return;
-  }
-  syncList();
+  attachWatchTracker();
+  sync();
 }
 
 function scheduleScan(): void {
   window.clearTimeout(scanTimer);
-  scanTimer = window.setTimeout(() => {
-    if (!isListingPage()) return;
-    if (!filterBar) {
-      boot();
-      return;
-    }
-    syncList();
-  }, SCAN_DELAY_MS);
+  scanTimer = window.setTimeout(sync, SCAN_DELAY_MS);
 }
 
 function hasSelector(nodes: NodeList, selector: string): boolean {
@@ -248,14 +230,16 @@ function hasSelector(nodes: NodeList, selector: string): boolean {
   return false;
 }
 
-// Clear all in the ALL FILTERS sheet also clears the min rating and views.
-document.addEventListener(
-  'click',
-  (e) => {
-    if (e.target instanceof Element && e.target.closest(SHEET_RESET)) filterBar?.reset();
-  },
-  true,
-);
+/** The site redraws its duration pills after a click or typing. Repaint our preset after it. */
+function onSheetInput(e: Event): void {
+  if (!(e.target instanceof Element)) return;
+  if (e.type === 'click' && e.target.closest(SHEET_RESET)) filterBar.reset();
+  if (e.target.closest(`[data-sec="dur"], ${SHEET_RESET}`)) window.setTimeout(mountSheetControls);
+}
+
+document.addEventListener('click', onSheetInput, true);
+document.addEventListener('input', onSheetInput, true);
+onWatchChange(syncWatchState);
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
@@ -263,15 +247,12 @@ else boot();
 window.addEventListener('load', boot);
 
 new MutationObserver((mutations) => {
-  const appending = autoPager?.getIsAppending() ?? false;
   let cards = false;
   let sheet = false;
   for (const m of mutations) {
     sheet ||= hasSelector(m.addedNodes, SHEET_MARK);
-    if (!appending) {
-      cards ||=
-        hasSelector(m.addedNodes, '.item.thumb') || hasSelector(m.removedNodes, '.item.thumb');
-    }
+    cards ||=
+      hasSelector(m.addedNodes, '.item.thumb') || hasSelector(m.removedNodes, '.item.thumb');
   }
   if (sheet) mountSheetControls();
   if (cards) scheduleScan();

@@ -1,6 +1,6 @@
 {
   "name": "better-rule34",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Rule34Video enhancements: in-sheet minimum rating and view count filters, seamless infinite scroll, viewport preview autoplay, watch history tracking, and ad cleanup.",
   "license": "GPL-3.0-or-later",
