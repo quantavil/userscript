@@ -48,6 +48,9 @@ test("dropdown keyboard selection fires one change and respects disabled options
   expect(trigger.getAttribute("aria-label")).toBe("Destination port: Beta");
   expect(changes).toBe(1);
   window.document.querySelector<HTMLButtonElement>(".bd-trigger")!.click();
+  expect(
+    window.document.querySelector(".bd-highlighted span")?.textContent,
+  ).toBe("Beta");
   search.value = "Blocked";
   search.dispatchEvent(new window.Event("input", { bubbles: true }));
   await pause();

@@ -62,6 +62,18 @@ describe("product form integration", () => {
     expect(
       window.document.querySelector<HTMLElement>(".bic-dbk-popup")!.hidden,
     ).toBe(true);
+    // Reopening a filled field offers every scheme and marks the current one.
+    input.blur();
+    input.focus();
+    await wait();
+    expect(window.document.querySelectorAll(".bic-dbk-option").length).toBe(3);
+    expect(
+      window.document.querySelector("[aria-current] .bic-dbk-code")
+        ?.textContent,
+    ).toBe("761699B");
+    input.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
     const callbacks: Array<(response: unknown) => void> = [];
     Object.assign(globalThis, {
       GM_xmlhttpRequest: (options: { onload: (response: unknown) => void }) =>

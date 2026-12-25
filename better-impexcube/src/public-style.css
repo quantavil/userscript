@@ -18,7 +18,7 @@
 }
 .site-navbar .site-navigation .site-menu .has-children .dropdown a { color: var(--bic-text) !important; }
 .site-menu .has-children .dropdown > li > a:hover, .site-menu .has-children .dropdown a.active {
-  background: #473e31 !important; color: var(--bic-accent) !important;
+  background: var(--bic-accent-wash) !important; color: var(--bic-accent) !important;
 }
 /* Both sites' logo images are drawn for light backgrounds: use one text wordmark. */
 .site-logo img { display: none !important; }
@@ -88,7 +88,9 @@ button.button:hover { background: var(--bic-accent-hover) !important; }
 .card-box :is(input.form-control, input.cls_inp, input[type="text"]) { background: var(--bic-field) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-field-edge) !important; border-radius: 4px; }
 .card-box input::placeholder { color: var(--bic-muted); opacity: 0.8; }
 .card-box { padding-bottom: 14px; }
-.card-box > .row, .card-box > form > .row { padding-left: 14px; padding-right: 14px; }
+.card-box > .row, .card-box > form > .row { margin-left: 0; margin-right: 0; padding-left: 14px; padding-right: 14px; }
+/* The one-twelfth column is narrower than its Search button. */
+.card-box [class*="col-"]:has(> .btn) { max-width: none; min-width: max-content; }
 .card-box .head_card > * { box-shadow: none !important; }
 /* Duty result page: nested white rows, light table panels, slate section bars. */
 :root .card-box .row, :root .card-box .main_Duty_content2, :root .card-box [class*="col-"] { background: transparent !important; color: var(--bic-text) !important; }
@@ -104,3 +106,12 @@ button.button:hover { background: var(--bic-accent-hover) !important; }
 :root .nav-tabs .nav-link { background: transparent !important; color: var(--bic-muted) !important; border: 1px solid transparent !important; }
 :root .nav-tabs .nav-link:hover { color: var(--bic-accent) !important; }
 :root .nav-tabs .nav-link.active { background: var(--bic-raised) !important; color: var(--bic-accent) !important; border-color: var(--bic-border) var(--bic-border) var(--bic-raised) !important; }
+
+/* Sign-in: a soft accent glow and one raised card. */
+body:has(#mainContent) { min-height: 100vh; margin: 0; background: radial-gradient(820px 480px at 50% -8%, #f0b95c1f, transparent 70%), var(--bic-bg) fixed !important; }
+#mainContent .card { position: relative; overflow: hidden; border-radius: 18px; padding: 30px 6px 22px; box-shadow: var(--bic-shadow); }
+#mainContent .card::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, transparent, var(--bic-accent), transparent); }
+#mainContent .card h3 { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+#mainContent .card :is(select, input.form-control) { min-height: 42px; border-radius: 10px; }
+#mainContent .card :is(.btn, input[type="submit"], #btnGo) { min-height: 42px; border-radius: 10px; background-image: var(--bic-sheen) !important; box-shadow: 0 6px 18px #f0b95c33; }
+.card-box { box-shadow: var(--bic-shadow-card) !important; }

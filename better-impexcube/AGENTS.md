@@ -26,6 +26,10 @@ Keep the original product inputs, disabled state, change handlers, ASP.NET postb
 
 The account master (`kpoimport.impexcube.in`, Bootstrap 5, loaded in an iframe on the Customer Master page) paints `label` `#333` and sets green/red/blue text as `rgb()` inline colours; `site-style.css` overrides these. The `.Popup`/`.PopupCopy` modals are white native panels and are themed dark. Chrome autofill gets an explicit dark fill. Verify by injecting the CSS into the live page and measuring contrast, never by trusting screenshots alone.
 
+## Shared helpers
+
+Watch the page with `watchDom(selector, scan)` from `src/dom.ts` rather than a new `MutationObserver`. Position pop-ups with `anchor` from `src/float.ts`, pass instructions to opened tabs through `src/handoff.ts`, and build DOM without `innerHTML` (`icon` in `src/dom.ts` makes SVG icons). The userscript version comes from `package.json`.
+
 ## Theme tokens
 
-All colours come from `:root` tokens in `src/site-style.css` (`--bic-*`). Popups injected by `dates.ts` and `dropdown.ts` (calendar, searchable select) use the same tokens; do not add new hex literals for surfaces, borders or the accent.
+All colours come from `:root` tokens in `src/site-style.css` (`--bic-*`). All controls the script injects (searchable select, calendar, DBK picker, job search, delete dialog) are styled in `src/widgets.css` with the same tokens; do not put CSS strings back into the modules, and do not add new hex literals for surfaces, borders or the accent.

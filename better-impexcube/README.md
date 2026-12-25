@@ -38,6 +38,19 @@ The header branch and financial-year dropdowns use the options from ImpexCube’
 
 ## Changelog
 
+### 2.7.0
+
+- New look: a deeper dark palette with clearer layers, one typeface across the legacy pages, rounded fields and buttons with focus glow, quieter tabs, grids with horizontal rules and row hover, and a raised sign-in card. All colours come from the `--bic-*` tokens.
+- Fixed the Delete job dialog, whose title and warning were nearly invisible on the dark background.
+- Searchable dropdowns now open on the current choice, tick it, highlight matched text and show more rows.
+- Reopening a filled DBK field lists every scheme for the RITC and marks the current one (previously only that code was shown). Added a scheme count, matched-text highlighting and rate badges.
+- Job search: press `/` to focus it, `↑`/`↓` to move between results, `Enter` to open and `Esc` to close. Clicking a result's text opens it.
+- Date fields show the accepted input formats on hover, the calendar button uses an icon, and invalid dates are marked for screen readers.
+- Larger labels and chips in the product History panel, and one consistent style for all added controls.
+- Clicking inside the Delete job dialog's padding no longer closes it.
+- Dropped the unused `GM_addStyle` permission, and the pop-up positioning, tab hand-off and page-watching code is now shared between features.
+- Updated dependencies: Vite+ 1.12, TypeScript 7.1, Preact 11.3, Floating UI 1.8.1, Biome 2.6.12 and Knip 6.58.
+
 ### 2.5.2
 
 - Enlarged the invoice and product chip lists to whole rows (up to eight invoice rows and four product rows) with a thin scrollbar, and allowed scrolling to chain to the page at the list edges instead of trapping it.

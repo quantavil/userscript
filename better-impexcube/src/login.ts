@@ -1,3 +1,5 @@
+import { watchDom } from "./dom";
+
 export function currentFinancialYear(date = new Date()): string {
   if (Number.isNaN(date.getTime())) return "";
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -55,8 +57,5 @@ function applyLoginDefaults(date: Date): boolean {
  */
 export function installLoginDefaults(date = new Date()): void {
   if (location.hostname.toLowerCase() !== "export.impexcube.in") return;
-  applyLoginDefaults(date);
-  new MutationObserver(() => {
-    applyLoginDefaults(date);
-  }).observe(document.body, { childList: true, subtree: true });
+  watchDom("select", () => applyLoginDefaults(date));
 }

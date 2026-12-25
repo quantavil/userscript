@@ -1,11 +1,5 @@
-import {
-  autoUpdate,
-  computePosition,
-  flip,
-  offset,
-  shift,
-} from "@floating-ui/dom";
-import { watchDom } from "./dom";
+import { icon, watchDom } from "./dom";
+import { anchor } from "./float";
 
 const months = [
   "Jan",
@@ -72,31 +66,13 @@ function parse(value: string): Date | null {
     : null;
 }
 
+function setInvalid(input: HTMLInputElement, invalid: boolean): void {
+  input.classList.toggle("invalid", invalid);
+  if (invalid) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
+
 export function installDates(): void {
-  const style = document.createElement("style");
-  style.textContent = `
-    .impex-date-wrapper{display:inline-flex;align-items:center;gap:3px}
-    .impex-date-btn{cursor:pointer;background:var(--bic-raised);border:1px solid var(--bic-border);border-radius:4px;padding:2px 6px;min-height:24px}
-    .impex-date-btn:disabled{opacity:.5;cursor:not-allowed}
-    .impex-date-input.invalid{outline:2px solid #ffa0a0}
-    .impex-calendar-popup{position:fixed;z-index:2147483000;width:238px;max-width:calc(100vw - 16px);box-sizing:border-box;padding:8px;background:var(--bic-panel);border:1px solid var(--bic-border);border-radius:10px;box-shadow:0 12px 30px #0008;font:12px/1.4 system-ui,sans-serif;color:var(--bic-text);font-variant-numeric:tabular-nums}
-    .impex-calendar-popup[hidden]{display:none}
-    .impex-calendar-popup button{box-sizing:border-box;min-width:0;margin:0;border:0;background:transparent;color:inherit;font:inherit;line-height:1;cursor:pointer;box-shadow:none;text-shadow:none}
-    .impex-cal-header{display:grid;grid-template-columns:26px 26px minmax(0,1fr) 26px 26px;align-items:center;text-align:center}
-    .impex-cal-title{font-weight:700;white-space:nowrap}
-    .impex-calendar-popup .impex-cal-nav{width:26px;height:26px;padding:0;border-radius:4px;font-size:16px}
-    .impex-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;margin:5px 0}
-    .impex-cal-grid>span{display:grid;place-items:center;height:22px;color:var(--bic-muted);font-size:11px;font-weight:600}
-    .impex-calendar-popup .impex-cal-day{display:grid;place-items:center;width:100%;height:28px;padding:0;border-radius:4px}
-    .impex-calendar-popup .impex-cal-day.other-month{color:var(--bic-muted);opacity:.6}
-    .impex-calendar-popup .impex-cal-day.today:not(.selected){box-shadow:inset 0 0 0 1px var(--bic-accent);color:var(--bic-accent);font-weight:700}
-    .impex-calendar-popup .impex-cal-day.selected{background:var(--bic-accent);color:var(--bic-on-accent);font-weight:700}
-    .impex-quick-btns{display:flex;justify-content:center;gap:6px;padding-top:5px;border-top:1px solid var(--bic-border)}
-    .impex-calendar-popup .impex-quick-btn{padding:6px 9px;border-radius:4px;color:var(--bic-accent);font-weight:600}
-    .impex-calendar-popup button:hover:not(.selected){background:var(--bic-raised)}
-    .impex-calendar-popup button:focus-visible{outline:2px solid var(--bic-accent);outline-offset:1px}
-  `;
-  document.head.append(style);
   const popup = document.createElement("div");
   popup.className = "impex-calendar-popup";
   popup.hidden = true;
@@ -113,7 +89,7 @@ export function installDates(): void {
     if (!active || active.disabled || active.readOnly) return;
     const input = active;
     input.value = format(date);
-    input.classList.remove("invalid");
+    setInvalid(input, false);
     close();
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -204,15 +180,7 @@ export function installDates(): void {
     active = input;
     popup.hidden = false;
     render(parse(input.value) ?? new Date());
-    cleanup = autoUpdate(button, popup, () => {
-      void computePosition(button, popup, {
-        strategy: "fixed",
-        placement: "bottom-start",
-        middleware: [offset(4), flip(), shift({ padding: 8 })],
-      }).then(({ x, y }) =>
-        Object.assign(popup.style, { left: `${x}px`, top: `${y}px` }),
-      );
-    });
+    cleanup = anchor(button, popup);
   };
   const outside = (event: Event) => {
     const target = event.target as Node;
@@ -243,6 +211,9 @@ export function installDates(): void {
       controls.add(input);
       input.classList.add("impex-date-input");
       input.removeAttribute("maxlength");
+      if (!input.title)
+        input.title =
+          "DD/MM/YYYY. Also accepts “18 dec”, “today” or “-1”; ↑ ↓ change the day.";
       const wrapper = document.createElement("span");
       wrapper.className = "impex-date-wrapper";
       input.before(wrapper);
@@ -250,7 +221,11 @@ export function installDates(): void {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "impex-date-btn";
-      button.textContent = "📅";
+      button.append(
+        icon(
+          "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4",
+        ),
+      );
       button.setAttribute("aria-label", "Open calendar");
       wrapper.append(button);
       const sync = () => {
@@ -275,15 +250,15 @@ export function installDates(): void {
       }
       const normalize = () => {
         if (!input.value.trim()) {
-          input.classList.remove("invalid");
+          setInvalid(input, false);
           return;
         }
         if (input.readOnly || input.disabled) return;
         const date = parse(input.value);
         if (date) {
           input.value = format(date);
-          input.classList.remove("invalid");
-        } else input.classList.add("invalid");
+          setInvalid(input, false);
+        } else setInvalid(input, true);
       };
       input.addEventListener("change", normalize, true);
       input.addEventListener("blur", normalize, true);

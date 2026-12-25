@@ -1,61 +1,86 @@
 /* Shared palette and base styles */
 :root {
   color-scheme: dark;
-  --bic-on-accent: #241c11;
-  --bic-accent-hover: #f0c98b;
-  --bic-accent-edge: #c69b59;
-  --bic-border-strong: #5c6675;
-  --bic-surface-2: #3e454f;
-  --bic-head: #454d58;
-  --bic-accent-wash: #51432f;
-  --bic-hover: #474f5a;
-  --bic-disabled: #393f48;
-  --bic-disabled-text: #bcc4cf;
+  --bic-bg: #14161b;
+  --bic-panel: #1b1e25;
+  --bic-row-alt: #1f232b;
+  --bic-head: #222731;
+  --bic-surface-2: #232833;
+  --bic-raised: #2a303b;
+  --bic-hover: #303744;
+  --bic-field: #111319;
+  --bic-field-edge: #465064;
+  --bic-border: #2c323e;
+  --bic-border-strong: #404859;
+  --bic-line: #ffffff12;
+  --bic-text: #e9ecf2;
+  --bic-muted: #9fa8ba;
+  --bic-accent: #f0b95c;
+  --bic-accent-hover: #ffcb76;
+  --bic-accent-edge: #b98a3e;
+  --bic-accent-wash: #3a2f1d;
+  --bic-on-accent: #1f1504;
+  --bic-link: #f4cd87;
+  --bic-info: #7dd3fc;
+  --bic-disabled: #20232b;
+  --bic-disabled-text: #a4acbb;
   --bic-danger: #ffa0a0;
+  --bic-danger-bg: #2f171a;
+  --bic-danger-border: #6e272b;
   --bic-success: #86efac;
-  --bic-success-bg: #1a382b;
-  --bic-success-border: #2d6a4f;
-  --bic-danger-bg: #3b1c1c;
-  --bic-danger-border: #7f1d1d;
-  --bic-bg: #2f343b;
-  --bic-panel: #373d46;
-  --bic-raised: #3f4751;
-  --bic-field: #272c34;
-  --bic-field-edge: #667282;
-  --bic-border: #4e5763;
-  --bic-text: #eef1f5;
-  --bic-muted: #bcc4cf;
-  --bic-accent: #e4b971;
+  --bic-success-bg: #11291f;
+  --bic-success-border: #24533d;
+  --bic-radius: 8px;
+  --bic-radius-lg: 12px;
+  --bic-shadow: 0 18px 44px #0009, 0 2px 8px #0006;
+  --bic-shadow-card: 0 1px 2px #0006, 0 8px 24px #0003;
+  --bic-ring: 0 0 0 3px #f0b95c38;
+  --bic-sheen: linear-gradient(180deg, #ffffff38, #ffffff00);
+  --bic-font: Inter, "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  --bic-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  scrollbar-color: var(--bic-border-strong) transparent;
 }
+::selection { background: var(--bic-accent); color: var(--bic-on-accent); }
 
 /* Shared ImpexCube controls. Layout tables remain untouched. */
-body { background: var(--bic-bg) !important; color: var(--bic-text) !important; }
+body { background: var(--bic-bg) !important; color: var(--bic-text) !important; font-family: var(--bic-font) !important; -webkit-font-smoothing: antialiased; }
+/* One typeface across the legacy markup. Icon fonts and report previews keep their own. */
+body :where(td, th, div, p, a, label, legend, li, h1, h2, h3, h4, h5, h6, font, input, select, textarea, button, span:not([class*="fa"], [class*="icon"], [class*="glyph"], [class*="bic-"])):not([id$="_oReportDiv" i] *, .MSRS-RVC *) { font-family: var(--bic-font) !important; }
 .main, .page, .panel, .panel-body { background-color: transparent; color: var(--bic-text); }
 input[type="text"], input[type="password"], input[type="number"], select, textarea {
   box-sizing: border-box; min-height: 28px; padding: 3px 7px;
-  border: 1px solid var(--bic-field-edge); border-radius: 5px;
-  background: var(--bic-field); color: var(--bic-text); font: 13px/1.3 system-ui, sans-serif;
+  border: 1px solid var(--bic-field-edge); border-radius: var(--bic-radius);
+  background: var(--bic-field); color: var(--bic-text); font: 13px/1.3 var(--bic-font);
+}
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], select, textarea):hover:not(:disabled, [readonly]) { border-color: var(--bic-muted); }
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], select, textarea):focus { border-color: var(--bic-accent) !important; box-shadow: var(--bic-ring); }
+/* Unclassed native buttons get a quiet secondary style. */
+input:is([type="submit"], [type="button"], [type="reset"]) { min-height: 28px; padding: 2px 12px; border: 1px solid var(--bic-border-strong); border-radius: var(--bic-radius); background-color: var(--bic-raised); color: var(--bic-text); cursor: pointer; }
+input:is([type="submit"], [type="button"], [type="reset"]):hover:not(:disabled) { border-color: var(--bic-accent-edge); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(input, select, textarea, button, .ajax__tab_tab, .bic-h-chip) { transition: background-color 0.14s, border-color 0.14s, box-shadow 0.14s, filter 0.14s, color 0.14s; }
 }
 :is(input, select, textarea):disabled { background: var(--bic-disabled); color: var(--bic-disabled-text); }
 :is(input, select, textarea, button, a):focus-visible { outline: 2px solid var(--bic-accent); outline-offset: 2px; }
-.main a { color: #efd0a0; }
-:root .ajax__tab_header { height: auto !important; min-height: 42px; overflow: visible !important; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; background: #394049; border: 1px solid var(--bic-border); border-bottom: 0; }
+.main a { color: var(--bic-link); }
+:root .ajax__tab_header { height: auto !important; min-height: 44px; overflow: visible !important; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; background: var(--bic-head); border: 1px solid var(--bic-border); border-bottom: 0; border-radius: var(--bic-radius-lg) var(--bic-radius-lg) 0 0; }
 :root .ajax__tab_header > span, :root .ajax__tab_outer, :root .ajax__tab_inner { background: none !important; padding: 0 !important; height: auto !important; }
-.ajax__tab_tab { display: inline-block; height: auto !important; padding: 9px 11px !important; margin: 2px !important; border: 1px solid #4e5763 !important; border-radius: 5px; background: #424954 !important; color: var(--bic-muted) !important; font: 600 13px/1.25 system-ui, sans-serif !important; }
-.ajax__tab_active .ajax__tab_tab { background: var(--bic-accent) !important; border-color: var(--bic-accent) !important; color: var(--bic-on-accent) !important; }
-.ajax__tab_tab:hover { filter: brightness(1.13); }
-.ajax__tab_body { background: var(--bic-panel) !important; border: 1px solid var(--bic-border) !important; padding: 14px !important; color: var(--bic-text); }
+.ajax__tab_tab { display: inline-block; height: auto !important; padding: 8px 12px !important; margin: 1px !important; border: 1px solid transparent !important; border-radius: var(--bic-radius); background: transparent !important; color: var(--bic-muted) !important; font: 600 13px/1.25 var(--bic-font) !important; cursor: pointer; }
+.ajax__tab_active .ajax__tab_tab { background: var(--bic-accent-wash) !important; border-color: var(--bic-accent-edge) !important; color: var(--bic-accent) !important; }
+.ajax__tab_outer:hover .ajax__tab_tab, .ajax__tab_tab:hover { background: var(--bic-hover) !important; color: var(--bic-text) !important; }
+.ajax__tab_active .ajax__tab_outer:hover .ajax__tab_tab, .ajax__tab_active .ajax__tab_tab:hover { background: var(--bic-accent-wash) !important; color: var(--bic-accent) !important; }
+.ajax__tab_body { background: var(--bic-panel) !important; border: 1px solid var(--bic-border) !important; border-radius: 0 0 var(--bic-radius-lg) var(--bic-radius-lg); padding: 16px !important; color: var(--bic-text); box-shadow: var(--bic-shadow-card); }
 /* GridView tables only; ordinary tables are used extensively for form layout. */
 table.table-wrapper, table[id*="_gv"] { border: 1px solid var(--bic-border) !important; color: var(--bic-text) !important; }
-table.table-wrapper th, table[id*="_gv"] th { background: var(--bic-head) !important; color: #e3e8ee !important; border-color: var(--bic-border) !important; padding: 8px 5px; }
-table.table-wrapper td, table[id*="_gv"] td { border-color: var(--bic-border) !important; color: var(--bic-text) !important; }
-table.table-wrapper tr:nth-child(even), table[id*="_gv"] tr:nth-child(even) { background: #3c434d !important; }
-table.table-wrapper tr:nth-child(odd), table[id*="_gv"] tr:nth-child(odd) { background: #383e47 !important; }
-table.table-wrapper a, table[id*="_gv"] a { color: #efd0a0 !important; }
+table.table-wrapper th, table[id*="_gv"] th { background: var(--bic-head) !important; color: var(--bic-text) !important; padding: 8px 5px; }
+table.table-wrapper td, table[id*="_gv"] td { color: var(--bic-text) !important; }
+table.table-wrapper tr:nth-child(even), table[id*="_gv"] tr:nth-child(even) { background: var(--bic-row-alt) !important; }
+table.table-wrapper tr:nth-child(odd), table[id*="_gv"] tr:nth-child(odd) { background: var(--bic-panel) !important; }
+table.table-wrapper a, table[id*="_gv"] a { color: var(--bic-link) !important; }
 /* Native AJAX autocomplete can render either list items or a nested grid. */
 :is(.completionList, .completionListProduct) { background: var(--bic-surface-2) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-border-strong) !important; box-shadow: 0 12px 30px #0008; }
 :is(.completionList, .completionListProduct) :is(li, table, tbody, tr, td, th, div, span), .listItem { background: var(--bic-surface-2) !important; color: var(--bic-text) !important; border-color: var(--bic-border) !important; }
-:is(.completionList, .completionListProduct) th { background: var(--bic-hover) !important; color: #e3e8ee !important; }
+:is(.completionList, .completionListProduct) th { background: var(--bic-hover) !important; color: var(--bic-text) !important; }
 :is(.completionList, .completionListProduct) :is(li:hover, tr:hover, .highlightedListItem, .itemHighlighted), .highlightedListItem { background: var(--bic-accent-wash) !important; color: var(--bic-text) !important; }
 :is(.completionList, .completionListProduct) :is(li:hover, tr:hover) :is(td, span) { background: var(--bic-accent-wash) !important; }
 /* Legacy pages and panels use hard-coded light inline background colors rather than a shared class. */
@@ -81,27 +106,24 @@ table.table-wrapper a, table[id*="_gv"] a { color: #efd0a0 !important; }
 #ContentPlaceHolder1_txtPortdetails { background: var(--bic-field) !important; color: var(--bic-text) !important; }
 /* RITC and other multi-column suggestions use jQuery UI, not AJAX lists. */
 .ui-autocomplete.ui-menu { background: var(--bic-surface-2) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-border-strong) !important; box-shadow: 0 12px 30px #0008; }
-.ui-autocomplete .ui-autocomplete-header { background: var(--bic-hover) !important; color: #e3e8ee !important; border-color: var(--bic-border) !important; }
+.ui-autocomplete .ui-autocomplete-header { background: var(--bic-hover) !important; color: var(--bic-text) !important; border-color: var(--bic-border) !important; }
 .ui-autocomplete .ui-menu-item-wrapper { background: var(--bic-surface-2) !important; color: var(--bic-text) !important; border-color: var(--bic-border) !important; }
 .ui-autocomplete .ui-menu-item-wrapper:is(:hover, .ui-state-active) { background: var(--bic-accent-wash) !important; color: var(--bic-text) !important; }
 .ajax__tab_body fieldset { border-color: var(--bic-border) !important; color: var(--bic-text); }
 .ajax__tab_body legend { color: var(--bic-muted); }
 /* A direct header row identifies data grids without affecting nested layout tables. */
 table:has(> tbody > tr > th) { border-color: var(--bic-border) !important; color: var(--bic-text) !important; }
-table:has(> tbody > tr > th) > tbody > tr > th { background: var(--bic-head) !important; color: #e3e8ee !important; border-color: var(--bic-border) !important; }
-table:has(> tbody > tr > th) > tbody > tr > td { color: var(--bic-text) !important; border-color: var(--bic-border) !important; }
-table:has(> tbody > tr > th) > tbody > tr:nth-child(even) { background: #3c434d !important; color: var(--bic-text) !important; }
-table:has(> tbody > tr > th) > tbody > tr:nth-child(odd) { background: #383e47 !important; color: var(--bic-text) !important; }
-table:has(> tbody > tr > th) > tbody > tr[style*="font-weight:bold" i] { background: #514532 !important; }
+table:has(> tbody > tr > th) > tbody > tr > th { background: var(--bic-head) !important; }
+table:has(> tbody > tr > th) > tbody > tr > td { color: var(--bic-text) !important; }
+table:has(> tbody > tr > th) > tbody > tr:nth-child(even) { background: var(--bic-row-alt) !important; color: var(--bic-text) !important; }
+table:has(> tbody > tr > th) > tbody > tr:nth-child(odd) { background: var(--bic-panel) !important; color: var(--bic-text) !important; }
+table:has(> tbody > tr > th) > tbody > tr[style*="font-weight:bold" i] { background: var(--bic-accent-wash) !important; }
 table:has(> tbody > tr > th) > tbody > tr > td[style*="background" i], table:has(> tbody > tr > th) > tbody > tr > td[bgcolor] { background: transparent !important; }
-table:has(> tbody > tr > th) > tbody > tr > td a { color: #efd0a0 !important; }
-input[type="text"]:focus, textarea:focus { background-color: var(--bic-field) !important; color: var(--bic-text) !important; border-color: var(--bic-accent) !important; }
+table:has(> tbody > tr > th) > tbody > tr > td a { color: var(--bic-link) !important; }
+input[type="text"]:focus, textarea:focus { background-color: var(--bic-field) !important; color: var(--bic-text) !important; }
 
 /* Put the keyboard focus indicator on the field edge, not outside its border. */
-:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], textarea):focus-visible { outline: 2px solid var(--bic-accent) !important; outline-offset: -2px !important; }
-.impex-date-wrapper { display: inline-flex !important; align-items: center !important; gap: 4px !important; vertical-align: middle !important; }
-.impex-date-input { min-width: 98px !important; }
-
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], textarea):focus-visible { outline: 1px solid var(--bic-accent) !important; outline-offset: -2px !important; box-shadow: var(--bic-ring); }
 /* Accessible contrast overrides for hardcoded inline colors */
 :is(span, font, label, a, p)[style*="color:Red" i],
 :is(span, font, label, a, p)[style*="color: Red" i],
@@ -118,7 +140,7 @@ font[color="red" i] {
 :is(span, font, label, a, p)[style*="color: Blue" i],
 :is(span, font, label, a, p)[style*="color:blue" i],
 :is(span, font, label, a, p)[style*="color:#0066FF" i] {
-  color: #7dd3fc !important;
+  color: var(--bic-info) !important;
 }
 :is(span, font, label, p)[style*="color:Black" i],
 :is(span, font, label, p)[style*="color: Black" i],
@@ -158,8 +180,6 @@ input.aspNetDisabled, select.aspNetDisabled) {
   -webkit-text-fill-color: var(--bic-disabled-text);
   opacity: 1;
 }
-button.impex-date-btn:disabled { color: var(--bic-disabled-text); background: var(--bic-disabled); }
-button.impex-date-btn { min-height: 24px; }
 /* Pure-red inline text is under 4.5:1 on the dark panels. */
 :is(span, font, label, a, p, td)[style*="color:#ff0000" i], :is(span, font, label, a, p, td)[style*="color:#ff3300" i], :is(span, font, label, a, p, td)[style*="color: #ff0000" i] { color: var(--bic-danger) !important; }
 .style1007, a[href*="frmChangePassword" i] { color: var(--bic-danger) !important; }
@@ -171,28 +191,10 @@ textarea { font-size: 12px; }
 .panel > :is(.menubar, .navbar) { background: var(--bic-head) !important; color: var(--bic-text) !important; }
 .panel > .panel-body { background: var(--bic-panel) !important; color: var(--bic-text) !important; }
 table[id*="_gv"] { background: var(--bic-panel) !important; }
-/* The job search creates its own popup after the shared theme is installed. */
-.bic-job-results { background: var(--bic-surface-2) !important; color: var(--bic-text) !important; border-color: var(--bic-border-strong) !important; box-shadow: 0 12px 30px #0008 !important; }
-.bic-job-result { border-color: var(--bic-border) !important; }
-.bic-job-result:hover { background: var(--bic-hover); }
-.bic-job-result small, .bic-job-message { color: var(--bic-muted) !important; }
-.bic-job-result button, .bic-job-more { background: #4c5561; color: var(--bic-text); border: 1px solid var(--bic-border-strong); border-radius: 4px; padding: 4px 8px; }
-.bic-job-result button:hover, .bic-job-more:hover { background: #67563c; }
-.bic-job-result button:focus-visible, .bic-job-more:focus-visible { outline: 2px solid var(--bic-accent); outline-offset: 2px; }
-input.masterbutton { background: var(--bic-accent) !important; color: var(--bic-on-accent) !important; border: 1px solid var(--bic-accent-edge) !important; border-radius: 5px; box-shadow: none !important; }
-input.masterbutton:hover { background: var(--bic-accent-hover) !important; }
-input.button_image1 {
-  background: var(--bic-accent) !important;
-  color: var(--bic-on-accent) !important;
-  border: 1px solid var(--bic-accent-edge) !important;
-  border-radius: 4px !important;
-  cursor: pointer;
-  box-shadow: none !important;
-}
-input.button_image1:hover {
-  background: var(--bic-accent-hover) !important;
-}
-
+input:is(.masterbutton, .button_image1, .stylebutton) { background-color: var(--bic-accent) !important; background-image: var(--bic-sheen) !important; color: var(--bic-on-accent) !important; border: 1px solid var(--bic-accent-edge) !important; border-radius: var(--bic-radius) !important; box-shadow: 0 1px 2px #0007 !important; text-shadow: none !important; font-weight: 600 !important; cursor: pointer; }
+input:is(.masterbutton, .button_image1, .stylebutton):hover:not(:disabled) { background-color: var(--bic-accent-hover) !important; box-shadow: 0 4px 14px #f0b95c40 !important; }
+input:is(.masterbutton, .button_image1, .stylebutton):active:not(:disabled) { filter: brightness(0.92); }
+input:is(.masterbutton, .button_image1, .stylebutton):disabled { filter: grayscale(0.6) brightness(0.7); box-shadow: none !important; cursor: not-allowed; }
 /* ReportViewer and document preview canvas & sheet */
 div[id*="ReportViewer" i][id*="_ctl13" i],
 .MSRS-RVC [id*="_ctl13" i],
@@ -222,8 +224,8 @@ div[id*="ReportViewer" i] [id$="_oReportCell" i] :is(span, div, table, td, th, p
 }
 /* Report toolbar styling */
 .ToolBarBackground, .MenuBarBkGnd, div[id*="ReportViewer" i][id*="_ctl09" i] {
-  background: #394049 !important;
-  border-bottom: 1px solid #4e5763 !important;
+  background: var(--bic-head) !important;
+  border-bottom: 1px solid var(--bic-border) !important;
   color: var(--bic-text) !important;
 }
 .ToolBarBackground input, .ToolBarBackground select,
@@ -290,17 +292,6 @@ table:has(#ContentPlaceHolder1_ddlChecklistFormat) > tbody > tr > td:first-child
   border-top: 1px solid var(--bic-border) !important;
   margin: 3px 0 !important;
 }
-.contextMenu .bic-delete-menu a {
-  color: #ffa0a0 !important;
-}
-.contextMenu .bic-delete-menu.hover a, .contextMenu .bic-delete-menu a:hover {
-  background-color: #5a2323 !important;
-  color: #fca5a5 !important;
-}
-.contextMenu .bic-delete-menu svg {
-  stroke: currentColor !important;
-}
-
 /* DevExtreme DataGrid and FreightCube styling */
 .dx-datagrid, .dx-datagrid-container, .dx-gridbase-container {
   background-color: var(--bic-panel) !important;
@@ -309,18 +300,18 @@ table:has(#ContentPlaceHolder1_ddlChecklistFormat) > tbody > tr > td:first-child
 }
 .dx-datagrid-headers {
   background-color: var(--bic-head) !important;
-  color: #e3e8ee !important;
+  color: var(--bic-text) !important;
   border-bottom: 1px solid var(--bic-border) !important;
 }
 .dx-datagrid-headers .dx-header-row,
 .dx-datagrid-headers th,
 .dx-datagrid-headers td {
   background: var(--bic-head) !important;
-  color: #e3e8ee !important;
+  color: var(--bic-text) !important;
   border-color: var(--bic-border) !important;
 }
 .dx-datagrid-headers .dx-datagrid-text-content {
-  color: #e3e8ee !important;
+  color: var(--bic-text) !important;
 }
 .dx-datagrid-rowsview {
   background-color: var(--bic-panel) !important;
@@ -332,14 +323,14 @@ table:has(#ContentPlaceHolder1_ddlChecklistFormat) > tbody > tr > td:first-child
   color: var(--bic-text) !important;
 }
 .dx-datagrid-rowsview .dx-data-row:nth-child(even) {
-  background-color: #3c434d !important;
+  background-color: var(--bic-row-alt) !important;
 }
 .dx-datagrid-rowsview .dx-data-row:nth-child(odd) {
-  background-color: #383e47 !important;
+  background-color: var(--bic-panel) !important;
 }
 .dx-datagrid-rowsview .dx-data-row:hover,
 .dx-datagrid-rowsview .dx-data-row:hover td {
-  background-color: #48505b !important;
+  background-color: var(--bic-hover) !important;
 }
 .dx-datagrid-header-panel,
 .dx-toolbar,
@@ -348,7 +339,7 @@ table:has(#ContentPlaceHolder1_ddlChecklistFormat) > tbody > tr > td:first-child
   border-color: var(--bic-border) !important;
 }
 .dx-pager {
-  background-color: #394049 !important;
+  background-color: var(--bic-head) !important;
   color: var(--bic-text) !important;
   border-top: 1px solid var(--bic-border) !important;
 }
@@ -383,7 +374,6 @@ table:has(#ContentPlaceHolder1_ddlChecklistFormat) > tbody > tr > td:first-child
 /* Native controls and widgets that kept browser or site default colours. */
 input:is([type="checkbox"], [type="radio"]) { accent-color: var(--bic-accent); }
 :is(input, textarea)::placeholder { color: var(--bic-muted); opacity: 0.8; }
-table[id*="_gv"] tr:nth-child(even), table.table-wrapper tr:nth-child(even) { background: #3f4650 !important; }
 /* The dashboard container is overflow:scroll without overflowing, so it showed empty scrollbars. */
 #dvDash { overflow: auto !important; }
 /* jquery-confirm dialogs (announcements, confirmations) default to white boxes. */
@@ -403,15 +393,15 @@ div[style*="background-color:#A6D3FB" i] legend { color: var(--bic-accent) !impo
 /* BE generation status sits outside .ajax__tab_body: its summary card, status grid (inline `background: white`) and result pane (site white) stay light unless themed here. */
 #ContentPlaceHolder1_panelStatus :is(table, div)[style*="white" i],
 #ContentPlaceHolder1_panelStatus #divResult { background-color: var(--bic-panel) !important; color: var(--bic-text) !important; }
-#ContentPlaceHolder1_panelStatus th { background-color: var(--bic-head) !important; color: #e3e8ee !important; }
+#ContentPlaceHolder1_panelStatus th { background-color: var(--bic-head) !important; color: var(--bic-text) !important; }
 input[type="file"] { background: var(--bic-field) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-field-edge) !important; border-radius: 4px; }
 input[type="file"]::file-selector-button { background: var(--bic-raised); color: var(--bic-text); border: 1px solid var(--bic-border); border-radius: 4px; padding: 3px 10px; margin-right: 8px; cursor: pointer; }
 
 /* Account master (kpoimport.impexcube.in, Bootstrap 5): site CSS paints every label #333, unreadable on the dark panel. */
 label:not([style*="color" i]) { color: var(--bic-text); }
-:is(span, label)[style*="rgb(0, 128, 0)" i] { color: #86efac !important; }
+:is(span, label)[style*="rgb(0, 128, 0)" i] { color: var(--bic-success) !important; }
 :is(span, label, h4)[style*="rgb(255, 0, 0)" i] { color: var(--bic-danger) !important; }
-:is(span, label, h4)[style*="rgb(0, 0, 255)" i] { color: #7dd3fc !important; }
+:is(span, label, h4)[style*="rgb(0, 0, 255)" i] { color: var(--bic-info) !important; }
 .btn-info, button.btn-info { background-color: #38bdf8 !important; border-color: #38bdf8 !important; color: #06202e !important; }
 /* Native modal panels (copy confirmation, supporting-doc popup) have a white background; the shared light text was invisible on it. */
 :is(.Popup, .PopupCopy) { background: var(--bic-panel) !important; color: var(--bic-text) !important; border: 1px solid var(--bic-border-strong) !important; border-radius: 8px; box-shadow: 0 18px 48px #000a; }
@@ -419,7 +409,7 @@ label:not([style*="color" i]) { color: var(--bic-text); }
 /* Chrome autofill / history suggestions repaint fields with black text on a light fill. */
 :is(input, textarea, select):-webkit-autofill, :is(input, textarea, select):-webkit-autofill:focus { -webkit-text-fill-color: var(--bic-text) !important; caret-color: var(--bic-text); box-shadow: 0 0 0 1000px var(--bic-field) inset !important; transition: background-color 9999s ease-out; }
 /* Bootstrap link blue (#0d6efd) is ~4:1 on the dark panel; bootstrap-select menus are white. */
-label.link > a { color: #7dd3fc !important; }
+label.link > a { color: var(--bic-info) !important; }
 .bootstrap-select > .dropdown-menu, .bootstrap-select .dropdown-menu.inner { background: var(--bic-surface-2) !important; border: 1px solid var(--bic-border-strong) !important; box-shadow: 0 12px 30px #0008; }
 .bootstrap-select .dropdown-menu :is(li, a, .text, .dropdown-item) { color: var(--bic-text) !important; background: transparent !important; }
 .bootstrap-select .dropdown-menu :is(a:hover, .active > a, li.selected > a, .dropdown-item:hover, .dropdown-item.active, .dropdown-item.selected) { background: var(--bic-accent-wash) !important; }
@@ -432,4 +422,17 @@ label.link > a { color: #7dd3fc !important; }
   border: 1px solid var(--bic-field-edge) !important;
 }
 .bootstrap-select > .dropdown-toggle .filter-option-inner-inner { color: var(--bic-text) !important; }
-h4.clsHeaderMaster, .page-headerStyle { color: #7dd3fc !important; }
+h4.clsHeaderMaster, .page-headerStyle { color: var(--bic-info) !important; }
+
+/* Data grids: horizontal rules only, a quiet header and a row highlight. */
+table[id*="_gv"] :is(th, td), table.table-wrapper :is(th, td), table:has(> tbody > tr > th) > tbody > tr > :is(th, td) { border-color: var(--bic-line) transparent !important; }
+table[id*="_gv"] th, table.table-wrapper th, table:has(> tbody > tr > th) > tbody > tr > th { color: var(--bic-muted) !important; font-weight: 600; border-bottom-color: var(--bic-border-strong) !important; }
+table[id*="_gv"] > tbody > tr > td, table.table-wrapper > tbody > tr > td, table:has(> tbody > tr > th) > tbody > tr > td { padding-top: 5px; padding-bottom: 5px; }
+table[id*="_gv"] > tbody > tr:hover > td, table.table-wrapper > tbody > tr:hover > td, table:has(> tbody > tr > th) > tbody > tr:hover > td { box-shadow: inset 0 0 0 999px #f0b95c12; }
+.ajax__tab_body fieldset { border-radius: var(--bic-radius-lg); }
+.panel:has(> .menubar, > .navbar) { border: 1px solid var(--bic-border) !important; border-radius: var(--bic-radius-lg); box-shadow: var(--bic-shadow-card); }
+.panel > :is(.menubar, .navbar) { border-radius: var(--bic-radius-lg) var(--bic-radius-lg) 0 0; }
+fieldset { border: 1px solid var(--bic-border) !important; border-radius: var(--bic-radius-lg); }
+legend { color: var(--bic-muted); font-weight: 600; padding: 0 6px; }
+#nav a, .contextMenu li a { text-decoration: none !important; }
+#nav { border-radius: var(--bic-radius); }

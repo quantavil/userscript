@@ -1,12 +1,5 @@
-import {
-  autoUpdate,
-  computePosition,
-  flip,
-  offset,
-  shift,
-  size,
-} from "@floating-ui/dom";
-import { watchDom } from "./dom";
+import { highlight, uid, watchDom } from "./dom";
+import { anchor } from "./float";
 
 type Option = {
   element: HTMLOptionElement;
@@ -60,7 +53,7 @@ function enhance(select: HTMLSelectElement): () => void {
   const list = document.createElement("div");
   list.className = "bd-options";
   list.setAttribute("role", "listbox");
-  list.id = `bic-options-${Math.random().toString(36).slice(2)}`;
+  list.id = uid("bic-options");
   search.setAttribute("aria-controls", list.id);
   popup.append(search, list);
   document.body.append(popup);
@@ -136,11 +129,11 @@ function enhance(select: HTMLSelectElement): () => void {
       row.setAttribute("aria-selected", String(item.element.selected));
       row.setAttribute("aria-disabled", String(item.disabled));
       const text = document.createElement("span");
-      text.textContent = item.text;
+      highlight(text, item.text, query);
       row.append(text);
       if (item.value && item.value !== item.text && item.value.length <= 15) {
         const code = document.createElement("small");
-        code.textContent = item.value;
+        highlight(code, item.value, query);
         row.append(code);
       }
       row.addEventListener("mousedown", (event) => {
@@ -181,29 +174,16 @@ function enhance(select: HTMLSelectElement): () => void {
     popup.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     search.value = "";
-    active = -1;
+    active = options.findIndex(
+      (option) => option.element.selected && !option.disabled,
+    );
     draw();
     document.addEventListener("pointerdown", outside);
-    cleanup = autoUpdate(trigger, popup, () => {
-      void computePosition(trigger, popup, {
-        strategy: "fixed",
-        placement: "bottom-start",
-        middleware: [
-          offset(3),
-          flip(),
-          shift({ padding: 8 }),
-          size({
-            padding: 8,
-            apply({ rects, availableWidth, elements }) {
-              elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, 180), 360, availableWidth)}px`;
-            },
-          }),
-        ],
-      }).then(({ x, y }) =>
-        Object.assign(popup.style, { left: `${x}px`, top: `${y}px` }),
-      );
-    });
+    cleanup = anchor(trigger, popup, (width) =>
+      Math.min(Math.max(width, 180), 360),
+    );
     search.focus();
+    list.children[active]?.scrollIntoView({ block: "nearest" });
   };
   trigger.addEventListener("click", () => (open ? close(true) : show()));
   trigger.addEventListener("keydown", (event) => {
@@ -278,20 +258,6 @@ function enhance(select: HTMLSelectElement): () => void {
 }
 
 export function installDropdowns(): void {
-  const style = document.createElement("style");
-  style.textContent = `
-    .bd-wrapper[hidden]{display:none}
-    .bd-wrapper{display:inline-block;position:relative;vertical-align:middle;max-width:100%}
-    .bd-wrapper .bd-enhanced{visibility:hidden!important}
-    .bd-wrapper.bd-sized .bd-enhanced{width:100%!important}
-    .bd-wrapper .bd-trigger{position:absolute;inset:0;box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;margin:0;padding:0 20px 0 3px;overflow:hidden;text-align:left;text-overflow:ellipsis;white-space:nowrap;background:var(--bic-field);border:1px solid var(--bic-border);border-radius:4px;color:var(--bic-text);cursor:pointer;line-height:normal;box-shadow:none}
-    .bd-trigger:after{content:'▾';position:absolute;right:4px;top:50%;transform:translateY(-50%)}
-    .bd-trigger:focus-visible,.bd-search:focus-visible{outline:2px solid var(--bic-accent);outline-offset:1px}
-    .bd-wrapper .bd-trigger:disabled{background:var(--bic-panel);color:var(--bic-muted);cursor:not-allowed}
-    .bd-dropdown{position:fixed;z-index:2147483000;background:var(--bic-panel);border:1px solid var(--bic-border);border-radius:6px;box-shadow:0 12px 30px #0008;font:12px/1.4 system-ui;color:var(--bic-text);padding:3px;box-sizing:border-box}
-    .bd-dropdown[hidden]{display:none}.bd-search{box-sizing:border-box;width:100%;padding:3px 4px;border:1px solid var(--bic-border);border-radius:4px;background:var(--bic-field);color:var(--bic-text)}.bd-options{max-height:150px;overflow:auto}.bd-option{display:flex;justify-content:space-between;gap:6px;padding:4px 6px;cursor:pointer}.bd-option:hover,.bd-highlighted{background:var(--bic-raised);color:var(--bic-accent)}.bd-option[aria-disabled=true]{opacity:.5;cursor:not-allowed}.bd-option small{color:var(--bic-muted)}
-  `;
-  document.head.append(style);
   const controls = new Map<HTMLSelectElement, () => void>();
   const scan = () => {
     for (const [element, dispose] of controls)

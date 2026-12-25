@@ -1,3 +1,5 @@
+import { highlight } from "./dom";
+import { openWithHandoff, takeHandoff } from "./handoff";
 import { type Job, nextPage, parseJobs, rankJobs } from "./job-search-data";
 
 const searchPath = "/efrmJobDetails.aspx";
@@ -14,28 +16,14 @@ const jobPattern = /^[A-Za-z0-9/_-]{1,100}$/;
 type Handoff = { action: "search" | "select" | "copy"; job: string };
 
 function handoff(): boolean {
-  if (!window.name.startsWith(prefix)) return false;
-  const isSameOrigin =
-    !document.referrer ||
-    document.referrer.startsWith(location.origin) ||
-    (() => {
-      try {
-        return Boolean(
-          window.opener && window.opener.location.origin === location.origin,
-        );
-      } catch {
-        return false;
-      }
-    })();
-  if (!isSameOrigin) return false;
+  const message = takeHandoff(prefix);
+  if (message === null) return false;
   let data: Handoff;
   try {
-    data = JSON.parse(window.name.slice(prefix.length)) as Handoff;
+    data = JSON.parse(message) as Handoff;
   } catch {
-    window.name = "";
     return false;
   }
-  window.name = "";
   if (typeof data.job !== "string" || !jobPattern.test(data.job)) return false;
   if (
     data.action === "copy" &&
@@ -89,10 +77,10 @@ function handoff(): boolean {
 }
 
 function openJob(job: string, action: "search" | "copy"): void {
-  const tab = window.open("", "_blank");
-  if (!tab) return;
-  tab.name = prefix + JSON.stringify({ action, job });
-  tab.location.href = action === "copy" ? copyPath : searchPath;
+  openWithHandoff(
+    action === "copy" ? copyPath : searchPath,
+    prefix + JSON.stringify({ action, job }),
+  );
 }
 
 export async function searchJobs(
@@ -121,7 +109,8 @@ export async function searchJobs(
       progress?.(label, pageNumber);
       const result = await fetch(searchPath, {
         method: "POST",
-        body: new URLSearchParams(data as never),
+        // ASP.NET search forms hold no file fields, so every value is a string.
+        body: new URLSearchParams([...data] as [string, string][]),
         signal,
       });
       if (!result.ok) throw new Error("Search unavailable");
@@ -169,13 +158,10 @@ export function installJobSearch(): void {
     "#ContentPlaceHolder1_lblSearch",
   );
   if (!native || !select || !button || !label || !native.parentElement) return;
-  const style = document.createElement("style");
-  style.textContent = `.bic-job-search{position:relative;display:inline-block;width:min(560px,75%);text-align:left;font:13px system-ui;vertical-align:middle}.bic-job-search input{box-sizing:border-box;width:100%;padding:7px 9px;border:1px solid #8da7c3;border-radius:4px;font:inherit}.bic-job-results{position:absolute;z-index:2147483000;left:0;right:0;top:100%;max-height:360px;overflow:auto;background:#fff;border:1px solid #b8cbd1;border-radius:4px;box-shadow:0 8px 24px #183c4a26;color:#192e3a}.bic-job-results[hidden]{display:none}.bic-job-result{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1px solid #edf2f2}.bic-job-result div{flex:1;min-width:0;overflow-wrap:anywhere}.bic-job-result small{display:block;color:#526a72}.bic-job-result button,.bic-job-more{cursor:pointer;font:inherit}.bic-job-message{padding:10px;color:#526a72}.bic-job-more{margin:0 6px}`;
-  document.head.append(style);
   const box = document.createElement("div");
   box.className = "bic-job-search";
   const input = native;
-  input.placeholder = "Search job, SB, exporter or consignee";
+  input.placeholder = "Search job, SB, exporter or consignee  ( / )";
   input.setAttribute("aria-label", "Search jobs");
   input.autocomplete = "off";
   input.style.width = "100%";
@@ -248,19 +234,22 @@ export function installJobSearch(): void {
         row.className = "bic-job-result";
         const info = document.createElement("div");
         const title = document.createElement("strong");
-        title.textContent = job.job;
+        highlight(title, job.job, query);
         const details = document.createElement("small");
-        details.textContent = [
+        const summary = [
           job.exporter,
           job.consignee ? `Consignee: ${job.consignee}` : "",
           job.sb && `SB ${job.sb}`,
         ]
           .filter(Boolean)
           .join(" · ");
+        highlight(details, summary, query);
         info.append(title, details);
         const open = document.createElement("button");
         open.type = "button";
+        open.className = "bic-job-open";
         open.textContent = "Open";
+        info.addEventListener("click", () => open.click());
         open.addEventListener("click", () => openJob(job.job, "search"));
         const copy = document.createElement("button");
         copy.type = "button";
@@ -285,6 +274,12 @@ export function installJobSearch(): void {
           note.append(load);
         } else note.append("Refine your search for more results.");
         results.append(note);
+      }
+      if (jobs.length) {
+        const hint = document.createElement("div");
+        hint.className = "bic-job-hint";
+        hint.textContent = "↑↓ move · Enter open · Esc close";
+        results.append(hint);
       }
       results.hidden = false;
     })().catch((error: unknown) => {
@@ -314,6 +309,40 @@ export function installJobSearch(): void {
       event.preventDefault();
       queueSearch(true);
     }
+  });
+  // Arrow keys move real focus between result buttons, so Enter and Tab stay native.
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && event.target !== input) {
+      input.focus();
+      results.hidden = true;
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (results.hidden) return;
+    const buttons = [
+      ...results.querySelectorAll<HTMLButtonElement>(".bic-job-open"),
+    ];
+    if (!buttons.length) return;
+    event.preventDefault();
+    const row = (event.target as Element).closest(".bic-job-result");
+    const current = buttons.findIndex((b) => row?.contains(b));
+    const next = current + (event.key === "ArrowDown" ? 1 : -1);
+    if (next < 0) input.focus();
+    else buttons[Math.min(next, buttons.length - 1)]?.focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    const target = event.target as Element | null;
+    if (
+      event.key !== "/" ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      target?.closest?.("input, textarea, select, [contenteditable]")
+    )
+      return;
+    event.preventDefault();
+    input.focus();
+    input.select();
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Escape") results.hidden = true;

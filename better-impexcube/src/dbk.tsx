@@ -1,13 +1,7 @@
-import {
-  autoUpdate,
-  computePosition,
-  flip,
-  offset,
-  shift,
-  size,
-} from "@floating-ui/dom";
 import { render } from "preact";
 import { filterDbk, lookupDbk, type Scheme } from "./dbk-data";
+import { highlight, uid, watchDom } from "./dom";
+import { anchor } from "./float";
 
 declare const GM_xmlhttpRequest: (options: {
   method: string;
@@ -57,7 +51,7 @@ function attach(input: HTMLInputElement) {
   const host = document.createElement("div");
   host.className = "bic-dbk-popup";
   host.hidden = true;
-  host.id = `bic-dbk-${Math.random().toString(36).slice(2)}`;
+  host.id = uid("bic-dbk");
   document.body.append(host);
   input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("aria-controls", host.id);
@@ -70,6 +64,13 @@ function attach(input: HTMLInputElement) {
   let cleanup: (() => void) | undefined;
   let nativeDisposed = false;
   let selecting = false;
+  // A field that already holds a code lists every scheme until the user types.
+  let typed = false;
+  const query = () => (typed ? input.value.trim() : "");
+  const shown = () => filterDbk(rows, query());
+  const marked = (text: string) => (element: Element | null) => {
+    if (element) highlight(element, text, query());
+  };
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   const getRitc = () =>
     document.querySelector<HTMLInputElement>(ritcSelector)?.value.trim() ?? "";
@@ -95,7 +96,7 @@ function attach(input: HTMLInputElement) {
   }
   function draw() {
     if (host.hidden) return;
-    const visible = filterDbk(rows, input.value);
+    const visible = shown();
     if (active >= visible.length) active = visible.length - 1;
     render(
       <div class="bic-dbk-list" role="listbox" aria-label="DBK schemes">
@@ -108,24 +109,39 @@ function attach(input: HTMLInputElement) {
             No matching DBK schemes
           </div>
         ) : (
-          visible.map((row, index) => (
-            <div
-              id={`${host.id}-${index}`}
-              key={row.code}
-              role="option"
-              tabIndex={-1}
-              aria-selected={active === index}
-              class={`bic-dbk-option ${active === index ? "is-active" : ""}`}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                select(row);
-              }}
-            >
-              <span class="bic-dbk-code">{row.code}</span>
-              <span class="bic-dbk-description">{row.description}</span>
-              <span class="bic-dbk-rate">{row.rate ? `${row.rate}%` : ""}</span>
-            </div>
-          ))
+          [
+            <div class="bic-dbk-head" key="head" role="presentation">
+              <span>
+                {visible.length} scheme{visible.length === 1 ? "" : "s"} · RITC{" "}
+                {currentRitc}
+              </span>
+              <span>↑↓ Enter</span>
+            </div>,
+            ...visible.map((row, index) => (
+              <div
+                id={`${host.id}-${index}`}
+                key={row.code}
+                role="option"
+                tabIndex={-1}
+                aria-selected={active === index}
+                aria-current={row.code === input.value.trim() || undefined}
+                class={`bic-dbk-option ${active === index ? "is-active" : ""}`}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  select(row);
+                }}
+              >
+                <span class="bic-dbk-code" ref={marked(row.code)} />
+                <span
+                  class="bic-dbk-description"
+                  ref={marked(row.description)}
+                />
+                <span class="bic-dbk-rate">
+                  {row.rate ? `${row.rate}%` : ""}
+                </span>
+              </div>
+            )),
+          ]
         )}
       </div>,
       host,
@@ -169,6 +185,7 @@ function attach(input: HTMLInputElement) {
   }
   function open() {
     if (input.disabled || input.readOnly) return;
+    if (host.hidden) typed = false;
     clearTimeout(blurTimer);
     blurTimer = undefined;
     if (!nativeDisposed) {
@@ -181,32 +198,16 @@ function attach(input: HTMLInputElement) {
     }
     host.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    if (!cleanup)
-      cleanup = autoUpdate(input, host, () => {
-        void computePosition(input, host, {
-          placement: "bottom-start",
-          strategy: "fixed",
-          middleware: [
-            offset(4),
-            flip(),
-            shift({ padding: 8 }),
-            size({
-              padding: 8,
-              apply({ availableWidth, rects, elements }) {
-                elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, 330), availableWidth)}px`;
-              },
-            }),
-          ],
-        }).then(({ x, y }) => {
-          Object.assign(host.style, { left: `${x}px`, top: `${y}px` });
-        });
-      });
+    cleanup ??= anchor(input, host, (width) => Math.max(width, 330));
     void refresh();
   }
   input.addEventListener("focus", open);
   input.addEventListener("input", () => {
     if (selecting) return;
-    if (host.hidden) open();
+    const closed = host.hidden;
+    if (closed) open();
+    typed = true;
+    if (closed) draw();
     else if (getRitc() !== currentRitc) void refresh();
     else {
       active = -1;
@@ -224,7 +225,7 @@ function attach(input: HTMLInputElement) {
       return;
     }
     if (host.hidden) return;
-    const visible = filterDbk(rows, input.value);
+    const visible = shown();
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -243,7 +244,6 @@ function attach(input: HTMLInputElement) {
       select(visible[active]);
     } else if (event.key === "Tab") close();
   });
-  input.addEventListener("focus", open);
   input.addEventListener("blur", () => {
     blurTimer = setTimeout(close, 120);
   });
@@ -274,28 +274,13 @@ function attach(input: HTMLInputElement) {
 }
 
 export function installDbk() {
-  const style = document.createElement("style");
-  style.textContent = `.bic-dbk-popup{position:fixed;z-index:2147483000;font:13px/1.35 system-ui,sans-serif;color:#192e3a}.bic-dbk-popup[hidden]{display:none}.bic-dbk-list{max-height:250px;overflow:auto;background:#fff;border:1px solid #b8cbd1;border-radius:5px;box-shadow:0 8px 24px #183c4a26}.bic-dbk-option{display:grid;grid-template-columns:76px 1fr auto;gap:10px;padding:9px 10px;cursor:pointer;border-bottom:1px solid #edf2f3}.bic-dbk-option:hover,.bic-dbk-option.is-active{background:#e8f4f2}.bic-dbk-code{font-weight:700;color:#14574f;font-variant-numeric:tabular-nums}.bic-dbk-description{overflow-wrap:anywhere}.bic-dbk-rate{font-variant-numeric:tabular-nums;color:#49636b}.bic-dbk-message{padding:12px;color:#526a72}`;
-  document.head.append(style);
-  const scan = () =>
-    document.querySelectorAll<HTMLInputElement>(dbkSelector).forEach(attach);
-  scan();
-  new MutationObserver((mutations) => {
+  watchDom(dbkSelector, () => {
     for (const [input, dispose] of attached) {
       if (!input.isConnected) {
         dispose();
         attached.delete(input);
       }
     }
-    if (
-      mutations.some((mutation) =>
-        [...mutation.addedNodes].some(
-          (node) =>
-            node instanceof Element &&
-            (node.matches(dbkSelector) || node.querySelector(dbkSelector)),
-        ),
-      )
-    )
-      scan();
-  }).observe(document.body, { childList: true, subtree: true });
+    document.querySelectorAll<HTMLInputElement>(dbkSelector).forEach(attach);
+  });
 }

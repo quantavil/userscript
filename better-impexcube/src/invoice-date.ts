@@ -1,3 +1,5 @@
+import { watchDom } from "./dom";
+
 const prefix = "ContentPlaceHolder1_tbProduct_TabSupportingdoc_";
 const todayDate = () => {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -16,6 +18,7 @@ export function installInvoiceDate(
   load = async () => {
     const response = await fetch("/efrmInvoiceDetails.aspx?JobMode=Shipment", {
       credentials: "same-origin",
+      signal: AbortSignal.timeout(15_000),
     });
     if (
       !response.ok ||
@@ -126,9 +129,5 @@ export function installInvoiceDate(
       })
       .catch(() => {});
   };
-  scan();
-  new MutationObserver(scan).observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
+  watchDom("input, select", scan);
 }

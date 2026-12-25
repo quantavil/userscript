@@ -59,7 +59,9 @@ export async function installContextSwitch(): Promise<void> {
   const yearLabel = document.querySelector<HTMLElement>("#lblFyear");
   if (!branchLabel || !yearLabel) return;
   try {
-    const response = await fetch(path);
+    const response = await fetch(path, {
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!response.ok) return;
     const page = new DOMParser().parseFromString(
       await response.text(),

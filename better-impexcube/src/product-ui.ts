@@ -2,12 +2,6 @@ import { watchDom } from "./dom";
 export function installProductUi(): void {
   if (!/\/frmEProductMainPage\.aspx$/i.test(location.pathname)) return;
 
-  const style = document.createElement("style");
-  style.textContent = `
-    .bic-product-table td{padding-top:4px;padding-bottom:4px}
-  `;
-  document.head.append(style);
-
   const titled = new WeakSet<Element>();
   const showValue = (event: Event) => {
     const field = event.target;

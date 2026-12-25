@@ -1,0 +1,190 @@
+/* Styles for the controls this script adds. Colours and shape come from the
+   --bic-* tokens in site-style.css. */
+
+:is(.bd-dropdown, .bic-dbk-popup, .impex-calendar-popup, .bic-job-results) {
+  z-index: 2147483000;
+  box-sizing: border-box;
+  border: 1px solid var(--bic-border-strong);
+  border-radius: var(--bic-radius-lg);
+  background: var(--bic-surface-2);
+  color: var(--bic-text);
+  box-shadow: var(--bic-shadow);
+  font: 13px/1.4 var(--bic-font);
+  text-align: left;
+}
+:is(.bd-dropdown, .bic-dbk-popup, .impex-calendar-popup, .bic-job-results) mark {
+  background: none;
+  color: var(--bic-accent);
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.bd-dropdown, .bic-dbk-popup, .impex-calendar-popup, .bic-job-results):not([hidden]) {
+    animation: bic-pop 0.12s ease-out;
+  }
+  @keyframes bic-pop {
+    from { opacity: 0; translate: 0 -4px; }
+  }
+}
+:is(.bd-dropdown, .bic-dbk-popup, .impex-calendar-popup, .bic-job-results, .bd-wrapper)[hidden] {
+  display: none;
+}
+
+/* Searchable select */
+.bd-wrapper { display: inline-block; position: relative; vertical-align: middle; max-width: 100%; }
+.bd-wrapper .bd-enhanced { visibility: hidden !important; }
+.bd-wrapper.bd-sized .bd-enhanced { width: 100% !important; }
+.bd-wrapper .bd-trigger {
+  position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%;
+  min-width: 0; min-height: 0; margin: 0; padding: 0 22px 0 8px; overflow: hidden;
+  text-align: left; text-overflow: ellipsis; white-space: nowrap; line-height: normal;
+  background: var(--bic-field) !important; color: var(--bic-text) !important;
+  border: 1px solid var(--bic-field-edge) !important; border-radius: var(--bic-radius) !important;
+  box-shadow: none; cursor: pointer;
+}
+.bd-wrapper .bd-trigger::after {
+  content: ""; position: absolute; right: 8px; top: 50%; width: 5px; height: 5px;
+  border: solid var(--bic-muted); border-width: 0 1.5px 1.5px 0; translate: 0 -70%; rotate: 45deg;
+}
+.bd-wrapper .bd-trigger:hover:not(:disabled) { border-color: var(--bic-accent-edge) !important; }
+.bd-wrapper .bd-trigger:disabled {
+  background: var(--bic-disabled) !important; color: var(--bic-disabled-text) !important; cursor: not-allowed;
+}
+.bd-dropdown { position: fixed; padding: 4px; }
+.bd-dropdown .bd-search {
+  box-sizing: border-box; width: 100%; margin-bottom: 4px; padding: 5px 8px;
+  border: 1px solid var(--bic-field-edge); border-radius: var(--bic-radius);
+  background: var(--bic-field); color: var(--bic-text);
+}
+.bd-options { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
+.bd-option {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  border-radius: var(--bic-radius); cursor: pointer;
+}
+.bd-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bd-option small { color: var(--bic-muted); font: 11px var(--bic-mono); }
+.bd-option[aria-selected="true"]::after { content: "✓"; color: var(--bic-accent); }
+.bd-option:hover, .bd-highlighted { background: var(--bic-accent-wash); }
+.bd-option[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+
+/* Date field and calendar */
+.impex-date-wrapper { display: inline-flex !important; align-items: center; gap: 4px; vertical-align: middle; }
+.impex-date-input { min-width: 98px !important; font-variant-numeric: tabular-nums; }
+.impex-date-input.invalid { outline: 2px solid var(--bic-danger) !important; outline-offset: -2px !important; }
+.impex-date-wrapper .impex-date-btn {
+  display: inline-grid; place-items: center; width: 28px; min-height: 26px; margin: 0; padding: 0;
+  border: 1px solid var(--bic-field-edge); border-radius: var(--bic-radius);
+  background: var(--bic-raised); color: var(--bic-muted); cursor: pointer;
+}
+.impex-date-wrapper .impex-date-btn svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+}
+.impex-date-wrapper .impex-date-btn:hover:not(:disabled) { border-color: var(--bic-accent-edge); color: var(--bic-accent); }
+.impex-date-wrapper .impex-date-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.impex-calendar-popup {
+  position: fixed; width: 248px; max-width: calc(100vw - 16px); padding: 8px;
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.impex-calendar-popup button {
+  box-sizing: border-box; min-width: 0; margin: 0; padding: 0; border: 0;
+  border-radius: var(--bic-radius); background: transparent; color: inherit; font: inherit;
+  line-height: 1; cursor: pointer; box-shadow: none; text-shadow: none;
+}
+.impex-cal-header { display: grid; grid-template-columns: 26px 26px minmax(0, 1fr) 26px 26px; align-items: center; }
+.impex-cal-title { font-weight: 700; white-space: nowrap; }
+.impex-calendar-popup .impex-cal-nav { height: 26px; color: var(--bic-muted); font-size: 16px; }
+.impex-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; margin: 6px 0; }
+.impex-cal-grid > span {
+  display: grid; place-items: center; height: 22px; color: var(--bic-muted); font-size: 11px; font-weight: 600;
+}
+.impex-calendar-popup .impex-cal-day { display: grid; place-items: center; width: 100%; height: 29px; }
+.impex-calendar-popup .impex-cal-day.other-month { color: var(--bic-muted); opacity: 0.55; }
+.impex-calendar-popup .impex-cal-day.today:not(.selected) {
+  box-shadow: inset 0 0 0 1px var(--bic-accent); color: var(--bic-accent); font-weight: 700;
+}
+.impex-calendar-popup button:hover:not(.selected) { background: var(--bic-accent-wash); }
+.impex-calendar-popup .impex-cal-day.selected {
+  background: var(--bic-accent); color: var(--bic-on-accent); font-weight: 700;
+}
+.impex-quick-btns { display: flex; justify-content: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--bic-line); }
+.impex-calendar-popup .impex-quick-btn { padding: 6px 12px; color: var(--bic-link); font-weight: 600; }
+
+/* DBK scheme picker */
+.bic-dbk-popup { position: fixed; overflow: hidden; }
+.bic-dbk-list { max-height: 280px; overflow: auto; overscroll-behavior: contain; }
+.bic-dbk-head {
+  position: sticky; top: 0; display: flex; justify-content: space-between; gap: 12px;
+  padding: 6px 12px; border-bottom: 1px solid var(--bic-line); background: var(--bic-surface-2);
+  color: var(--bic-muted); font-size: 11px;
+}
+.bic-dbk-option {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: baseline;
+  gap: 12px; padding: 8px 12px; scroll-margin-top: 28px; cursor: pointer;
+}
+.bic-dbk-option + .bic-dbk-option { border-top: 1px solid var(--bic-line); }
+.bic-dbk-option:hover, .bic-dbk-option.is-active { background: var(--bic-accent-wash); }
+.bic-dbk-option[aria-current] { box-shadow: inset 3px 0 var(--bic-accent); }
+.bic-dbk-code { min-width: 62px; color: var(--bic-link); font: 700 12px var(--bic-mono); }
+.bic-dbk-description { overflow-wrap: anywhere; }
+.bic-dbk-rate {
+  padding: 1px 7px; border-radius: 999px; background: var(--bic-field);
+  font: 600 11px var(--bic-mono); font-variant-numeric: tabular-nums;
+}
+.bic-dbk-rate:empty { display: none; }
+.bic-dbk-message { padding: 12px; color: var(--bic-muted); }
+
+/* Combined job search */
+.bic-job-search {
+  position: relative; display: inline-block; width: min(560px, 75%);
+  text-align: left; vertical-align: middle; font: 13px var(--bic-font);
+}
+.bic-job-search input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 6px 10px; }
+.bic-job-results {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px);
+  max-height: 380px; overflow: auto; padding: 4px;
+}
+.bic-job-result {
+  display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: var(--bic-radius);
+}
+.bic-job-result + .bic-job-result { border-top: 1px solid var(--bic-line); }
+.bic-job-result:hover, .bic-job-result:focus-within { background: var(--bic-hover); }
+.bic-job-result > div { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.bic-job-result strong { font-variant-numeric: tabular-nums; }
+.bic-job-result small { display: block; color: var(--bic-muted); }
+.bic-job-result button, .bic-job-more {
+  padding: 4px 10px; border: 1px solid var(--bic-border-strong); border-radius: var(--bic-radius);
+  background: var(--bic-raised); color: var(--bic-text); font: inherit; cursor: pointer;
+}
+.bic-job-result button:hover, .bic-job-more:hover { border-color: var(--bic-accent-edge); color: var(--bic-accent); }
+.bic-job-result .bic-job-open:is(:hover, :focus-visible) { background: var(--bic-accent); color: var(--bic-on-accent); }
+.bic-job-message { padding: 9px 10px; color: var(--bic-muted); }
+.bic-job-more { margin: 0 6px; }
+.bic-job-hint {
+  padding: 5px 10px 2px; border-top: 1px solid var(--bic-line); color: var(--bic-muted); font-size: 11px;
+}
+
+/* Delete job: menu entry and confirmation dialog */
+.contextMenu .bic-delete-menu a { position: relative; background-image: none; color: var(--bic-danger) !important; }
+.contextMenu .bic-delete-menu svg {
+  position: absolute; left: 7px; top: 50%; transform: translateY(-50%); stroke: currentColor !important;
+}
+.contextMenu .bic-delete-menu:is(.hover, :hover) a { background-color: var(--bic-danger-bg) !important; }
+.bic-delete-dialog {
+  width: min(400px, calc(100% - 48px)); padding: 20px;
+  border: 1px solid var(--bic-border-strong); border-radius: var(--bic-radius-lg);
+  background: var(--bic-panel); color: var(--bic-text); box-shadow: var(--bic-shadow);
+  font: 14px var(--bic-font); text-align: left;
+}
+.bic-delete-dialog::backdrop { background: #000a; backdrop-filter: blur(2px); }
+.bic-delete-dialog h2 { margin: 0 0 10px; color: var(--bic-danger); font-size: 18px; }
+.bic-delete-dialog p { margin: 0 0 14px; line-height: 1.5; }
+.bic-delete-dialog label { display: block; color: var(--bic-muted); font-size: 13px; font-weight: 600; }
+.bic-delete-dialog input { display: block; width: 100%; min-height: 34px; margin: 6px 0 18px; }
+.bic-delete-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.bic-delete-actions button {
+  padding: 7px 14px; border: 1px solid var(--bic-border-strong); border-radius: var(--bic-radius);
+  background: var(--bic-raised); color: var(--bic-text); font: 600 13px var(--bic-font); cursor: pointer;
+}
+.bic-delete-actions .bic-delete-confirm { border-color: #b42318; background: #b42318; color: #fff; }
+.bic-delete-actions .bic-delete-confirm:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.bic-product-table td { padding-top: 4px; padding-bottom: 4px; }
