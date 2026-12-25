@@ -26,6 +26,10 @@ Keep the original product inputs, disabled state, change handlers, ASP.NET postb
 
 The account master (`kpoimport.impexcube.in`, Bootstrap 5, loaded in an iframe on the Customer Master page) paints `label` `#333` and sets green/red/blue text as `rgb()` inline colours; `site-style.css` overrides these. The `.Popup`/`.PopupCopy` modals are white native panels and are themed dark. Chrome autofill gets an explicit dark fill. Verify by injecting the CSS into the live page and measuring contrast, never by trusting screenshots alone.
 
+## Unreadable text
+
+The legacy pages hard-code colours we cannot enumerate. `src/contrast.ts` marks text below 3:1 with `data-bic-ink`, and `site-style.css` recolours it. It is a safety net: still fix a known rule in CSS, which also covers hover and focus states the guard cannot see.
+
 ## Shared helpers
 
 Watch the page with `watchDom(selector, scan)` from `src/dom.ts` rather than a new `MutationObserver`. Position pop-ups with `anchor` from `src/float.ts`, pass instructions to opened tabs through `src/handoff.ts`, and build DOM without `innerHTML` (`icon` in `src/dom.ts` makes SVG icons). The userscript version comes from `package.json`.

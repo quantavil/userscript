@@ -1,5 +1,6 @@
 import { installAnnouncementDismiss } from "./announcement";
 import { installContextSwitch } from "./context-switch";
+import { installContrastGuard } from "./contrast";
 import { installDates } from "./dates";
 import { installDbk } from "./dbk";
 import { installDropdowns } from "./dropdown";
@@ -28,6 +29,7 @@ function initialize(): void {
   installProductUi();
   installProductHistory();
   installInvoiceDate();
+  installContrastGuard();
 }
 
 if (document.readyState === "loading") {

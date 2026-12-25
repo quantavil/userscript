@@ -44,6 +44,11 @@ The header branch and financial-year dropdowns use the options from ImpexCube’
 
 ## Changelog
 
+### 2.7.2
+
+- Field text no longer turns black when the field is not focused.
+- Any other text the site colours too close to its background is detected and recoloured, on every page. Report previews are left as they are.
+
 ### 2.7.1
 
 - Focused fields show a single border instead of a double one.
