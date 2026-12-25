@@ -9,7 +9,7 @@ export default defineConfig({
         name: "Better ImpexCube",
         namespace: "https://github.com/quantavil/userscript",
         description:
-          "Job search, product history navigation, compact controls and RITC-specific DBK suggestions for ImpexCube",
+          "Modern dark UI for ImpexCube export filing: one-box job search, searchable dropdowns, forgiving date entry, RITC-matched DBK schemes, one-click invoice and product switching, and typed confirmation before deleting a job.",
         match: ["*://impexcube.in/*", "*://*.impexcube.in/*"],
         license: "GPL-3.0-or-later",
         "run-at": "document-start",

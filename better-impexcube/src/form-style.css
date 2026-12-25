@@ -383,11 +383,6 @@ td:has(> #ContentPlaceHolder1_btnExit) > input.stylebutton:hover { background: v
   border: 1px solid var(--bic-field-edge) !important;
   vertical-align: middle !important;
 }
-#ContentPlaceHolder1_txtJobNo:focus {
-  border-color: var(--bic-accent) !important;
-  outline: 2px solid var(--bic-accent) !important;
-  outline-offset: -2px !important;
-}
 #ContentPlaceHolder1_btnViewJob {
   min-height: 32px !important;
   height: 32px !important;

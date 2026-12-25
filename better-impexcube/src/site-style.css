@@ -36,7 +36,8 @@
   --bic-shadow-card: 0 1px 2px #0006, 0 8px 24px #0003;
   --bic-ring: 0 0 0 3px #f0b95c38;
   --bic-sheen: linear-gradient(180deg, #ffffff38, #ffffff00);
-  --bic-font: Inter, "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+  /* No system-ui: it follows the desktop UI font, which may be monospace. */
+  --bic-font: Inter, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
   --bic-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   scrollbar-color: var(--bic-border-strong) transparent;
 }
@@ -123,7 +124,7 @@ table:has(> tbody > tr > th) > tbody > tr > td a { color: var(--bic-link) !impor
 input[type="text"]:focus, textarea:focus { background-color: var(--bic-field) !important; color: var(--bic-text) !important; }
 
 /* Put the keyboard focus indicator on the field edge, not outside its border. */
-:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], textarea):focus-visible { outline: 1px solid var(--bic-accent) !important; outline-offset: -2px !important; box-shadow: var(--bic-ring); }
+:is(input[type="text"], input[type="password"], input[type="number"], input[type="search"], input:not([type]), select, textarea):focus-visible { outline: 2px solid transparent !important; outline-offset: -2px !important; border-color: var(--bic-accent) !important; box-shadow: var(--bic-ring); }
 /* Accessible contrast overrides for hardcoded inline colors */
 :is(span, font, label, a, p)[style*="color:Red" i],
 :is(span, font, label, a, p)[style*="color: Red" i],
@@ -150,7 +151,7 @@ font[color="red" i] {
 
 /* Status and validation message labels */
 #ContentPlaceHolder1_lblMessage {
-  font: 600 13px/1.4 system-ui, -apple-system, sans-serif !important;
+  font: 600 13px/1.4 var(--bic-font) !important;
   letter-spacing: 0.2px;
 }
 #ContentPlaceHolder1_lblMessage:not(:empty) {
@@ -281,7 +282,7 @@ table:has(#ContentPlaceHolder1_ddlChecklistFormat) > tbody > tr > td:first-child
   padding: 5px 12px 5px 30px !important;
   height: auto !important;
   line-height: 20px !important;
-  font: 13px system-ui, sans-serif !important;
+  font: 13px var(--bic-font) !important;
   display: block !important;
 }
 .contextMenu li.hover a, .contextMenu li a:hover {

@@ -22,7 +22,7 @@
 }
 /* Both sites' logo images are drawn for light backgrounds: use one text wordmark. */
 .site-logo img { display: none !important; }
-.site-logo a::after { content: "IMPEX CUBE"; display: inline-block; padding: 6px 0; color: var(--bic-accent); font: 700 20px/1.4 system-ui, sans-serif; letter-spacing: 0.12em; }
+.site-logo a::after { content: "IMPEX CUBE"; display: inline-block; padding: 6px 0; color: var(--bic-accent); font: 700 20px/1.4 var(--bic-font); letter-spacing: 0.12em; }
 nav.navbar .site-logo { padding: 4px 8px; }
 /* Social links and the empty footer are noise. */
 .top-bar .float-right, footer[style*="337ab7" i] { display: none !important; }

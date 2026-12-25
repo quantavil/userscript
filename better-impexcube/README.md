@@ -1,6 +1,12 @@
 # Better ImpexCube
 
-One userscript for searchable dropdowns, improved date entry and RITC-specific DBK scheme suggestions on ImpexCube.
+A userscript that makes ImpexCube export filing quicker and easier to read, while the site's own forms keep doing the work.
+
+- **Find jobs** by job number, SB number, exporter or consignee from one box.
+- **Fill forms faster** with searchable dropdowns, forgiving date entry and DBK schemes matched to the RITC.
+- **Switch invoices and products** in one click on the product page.
+- **Read comfortably** with one dark theme across the sign-in, job, invoice, product and report pages.
+- **Delete safely:** a job is removed only after you type its number.
 
 ## Install
 
@@ -37,6 +43,12 @@ After credentials are entered, Better ImpexCube selects Moradabad and the curren
 The header branch and financial-year dropdowns use the options from ImpexCube’s switch form. Choosing a different value navigates through that form and changes the active session context.
 
 ## Changelog
+
+### 2.7.1
+
+- Focused fields show a single border instead of a double one.
+- Text no longer turns monospace when the desktop's UI font is monospaced.
+- Clearer userscript description.
 
 ### 2.7.0
 

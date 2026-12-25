@@ -69,7 +69,7 @@
 /* Date field and calendar */
 .impex-date-wrapper { display: inline-flex !important; align-items: center; gap: 4px; vertical-align: middle; }
 .impex-date-input { min-width: 98px !important; font-variant-numeric: tabular-nums; }
-.impex-date-input.invalid { outline: 2px solid var(--bic-danger) !important; outline-offset: -2px !important; }
+.impex-date-wrapper .impex-date-input.invalid { border-color: var(--bic-danger) !important; box-shadow: 0 0 0 3px #ffa0a038 !important; }
 .impex-date-wrapper .impex-date-btn {
   display: inline-grid; place-items: center; width: 28px; min-height: 26px; margin: 0; padding: 0;
   border: 1px solid var(--bic-field-edge); border-radius: var(--bic-radius);

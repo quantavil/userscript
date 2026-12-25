@@ -74,7 +74,7 @@ A curated, production-grade monorepo of modern userscripts, browser extensions, 
 | **[testbook-plus](./testbook-plus)** | Testbook test suite crawler and exporter that cleans tracking scripts, preserves MathJax formulas as LaTeX, and converts question papers to clean Markdown. |
 | **[guidely-plus](./guidely-plus)** | Guidely test review crawler that enables text selection/copying and exports full tests and solutions to structured Markdown. |
 | **[oliveboard-plus](./oliveboard-plus)** | Oliveboard UI declutterer and mock test extractor that strips banners, stops intrusive popups, and exports full question/solution suites to Markdown. |
-| **[better-impexcube](./better-impexcube)** | Searchable dropdowns, smarter dates, RITC-specific DBK suggestions, SSRS checklist preview theming, and modern dark UI suite for ImpexCube. |
+| **[better-impexcube](./better-impexcube)** | Modern dark UI for ImpexCube export filing: one-box job search, searchable dropdowns, forgiving dates, RITC-matched DBK schemes and one-click invoice/product switching. |
 | **[better-odex](./better-odex)** | Docked slide-over eVGM workspace, customer directory, auto-fill, SOLAS Annexure-1 PDF/DOCX export, DOCX import, and entity normalization for ODeX. |
 | **[better-gmail](./better-gmail)** | Readable inbox rows, sender gradient hues, and opened-conversation compaction for Gmail. |
 | **[floating-stopwatch](./floating-stopwatch)** | High-performance, tab-isolated floating stopwatch overlay with millisecond precision that persists seamlessly across page reloads. |
