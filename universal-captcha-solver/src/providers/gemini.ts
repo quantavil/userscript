@@ -54,7 +54,7 @@ async function generate(
   accepted: Map<string, number>,
   cfg: { apiKey: string; model: string },
   prompt: string,
-  media?: Media,
+  media: Media[],
   signal?: AbortSignal,
   json?: JsonShape,
 ): Promise<string> {
@@ -63,7 +63,7 @@ async function generate(
   const opts = { level: accepted.get(model) ?? 0, json };
   const body = () =>
     JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }, ...(media ? [{ inline_data: media }] : [])] }],
+      contents: [{ role: 'user', parts: [{ text: prompt }, ...media.map((m) => ({ inline_data: m }))] }],
       generationConfig: {
         // No temperature: deprecated from Gemini 3.5 on. The cap includes thought tokens.
         maxOutputTokens: 2048,
@@ -112,13 +112,15 @@ export const createGemini = (http: Http = gmHttp): Provider => {
     defaultAudioModel: '',
     suggestedAudioModels: [],
 
-    complete(cfg, { image, prompt, json, signal }) {
-      const media = image && { mime_type: image.mime, data: image.base64 };
+    complete(cfg, { image, samples, prompt, json, signal }) {
+      const media: Media[] = [];
+      if (image) media.push({ mime_type: image.mime, data: image.base64 });
+      if (samples) media.push({ mime_type: samples.mime, data: samples.base64 });
       return generate(http, accepted, cfg, prompt, media, signal, json);
     },
 
     async transcribe(cfg, { audio, signal }) {
-      return generate(http, accepted, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
+      return generate(http, accepted, cfg, AUDIO_PROMPT, [{ mime_type: audio.mime, data: audio.base64 }], signal);
     },
 
     async listModels(cfg, signal) {

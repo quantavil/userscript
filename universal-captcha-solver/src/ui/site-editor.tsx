@@ -243,8 +243,20 @@ function EditorBody({
         <>
           {selectorField('captcha', kind === 'question' ? 'Question text' : 'Captcha image')}
           {typesAnswer(kind) && selectorField('input', 'Answer box')}
-          {kind === 'click' &&
-            selectorField('instruction', 'Challenge text (optional)', 'Only if the task is not drawn in the picture.')}
+          {kind === 'click' && (
+            <>
+              {selectorField(
+                'instruction',
+                'Challenge text (optional)',
+                'Only if the task is not drawn in the picture.',
+              )}
+              {selectorField(
+                'samples',
+                'Sample images (optional)',
+                "Icons or words to find, in order (e.g. GeeTest's icon row). Composed into a numbered strip and sent with the picture.",
+              )}
+            </>
+          )}
           {kind === 'rotate' &&
             selectorField('turnButton', 'Turn button', 'Either direction. Pressed one step at a time.')}
           {selectorField(

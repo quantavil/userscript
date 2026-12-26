@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Universal Captcha Solver",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Solve text, math, question, image-grid, click, rotate and audio captchas with the AI models you configure",
   "homepage_url": "https://github.com/quantavil/userscript/tree/main/universal-captcha-solver",
   "icons": {

@@ -66,10 +66,33 @@ export function pathBetween(from: Point, to: Point, rnd = Math.random): Point[] 
 }
 
 function fire(target: Element, type: string, at: Point, buttons: number): void {
-  const init = { bubbles: true, cancelable: true, composed: true, clientX: at.x, clientY: at.y, button: 0, buttons };
+  const view = target.ownerDocument?.defaultView ?? window;
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view,
+    clientX: at.x,
+    clientY: at.y,
+    screenX: at.x + (view.screenX || 0),
+    screenY: at.y + (view.screenY || 0),
+    button: 0,
+    buttons,
+    detail: type === 'click' || type === 'mousedown' || type === 'mouseup' ? 1 : 0,
+  };
   if (type.startsWith('pointer')) {
     if (typeof PointerEvent !== 'function') return;
-    target.dispatchEvent(new PointerEvent(type, { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        ...init,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        width: 1,
+        height: 1,
+        pressure: type === 'pointerdown' ? 0.5 : 0,
+      }),
+    );
   } else {
     target.dispatchEvent(new MouseEvent(type, init));
   }
@@ -99,6 +122,15 @@ async function moveTo(to: Point, fallback: Element, signal?: AbortSignal): Promi
 }
 
 /**
+ * Minimum milliseconds between presses in this frame. GeeTest-style click challenges ignore (and
+ * their server rejects on verify) icon clicks closer than ~0.4 s; without a floor, the fast end of
+ * the pacing above drops marks. Still synthetic (`isTrusted` stays false) — this only avoids a
+ * mechanical too-fast rhythm, it does not make the events trusted.
+ */
+export const MIN_CLICK_GAP_MS = 500;
+let lastPressAt = -Infinity;
+
+/**
  * Moves to a jittered point inside `target` along a curve, hovers briefly, then presses with a
  * realistic hold time. `at` overrides the point (used when clicking by grid position).
  */
@@ -106,6 +138,9 @@ export async function humanClick(target: Element, opts: { at?: Point; signal?: A
   const at = opts.at ?? pointIn(target.getBoundingClientRect());
   await moveTo(at, target, opts.signal);
   await wait(rand(40, 140), opts.signal);
+  const sinceLast = performance.now() - lastPressAt;
+  if (sinceLast < MIN_CLICK_GAP_MS) await wait(MIN_CLICK_GAP_MS - sinceLast, opts.signal);
+  lastPressAt = performance.now();
   fire(target, 'pointerdown', at, 1);
   fire(target, 'mousedown', at, 1);
   if (target instanceof HTMLElement) target.focus({ preventScroll: true });

@@ -1,4 +1,4 @@
-// Universal Captcha Solver 2.7.0. Copyright (C) quantavil.
+// Universal Captcha Solver 2.8.0. Copyright (C) quantavil.
 // Licensed under GPL-3.0-or-later: https://github.com/quantavil/userscript/blob/main/universal-captcha-solver/LICENSE
 // This program comes with ABSOLUTELY NO WARRANTY.
 (() => {
@@ -1751,6 +1751,7 @@
     kind: optional(picklist(CAPTCHA_KINDS), "text"),
     tiles: optionalSelector,
     instruction: optionalSelector,
+    samples: optionalSelector,
     turnButton: optionalSelector,
     gridSize: optional(pipe(number(), integer(), minValue(0), maxValue(8)), 0),
     compose: optional(boolean(), false),
@@ -2124,7 +2125,7 @@
     const levels = thinkingLevels(model);
     const opts = { level: accepted.get(model) ?? 0, json };
     const body = () => JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }, ...media ? [{ inline_data: media }] : []] }],
+      contents: [{ role: "user", parts: [{ text: prompt }, ...media.map((m) => ({ inline_data: m }))] }],
       generationConfig: {
         maxOutputTokens: 2048,
         ...levels[opts.level] ? { thinkingConfig: { thinkingLevel: levels[opts.level] } } : {},
@@ -2167,12 +2168,16 @@
       defaultBaseUrl: BASE,
       defaultAudioModel: "",
       suggestedAudioModels: [],
-      complete(cfg, { image, prompt, json, signal }) {
-        const media = image && { mime_type: image.mime, data: image.base64 };
+      complete(cfg, { image, samples, prompt, json, signal }) {
+        const media = [];
+        if (image)
+          media.push({ mime_type: image.mime, data: image.base64 });
+        if (samples)
+          media.push({ mime_type: samples.mime, data: samples.base64 });
         return generate(http, accepted, cfg, prompt, media, signal, json);
       },
       async transcribe(cfg, { audio, signal }) {
-        return generate(http, accepted, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
+        return generate(http, accepted, cfg, AUDIO_PROMPT, [{ mime_type: audio.mime, data: audio.base64 }], signal);
       },
       async listModels(cfg, signal) {
         const out = [];
@@ -2252,12 +2257,16 @@
         const res = await http({ method: "POST", url, headers: auth(cfg.apiKey), body: form, timeout: 30000, signal });
         return parseTranscription(res.text);
       },
-      async complete(cfg, { image, prompt, json, signal }) {
+      async complete(cfg, { image, samples, prompt, json, signal }) {
         const sampling = { temperature: 0, max_tokens: 2048 };
         const extras = { ...sampling, ...opts.extraBody?.(cfg.model) };
         const full = json ? { ...extras, response_format: { type: "json_object" } } : extras;
         const levels = [full, extras, sampling, {}].filter((v, i, all) => i === 0 || Object.keys(v).length < Object.keys(all[i - 1] ?? {}).length);
         const memo = `${root(cfg.baseUrl)} ${cfg.model} ${json ? "json" : "text"}`;
+        const picture = (img) => ({
+          type: "image_url",
+          image_url: { url: `data:${img.mime};base64,${img.base64}` }
+        });
         const call = (fields) => http({
           method: "POST",
           url: `${root(cfg.baseUrl)}/chat/completions`,
@@ -2269,7 +2278,8 @@
                 role: "user",
                 content: [
                   { type: "text", text: prompt },
-                  ...image ? [{ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }] : []
+                  ...image ? [picture(image)] : [],
+                  ...samples ? [picture(samples)] : []
                 ]
               }
             ],
@@ -2942,11 +2952,32 @@
     return pts;
   }
   function fire(target, type, at, buttons) {
-    const init = { bubbles: true, cancelable: true, composed: true, clientX: at.x, clientY: at.y, button: 0, buttons };
+    const view = target.ownerDocument?.defaultView ?? window;
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view,
+      clientX: at.x,
+      clientY: at.y,
+      screenX: at.x + (view.screenX || 0),
+      screenY: at.y + (view.screenY || 0),
+      button: 0,
+      buttons,
+      detail: type === "click" || type === "mousedown" || type === "mouseup" ? 1 : 0
+    };
     if (type.startsWith("pointer")) {
       if (typeof PointerEvent !== "function")
         return;
-      target.dispatchEvent(new PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      target.dispatchEvent(new PointerEvent(type, {
+        ...init,
+        pointerId: 1,
+        pointerType: "mouse",
+        isPrimary: true,
+        width: 1,
+        height: 1,
+        pressure: type === "pointerdown" ? 0.5 : 0
+      }));
     } else {
       target.dispatchEvent(new MouseEvent(type, init));
     }
@@ -2972,10 +3003,16 @@
     }
     cursor = to;
   }
+  var MIN_CLICK_GAP_MS = 500;
+  var lastPressAt = -Infinity;
   async function humanClick(target, opts = {}) {
     const at = opts.at ?? pointIn(target.getBoundingClientRect());
     await moveTo(at, target, opts.signal);
     await wait(rand(40, 140), opts.signal);
+    const sinceLast = performance.now() - lastPressAt;
+    if (sinceLast < MIN_CLICK_GAP_MS)
+      await wait(MIN_CLICK_GAP_MS - sinceLast, opts.signal);
+    lastPressAt = performance.now();
     fire(target, "pointerdown", at, 1);
     fire(target, "mousedown", at, 1);
     if (target instanceof HTMLElement)
@@ -3482,13 +3519,14 @@
 
   // src/solver/points.ts
   var MAX_POINTS = 12;
-  function buildPointPrompt(instruction, hint = "") {
+  function buildPointPrompt(instruction, hint = "", hasSamples = false) {
     return [
       "This is a click CAPTCHA. The instructions are written or drawn in the image, or given as the task below.",
       instruction ? `Task: ${instruction}` : "",
+      hasSamples ? "Two pictures are attached: first the captcha picture with the targets scattered across it, then a strip of the sample items, numbered 1, 2, 3… from left to right. Each sample has exactly one match in the captcha picture; click the matches in sample order." : "",
       "When they show a row of sample icons, characters or words, count the samples first: every sample has exactly one match in the picture, and the matches are clicked in the order of the samples, left to right.",
       "Find every spot that has to be clicked, in the order it has to be clicked.",
-      'Reply with ONLY JSON, no explanation: {"points":[{"x":0,"y":0}]} with the centre of each spot as integers from 0 to 1000 across the whole image (x from the left edge, y from the top edge).',
+      'Reply with ONLY JSON, no explanation: {"points":[{"x":0,"y":0}]} with the centre of each spot as integers from 0 to 1000 across the whole captcha picture (x from the left edge, y from the top edge).',
       hint
     ].filter(Boolean).join(" ");
   }
@@ -3627,9 +3665,15 @@
   async function runClick(ctx, el) {
     const { rule, provider, cfg, signal } = ctx;
     const image = await ctx.capture(el, { signal });
-    const prompt = buildPointPrompt(textOf(q2(rule.instruction)), rule.hint);
+    const sampleEls = rule.samples ? [...document.querySelectorAll(rule.samples)] : [];
+    if (rule.samples && !sampleEls.length)
+      throw new Error("Sample images not found. Check the samples selector");
+    const samples = sampleEls.length ? await ctx.captureTiles(sampleEls, { signal }) : undefined;
+    const prompt = buildPointPrompt(textOf(q2(rule.instruction)), rule.hint, Boolean(samples));
     ctx.onRequest();
-    const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: "points", signal }), { signal });
+    const raw = await withRetry(() => provider.complete(cfg, { image, samples, prompt, json: "points", signal }), {
+      signal
+    });
     if (!ctx.current())
       throw abortError();
     const spots = parsePoints(raw);
@@ -4223,6 +4267,21 @@
       }
     };
   }
+  var samplesProblem = (el) => imageProblem(el) === null || tileSources(el).length > 0 ? null : "Pick one of the sample pictures or the box holding them";
+  function samplesSelector(el) {
+    const parent = el.parentElement;
+    const siblings = parent ? [...parent.children].filter((c) => c.localName === el.localName) : [];
+    if (parent && siblings.length > 1 && siblings.includes(el)) {
+      try {
+        const base = selectorFor(parent);
+        const sel = `${base} ${el.localName}`;
+        const found = [...document.querySelectorAll(sel)];
+        if (found.length === siblings.length && found.every((n) => n.parentElement === parent))
+          return sel;
+      } catch {}
+    }
+    return selectorFor(el);
+  }
   var audioProblem = (el) => el instanceof HTMLAudioElement || el instanceof HTMLSourceElement || el instanceof HTMLAnchorElement && Boolean(el.href) ? null : "Pick the <audio> element or the download link. ↑ selects the parent";
   async function repick(field) {
     const labels = {
@@ -4231,6 +4290,7 @@
       submit: "Click the submit button",
       tiles: "Click any one tile",
       instruction: "Click the challenge text",
+      samples: "Click one of the sample images (in order)",
       turnButton: "Click the button that turns the picture",
       audioButton: "Click the audio (headphones) button",
       imageButton: "Click the back-to-pictures button",
@@ -4243,13 +4303,14 @@
       input: fieldProblem,
       audioInput: fieldProblem,
       audioSource: audioProblem,
-      instruction: textProblem
+      instruction: textProblem,
+      samples: samplesProblem
     };
     const picked = await pickElement(labels[field], checks[field]);
     const current = editor.value;
     if (!picked || !current)
       return;
-    const selector = field === "tiles" ? tilesSelector(picked.el) : picked.selector;
+    const selector = field === "tiles" ? tilesSelector(picked.el) : field === "samples" ? samplesSelector(picked.el) : picked.selector;
     editor.value = { ...current, rule: { ...current.rule, [field]: selector } };
   }
   // node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
@@ -5569,7 +5630,12 @@
           children: [
             selectorField("captcha", kind === "question" ? "Question text" : "Captcha image"),
             typesAnswer(kind) && selectorField("input", "Answer box"),
-            kind === "click" && selectorField("instruction", "Challenge text (optional)", "Only if the task is not drawn in the picture."),
+            kind === "click" && /* @__PURE__ */ a4($, {
+              children: [
+                selectorField("instruction", "Challenge text (optional)", "Only if the task is not drawn in the picture."),
+                selectorField("samples", "Sample images (optional)", "Icons or words to find, in order (e.g. GeeTest's icon row). Composed into a numbered strip and sent with the picture.")
+              ]
+            }, undefined, true, undefined, this),
             kind === "rotate" && selectorField("turnButton", "Turn button", "Either direction. Pressed one step at a time."),
             selectorField("submit", "Submit button (optional)", "Clicked after the captcha is answered. Leave empty to submit yourself.")
           ]

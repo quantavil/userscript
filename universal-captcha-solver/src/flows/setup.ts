@@ -92,12 +92,38 @@ export type PickField =
   | 'submit'
   | 'tiles'
   | 'instruction'
+  | 'samples'
   | 'turnButton'
   | 'audioButton'
   | 'imageButton'
   | 'audioSource'
   | 'audioInput'
   | 'checkbox';
+
+const samplesProblem = (el: Element): string | null =>
+  imageProblem(el) === null || tileSources(el).length > 0
+    ? null
+    : 'Pick one of the sample pictures or the box holding them';
+
+/**
+ * Widens a picked sample picture to every same-tag sibling in its parent (GeeTest's icon tips are
+ * sibling <img>s), so the strip has all of them in reading order.
+ */
+function samplesSelector(el: Element): string {
+  const parent = el.parentElement;
+  const siblings = parent ? [...parent.children].filter((c) => c.localName === el.localName) : [];
+  if (parent && siblings.length > 1 && siblings.includes(el)) {
+    try {
+      const base = selectorFor(parent);
+      const sel = `${base} ${el.localName}`;
+      const found = [...document.querySelectorAll(sel)];
+      if (found.length === siblings.length && found.every((n) => n.parentElement === parent)) return sel;
+    } catch {
+      /* fall through to the single-element selector */
+    }
+  }
+  return selectorFor(el);
+}
 
 const audioProblem = (el: Element): string | null =>
   el instanceof HTMLAudioElement ||
@@ -114,6 +140,7 @@ export async function repick(field: PickField): Promise<void> {
     submit: 'Click the submit button',
     tiles: 'Click any one tile',
     instruction: 'Click the challenge text',
+    samples: 'Click one of the sample images (in order)',
     turnButton: 'Click the button that turns the picture',
     audioButton: 'Click the audio (headphones) button',
     imageButton: 'Click the back-to-pictures button',
@@ -132,10 +159,12 @@ export async function repick(field: PickField): Promise<void> {
     audioInput: fieldProblem,
     audioSource: audioProblem,
     instruction: textProblem,
+    samples: samplesProblem,
   };
   const picked = await pickElement(labels[field], checks[field]);
   const current = editor.value;
   if (!picked || !current) return;
-  const selector = field === 'tiles' ? tilesSelector(picked.el) : picked.selector;
+  const selector =
+    field === 'tiles' ? tilesSelector(picked.el) : field === 'samples' ? samplesSelector(picked.el) : picked.selector;
   editor.value = { ...current, rule: { ...current.rule, [field]: selector } };
 }

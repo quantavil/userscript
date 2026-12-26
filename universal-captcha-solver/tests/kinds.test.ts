@@ -34,11 +34,17 @@ async function solve(rule: Record<string, unknown>, reply: string) {
     return reply;
   };
   const angles: number[][] = [];
+  const sampleSizes: number[] = [];
   const shot = { mime: 'image/png' as const, base64: '', width: 1, height: 1, refetched: false };
+  const sampleShot = { ...shot, base64: 'U0FNUExFUw==' };
   const ctl = createController({
     store,
     registry,
     capture: async () => shot,
+    captureTiles: async (tiles) => {
+      sampleSizes.push(tiles.length);
+      return sampleShot;
+    },
     captureRotations: async (_el, list) => {
       angles.push(list);
       return shot;
@@ -49,7 +55,7 @@ async function solve(rule: Record<string, unknown>, reply: string) {
   ctl.rematch();
   await ctl.solve('manual');
   ctl.stop();
-  return { status: ctl.status.value, asked, angles };
+  return { status: ctl.status.value, asked, angles, sampleSizes };
 }
 
 describe('question written as text', () => {
@@ -102,6 +108,34 @@ describe('click on the picture', () => {
     document.elementsFromPoint = original;
     expect(bought).toBe(0);
     expect(status.text).toBe('Something is covering the captcha');
+  });
+
+  test('sends the sample strip with the picture and asks for the matches in order', async () => {
+    document.body.innerHTML =
+      '<div><img id="cap" src="a.png"><div id="tips"><img class="sm" src="1.png"><img class="sm" src="2.png"><img class="sm" src="3.png"></div></div>';
+    const img = document.querySelector('#cap') as HTMLImageElement;
+    img.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100 }) as DOMRect;
+    const { status, asked, sampleSizes } = await solve(
+      { kind: 'click', captcha: '#cap', samples: '.sm' },
+      '{"points":[{"x":500,"y":500}]}',
+    );
+    expect(sampleSizes).toEqual([3]);
+    expect(asked[0]?.samples?.base64).toBe('U0FNUExFUw==');
+    expect(asked[0]?.prompt).toContain('Two pictures are attached');
+    expect(asked[0]?.prompt).toContain('sample order');
+    expect(status.phase).toBe('solved');
+  });
+
+  test('a missing sample selector aborts before asking the model', async () => {
+    document.body.innerHTML = '<div><img id="cap" src="a.png"></div>';
+    const { status, asked, sampleSizes } = await solve(
+      { kind: 'click', captcha: '#cap', samples: '.missing' },
+      '{"points":[{"x":1,"y":1}]}',
+    );
+    expect(asked).toHaveLength(0);
+    expect(sampleSizes).toEqual([]);
+    expect(status.phase).toBe('error');
+    expect(status.text).toContain('Sample images not found');
   });
 
   test('rejects replies that are not spots inside the picture', () => {

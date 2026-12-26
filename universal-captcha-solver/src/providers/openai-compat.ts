@@ -84,7 +84,7 @@ export const createOpenAICompat =
         return parseTranscription(res.text);
       },
 
-      async complete(cfg, { image, prompt, json, signal }) {
+      async complete(cfg, { image, samples, prompt, json, signal }) {
         // Optional body fields, most to least: JSON mode + provider extras, extras, sampling, none
         // (OpenAI's reasoning models reject `max_tokens` and a zero temperature). A 400/422 steps
         // down one level; the level that worked is remembered per endpoint+model.
@@ -95,6 +95,10 @@ export const createOpenAICompat =
           (v, i, all) => i === 0 || Object.keys(v).length < Object.keys(all[i - 1] ?? {}).length,
         );
         const memo = `${root(cfg.baseUrl)} ${cfg.model} ${json ? 'json' : 'text'}`;
+        const picture = (img: { mime: string; base64: string }) => ({
+          type: 'image_url',
+          image_url: { url: `data:${img.mime};base64,${img.base64}` },
+        });
         const call = (fields: Record<string, unknown>) =>
           http({
             method: 'POST',
@@ -107,9 +111,8 @@ export const createOpenAICompat =
                   role: 'user',
                   content: [
                     { type: 'text', text: prompt },
-                    ...(image
-                      ? [{ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } }]
-                      : []),
+                    ...(image ? [picture(image)] : []),
+                    ...(samples ? [picture(samples)] : []),
                   ],
                 },
               ],

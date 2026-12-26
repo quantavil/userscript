@@ -17,6 +17,8 @@ export type JsonShape = 'tiles' | 'points';
 export interface CompleteInput {
   /** Absent for questions written as text. */
   image?: { mime: string; base64: string };
+  /** Click challenges with sample items (e.g. GeeTest icon order): an ordered strip sent with `image`. */
+  samples?: { mime: string; base64: string };
   prompt: string;
   /** Request JSON output of this shape where the API can enforce it. */
   json?: JsonShape;

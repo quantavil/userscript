@@ -45,6 +45,9 @@ export const SiteRuleSchema = v.pipe(
     tiles: optionalSelector,
     /** Grid and click: element whose text says what to select ("Select all images with buses"). */
     instruction: optionalSelector,
+    /** Click only: elements showing the sample items in order (e.g. the 3 icons of a GeeTest challenge).
+     * Captured as one numbered strip and sent along with the picture. */
+    samples: optionalSelector,
     /** Rotate only: the button that turns the picture one step. */
     turnButton: optionalSelector,
     /** Grid only: tiles per side. 0 = infer from the tile count (default 3). */

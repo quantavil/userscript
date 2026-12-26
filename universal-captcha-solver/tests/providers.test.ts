@@ -88,6 +88,21 @@ describe('gemini', () => {
     );
   });
 
+  test('sends the picture then the samples strip as separate inline images', async () => {
+    const { http, calls } = fakeHttp(ok);
+    await createProviders(http).gemini.complete(cfg(), {
+      image,
+      samples: { mime: 'image/png', base64: 'BBBB' },
+      prompt: 'p',
+    });
+    const parts = JSON.parse(String(calls[0]?.body ?? '{}')).contents[0].parts;
+    expect(parts).toEqual([
+      { text: 'p' },
+      { inline_data: { mime_type: 'image/png', data: 'AAAA' } },
+      { inline_data: { mime_type: 'image/png', data: 'BBBB' } },
+    ]);
+  });
+
   test('lists only chat-capable gemini/gemma models', async () => {
     const body = JSON.stringify({
       models: [
@@ -148,6 +163,21 @@ describe('groq (OpenAI-compatible)', () => {
     const { http, calls } = fakeHttp(ok);
     await createProviders(http).groq.complete(cfg({ model: 'openai/gpt-oss-120b' }), { image, prompt: 'p' });
     expect(JSON.parse(String(calls[0]?.body ?? '{}')).reasoning_effort).toBeUndefined();
+  });
+
+  test('sends the samples strip as a second image_url part', async () => {
+    const { http, calls } = fakeHttp(ok);
+    await createProviders(http).groq.complete(cfg(), {
+      image,
+      samples: { mime: 'image/png', base64: 'BBBB' },
+      prompt: 'p',
+    });
+    const content = JSON.parse(String(calls[0]?.body ?? '{}')).messages[0].content as {
+      type: string;
+      image_url?: { url: string };
+    }[];
+    expect(content.map((p) => p.type)).toEqual(['text', 'image_url', 'image_url']);
+    expect(content[2]?.image_url?.url).toBe('data:image/png;base64,BBBB');
   });
 
   test('accepts array-style content parts', async () => {

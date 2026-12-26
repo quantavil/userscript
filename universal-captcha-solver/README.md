@@ -8,14 +8,14 @@ Solves text, math, text-question, image-grid, click-on-picture, rotate and audio
 > **Scope**
 > - ✅ Distorted text and arithmetic captchas in `<img>`, `<canvas>` or `<svg>`: the answer is typed into a field.
 > - ✅ **Questions written as page text** ("If tomorrow is Saturday, what day is today?").
-> - ✅ **Click on the picture** ("select in this order"): the model returns the spots and they are clicked in order.
+> - ✅ **Click on the picture** ("select in this order"): the model returns the spots and they are clicked in order. Separate sample icons/words (e.g. GeeTest's icon row) can be attached as *Sample images*.
 > - ✅ **Turn the picture upright** with a step button, when the picture is turned by CSS.
 > - ✅ **Image grids** ("Select all images with buses", 3x3 / 4x4), including **"click until there are none left"** rounds and grids where **each tile is its own picture** (hCaptcha-style).
 > - ✅ **Audio version** of a grid challenge, as a per-site *choice* (not a fallback): the clip is transcribed by a speech-to-text model and typed in.
 > - ❌ Token / behavioural captchas: Cloudflare Turnstile, reCAPTCHA v3, invisible scoring
 > - ❌ Slider and jigsaw puzzles (GeeTest refuses script-made drags); Arkose / FunCAPTCHA; drag challenges
 >
-> **Honestly:** every click and keystroke is a synthetic DOM event (a userscript cannot move the real mouse), so `isTrusted` is false. The pacing (curved cursor path, press hold, uneven typing) does not change that, and other signs of scripting remain. Sites may still reject a correct answer, or refuse audio, based on their own risk score.
+> **Honestly:** every click and keystroke is a synthetic DOM event (a userscript cannot move the real mouse), so `isTrusted` is false. The pacing (curved cursor path, press hold, ≥0.5 s between clicks, uneven typing) does not change that, and other signs of scripting remain. Sites may still reject a correct answer, or refuse audio, based on their own risk score.
 
 ## Install
 **Userscript** (any browser): install Tampermonkey or Violentmonkey, then open `dist/universal-solver.user.js` (raw) and confirm. Updates arrive automatically from `main`.
@@ -49,6 +49,15 @@ Settings → **Sites** → **reCAPTCHA v2**. Then on any site:
 **Pictures or audio:** the 🖼 / 🔊 button in the widget switches the site's rule; so does *Solve by* in the rule editor. Google sometimes refuses audio for a network ("automated queries"); switch back to pictures then.
 
 **Auto-tick the checkbox** (off by default): edit the rule → *"I'm not a robot" checkbox* → *Tick it for me*. It waits until the checkbox is on screen in a visible tab, pauses 1–2.5 s, glides to a random point inside it along a curve and presses for ~60–130 ms, once per appearance. It is still a synthetic click: Google may serve more challenges than when you tick it yourself.
+
+### GeeTest-style icon click
+GeeTest v4's icon challenge shows sample icons above a picture of scattered (often rotated) icons to click in sample order. Configure it as **Click on the picture**, pick the picture, and add **Sample images** (pick one icon; same-tag siblings widen to the whole row):
+- Captcha image: `.geetest_bg`
+- Sample images: `.geetest_ques_tips img`
+- Challenge text (optional): `.geetest_text_tips`
+- Submit button: `.geetest_submit`
+
+The samples are composed into one numbered strip and sent with the picture. On the official demo (`gt4.geetest.com/demov4/icon-popup-en.html`), script-dispatched clicks passed only when presses were at least ~0.43 s apart: closer clicks were dropped or rejected on verify. The solver therefore keeps a 0.5 s minimum between presses (on top of its random human pacing). It is still synthetic input: a normal browser profile passed with correct picks, while headless / automation-flagged profiles got GeeTest's risk block (`result:"forbidden"`) even with correct answers and real CDP input.
 
 Already added the preset in 2.2? The button now reads **Update reCAPTCHA v2**; your on/off, auto, audio and auto-tick choices are kept.
 

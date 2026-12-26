@@ -172,9 +172,15 @@ const refetchWarning = (image: { refetched: boolean }) =>
 export async function runClick(ctx: RunContext, el: Element): Promise<RunResult> {
   const { rule, provider, cfg, signal } = ctx;
   const image = await ctx.capture(el, { signal });
-  const prompt = buildPointPrompt(textOf(q(rule.instruction)), rule.hint);
+  const sampleEls = rule.samples ? [...document.querySelectorAll(rule.samples)] : [];
+  if (rule.samples && !sampleEls.length) throw new Error('Sample images not found. Check the samples selector');
+  // One numbered strip (like a grid) so the model sees the samples in the order to click them.
+  const samples = sampleEls.length ? await ctx.captureTiles(sampleEls, { signal }) : undefined;
+  const prompt = buildPointPrompt(textOf(q(rule.instruction)), rule.hint, Boolean(samples));
   ctx.onRequest();
-  const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: 'points', signal }), { signal });
+  const raw = await withRetry(() => provider.complete(cfg, { image, samples, prompt, json: 'points', signal }), {
+    signal,
+  });
   if (!ctx.current()) throw abortError();
   const spots = parsePoints(raw);
 

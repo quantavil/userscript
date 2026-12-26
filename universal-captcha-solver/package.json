@@ -1,6 +1,6 @@
 {
   "name": "universal-captcha-solver",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Solve text, math, question, image-grid, click, rotate and audio captchas with the AI models you configure",
   "type": "module",
   "private": true,
