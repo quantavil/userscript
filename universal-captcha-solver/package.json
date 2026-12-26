@@ -1,7 +1,7 @@
 {
   "name": "universal-captcha-solver",
-  "version": "2.5.0",
-  "description": "Solve text, math, image-grid and audio captchas on any site using AI vision and speech-to-text models",
+  "version": "2.6.0",
+  "description": "Solve text, math, image-grid and audio captchas with the AI vision and speech-to-text models you configure",
   "type": "module",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -12,20 +12,22 @@
     "lint": "biome check .",
     "fix": "biome check --write .",
     "test": "bun test",
-    "check": "bun run typecheck && bun run lint && bun test"
+    "knip": "knip",
+    "check": "bun run typecheck && bun run build && bun test && bun run lint && bun run knip"
   },
   "dependencies": {
     "@medv/finder": "^4.0.2",
-    "@preact/signals": "^2.11.3",
-    "preact": "^11.0.1",
-    "valibot": "^1.5.0"
+    "@preact/signals": "^2.12.0",
+    "preact": "^11.3.0",
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
-    "@happy-dom/global-registrator": "^20.14.6",
-    "@types/bun": "^1.4.2",
+    "@biomejs/biome": "^2.6.12",
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@types/bun": "^1.5.0",
     "@types/tampermonkey": "^5.5.0",
-    "happy-dom": "^20.14.6",
-    "typescript": "^7.0.2"
+    "happy-dom": "^21.0.4",
+    "knip": "^6.58.0",
+    "typescript": "^7.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import { AnswerError } from './answer.ts';
+import { AnswerError, stripReasoning } from './answer.ts';
 
 const DEFAULT_SIZE = 3;
 
@@ -25,9 +25,7 @@ export function buildGridPrompt(size: number, instruction: string, hint = ''): s
 
 /** Turns a model reply into sorted, unique 1-based tile numbers, or throws AnswerError. */
 export function parseGridAnswer(raw: string, total: number): number[] {
-  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
-  if (/<think>/i.test(text)) throw new AnswerError('Model returned reasoning instead of an answer');
-  text = text.replace(/```[a-z]*/gi, '').trim();
+  const text = stripReasoning(raw);
 
   // The JSON may be wrapped in prose; take the last object or array in the reply.
   const json = text.match(/\{[^{}]*\}|\[[^[\]]*\]/g)?.at(-1);

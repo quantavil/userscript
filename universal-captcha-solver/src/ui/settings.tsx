@@ -55,11 +55,18 @@ function ProviderTab() {
   const busy = useSignal<'' | 'models' | 'test'>('');
   const result = useSignal<{ ok: boolean; text: string } | null>(null);
   const reveal = useSignal(false);
+  /** What was typed now. The saved key is never put into the DOM, where a page could read it. */
+  const draft = useSignal('');
 
   useEffect(() => {
     models.value = [...provider.suggestedModels];
-    result.value = null;
+    draft.value = '';
   }, [id]);
+
+  // A test result belongs to the setup it was run with.
+  useEffect(() => {
+    result.value = null;
+  }, [id, cfg.model, cfg.baseUrl, cfg.apiKey]);
 
   const refreshModels = async () => {
     busy.value = 'models';
@@ -127,13 +134,30 @@ function ProviderTab() {
             type={(reveal.value ? 'text' : 'password') as 'text'}
             autocomplete="off"
             spellcheck={false}
-            value={cfg.apiKey}
-            placeholder={provider.keyOptional ? 'Not needed for local servers' : 'Paste your key'}
-            onInput={(e) => store.setApiKey(id, e.currentTarget.value)}
+            value={draft.value}
+            placeholder={
+              cfg.apiKey
+                ? 'Key saved. Paste to replace'
+                : provider.keyOptional
+                  ? 'Not needed for local servers'
+                  : 'Paste your key'
+            }
+            onInput={(e) => {
+              draft.value = e.currentTarget.value;
+              store.setApiKey(id, draft.value);
+            }}
           />
-          <button type="button" class="btn sm" onClick={() => (reveal.value = !reveal.value)}>
-            {reveal.value ? 'Hide' : 'Show'}
-          </button>
+          {draft.value ? (
+            <button type="button" class="btn sm" onClick={() => (reveal.value = !reveal.value)}>
+              {reveal.value ? 'Hide' : 'Show'}
+            </button>
+          ) : (
+            cfg.apiKey && (
+              <button type="button" class="btn sm" onClick={() => store.setApiKey(id, '')}>
+                Remove
+              </button>
+            )
+          )}
         </div>
         <p class="hint">
           {provider.keyHelpUrl && (

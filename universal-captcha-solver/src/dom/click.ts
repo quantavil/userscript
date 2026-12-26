@@ -1,4 +1,6 @@
 import { sleep } from '../solver/errors.ts';
+import { abortError } from '../util.ts';
+import { setNativeValue, type TextField } from './fill.ts';
 import { UI_HOST_TAG } from './picker.ts';
 
 export interface Point {
@@ -113,28 +115,13 @@ export async function humanClick(target: Element, opts: { at?: Point; signal?: A
   fire(target, 'click', at, 0);
 }
 
-/** Forget the cursor (a new challenge frame load starts from an edge again). */
-export const resetCursor = () => {
-  cursor = null;
-};
-
 /**
  * Types like a person: one key at a time with uneven gaps, each with keydown/input/keyup, using
  * the prototype value setter so framework-controlled inputs keep the value.
  */
-export async function typeInto(
-  field: HTMLInputElement | HTMLTextAreaElement,
-  text: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setValue = (value: string) => {
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-    if (setter) setter.call(field, value);
-    else field.value = value;
-  };
+export async function typeInto(field: TextField, text: string, signal?: AbortSignal): Promise<void> {
   await humanClick(field, { signal });
-  setValue('');
+  setNativeValue(field, '');
   field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
   let value = '';
   for (const ch of text) {
@@ -142,7 +129,7 @@ export async function typeInto(
     field.dispatchEvent(new KeyboardEvent('keydown', key));
     field.dispatchEvent(new KeyboardEvent('keypress', key));
     value += ch;
-    setValue(value);
+    setNativeValue(field, value);
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ch }));
     field.dispatchEvent(new KeyboardEvent('keyup', key));
     await wait(ch === ' ' ? rand(120, 260) : rand(45, 150), signal);
@@ -173,6 +160,7 @@ export async function waitFor<T>(
  */
 export function whenOnScreen(el: Element, signal?: AbortSignal, ratio = 0.6): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
     if (typeof IntersectionObserver !== 'function' || !timing.scale) return resolve();
     let inView = false;
     const check = () => {
@@ -187,7 +175,7 @@ export function whenOnScreen(el: Element, signal?: AbortSignal, ratio = 0.6): Pr
     );
     const onAbort = () => {
       cleanup();
-      reject(new DOMException('Aborted', 'AbortError'));
+      reject(abortError());
     };
     function cleanup() {
       io.disconnect();

@@ -85,10 +85,13 @@ export const createOpenAICompat =
       },
 
       async complete(cfg, { image, prompt, json, signal }) {
-        // Optional body fields, most to least: JSON mode + provider extras, extras only, none.
-        // A 400/422 steps down one level; the level that worked is remembered per endpoint+model.
-        const extras = opts.extraBody?.(cfg.model) ?? {};
-        const levels = [json ? { ...extras, response_format: { type: 'json_object' } } : extras, extras, {}].filter(
+        // Optional body fields, most to least: JSON mode + provider extras, extras, sampling, none
+        // (OpenAI's reasoning models reject `max_tokens` and a zero temperature). A 400/422 steps
+        // down one level; the level that worked is remembered per endpoint+model.
+        const sampling = { temperature: 0, max_tokens: 2048 };
+        const extras = { ...sampling, ...opts.extraBody?.(cfg.model) };
+        const full = json ? { ...extras, response_format: { type: 'json_object' } } : extras;
+        const levels = [full, extras, sampling, {}].filter(
           (v, i, all) => i === 0 || Object.keys(v).length < Object.keys(all[i - 1] ?? {}).length,
         );
         const memo = `${root(cfg.baseUrl)} ${cfg.model} ${json ? 'json' : 'text'}`;
@@ -99,8 +102,6 @@ export const createOpenAICompat =
             headers: { 'content-type': 'application/json', ...auth(cfg.apiKey) },
             body: JSON.stringify({
               model: cfg.model,
-              temperature: 0,
-              max_tokens: 256,
               messages: [
                 {
                   role: 'user',

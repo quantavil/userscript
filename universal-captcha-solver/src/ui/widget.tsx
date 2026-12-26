@@ -8,7 +8,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, Ma
 
 export function Widget() {
   const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ dx: number; dy: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; dx: number; dy: number; moved: boolean } | null>(null);
 
   const match = controller.match.value;
   const ui = store.widgetUi(IN_FRAME);
@@ -37,19 +37,22 @@ export function Widget() {
     const solveBy = rule.solveBy === 'audio' ? 'image' : 'audio';
     store.saveSite(match.pattern, { ...rule, solveBy });
     toast(solveBy === 'audio' ? 'Audio mode: the clip is transcribed and typed' : 'Picture mode: tiles are clicked');
+    // Switching is a request to solve that way now (this is what goes back from audio to pictures).
+    if (rule.auto && store.settings.value.autoSolve) void controller.solve('manual');
   };
 
   const onDown = (e: PointerEvent) => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return;
-    drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+    drag.current = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
     const el = ref.current;
     const d = drag.current;
     if (!el || !d) return;
-    d.moved ||= Math.hypot(e.movementX, e.movementY) > 0;
+    d.moved ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4; // a finger tap wobbles a little
+    if (!d.moved) return;
     const x = clamp(e.clientX - d.dx, 4, innerWidth - el.offsetWidth - 4);
     const y = clamp(e.clientY - d.dy, 4, innerHeight - el.offsetHeight - 4);
     Object.assign(el.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
@@ -92,6 +95,8 @@ export function Widget() {
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
+      // detail 0 = keyboard activation; pointer taps are handled by onUp.
+      onClick={(e) => e.detail === 0 && ui.minimized && patchUi({ minimized: false })}
     >
       <span class="dot" />
     </button>

@@ -4,9 +4,13 @@ import type { Provider } from './types.ts';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-/** Gemini 3.x (except Pro) supports `minimal` thinking: lowest latency for plain OCR. */
-export function thinkingConfigFor(model: string): Record<string, unknown> {
-  return /^gemini-3/.test(model) && !/pro/.test(model) ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {};
+/**
+ * Thinking levels to try, fastest first, for models that take `thinkingLevel` (Gemini 3 and later;
+ * 1.x and 2.x don't). Which levels a model accepts varies, so a rejected one steps to the next and
+ * finally to the model's default.
+ */
+export function thinkingLevels(model: string): readonly string[] {
+  return /^gemini-(?![12]\b|[12]\.)/.test(model) ? ['minimal', 'low'] : [];
 }
 
 interface GeminiResponse {
@@ -41,6 +45,8 @@ const TILES_SCHEMA = {
 
 async function generate(
   http: Http,
+  /** model -> index of the thinking level it accepted. */
+  accepted: Map<string, number>,
   cfg: { apiKey: string; model: string },
   prompt: string,
   media: Media,
@@ -48,14 +54,15 @@ async function generate(
   json = false,
 ): Promise<string> {
   const model = cfg.model.replace(/^models\//, '');
-  const opts = { thinking: true, json };
+  const levels = thinkingLevels(model);
+  const opts = { level: accepted.get(model) ?? 0, json };
   const body = () =>
     JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: media }] }],
       generationConfig: {
-        temperature: 0,
-        maxOutputTokens: 256,
-        ...(opts.thinking ? thinkingConfigFor(model) : {}),
+        // No temperature: deprecated from Gemini 3.5 on. The cap includes thought tokens.
+        maxOutputTokens: 2048,
+        ...(levels[opts.level] ? { thinkingConfig: { thinkingLevel: levels[opts.level] } } : {}),
         ...(opts.json ? { responseMimeType: 'application/json', responseSchema: TILES_SCHEMA } : {}),
       },
     });
@@ -71,65 +78,71 @@ async function generate(
     });
   for (;;) {
     try {
-      return parseGeminiReply((await call()).text);
+      const res = await call();
+      accepted.set(model, opts.level);
+      return parseGeminiReply(res.text);
     } catch (e) {
-      // Some models reject thinkingConfig or JSON mode; drop the offending option and retry.
+      // Some models reject a thinking level or JSON mode; step past the offending option and retry.
       const msg = e instanceof HttpError && e.status === 400 ? e.message : '';
-      if (opts.thinking && /thinking/i.test(msg)) opts.thinking = false;
+      if (levels[opts.level] && /thinking/i.test(msg)) opts.level++;
       else if (opts.json && /schema|mime|json/i.test(msg)) opts.json = false;
       else throw e;
     }
   }
 }
 
-const NOT_CHAT = /embedding|image|tts|live|audio|robotics|veo|imagen|aqa|computer-use|deep-research/;
+const NOT_CHAT =
+  /embedding|image|banana|tts|live|audio|transcribe|decision|omni|robotics|veo|imagen|aqa|computer-use|deep-research/;
 
-export const createGemini = (http: Http = gmHttp): Provider => ({
-  id: 'gemini',
-  label: 'Google Gemini',
-  keyHelpUrl: 'https://aistudio.google.com/apikey',
-  defaultModel: 'gemini-3.5-flash-lite',
-  suggestedModels: ['gemini-3.5-flash-lite', 'gemini-3.5-flash'],
-  defaultBaseUrl: BASE,
-  // Gemini hears audio natively, so the vision model doubles as the speech-to-text model.
-  defaultAudioModel: '',
-  suggestedAudioModels: [],
+export const createGemini = (http: Http = gmHttp): Provider => {
+  const accepted = new Map<string, number>();
+  return {
+    id: 'gemini',
+    label: 'Google Gemini',
+    keyHelpUrl: 'https://aistudio.google.com/apikey',
+    defaultModel: 'gemini-3.5-flash-lite',
+    suggestedModels: ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-3.6-flash'],
+    defaultBaseUrl: BASE,
+    // Gemini hears audio natively, so the vision model doubles as the speech-to-text model.
+    defaultAudioModel: '',
+    suggestedAudioModels: [],
 
-  complete(cfg, { image, prompt, json, signal }) {
-    return generate(http, cfg, prompt, { mime_type: image.mime, data: image.base64 }, signal, json);
-  },
+    complete(cfg, { image, prompt, json, signal }) {
+      return generate(http, accepted, cfg, prompt, { mime_type: image.mime, data: image.base64 }, signal, json);
+    },
 
-  async transcribe(cfg, { audio, signal }) {
-    return generate(http, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
-  },
+    async transcribe(cfg, { audio, signal }) {
+      return generate(http, accepted, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
+    },
 
-  async listModels(cfg, signal) {
-    const out: string[] = [];
-    let pageToken = '';
-    for (let page = 0; page < 3; page++) {
-      const res = await http({
-        method: 'GET',
-        url: `${BASE}/models?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`,
-        headers: { 'x-goog-api-key': cfg.apiKey },
-        signal,
-      });
-      const data = JSON.parse(res.text) as {
-        models?: { name: string; supportedGenerationMethods?: string[] }[];
-        nextPageToken?: string;
-      };
-      for (const m of data.models ?? []) {
-        const id = m.name.replace(/^models\//, '');
-        if (
-          /^(gemini|gemma)-/.test(id) &&
-          !NOT_CHAT.test(id) &&
-          m.supportedGenerationMethods?.includes('generateContent')
-        ) {
-          out.push(id);
+    async listModels(cfg, signal) {
+      const out: string[] = [];
+      let pageToken = '';
+      for (let page = 0; page < 3; page++) {
+        const res = await http({
+          method: 'GET',
+          url: `${BASE}/models?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`,
+          headers: { 'x-goog-api-key': cfg.apiKey },
+          signal,
+        });
+        const data = JSON.parse(res.text) as {
+          models?: { name: string; supportedGenerationMethods?: string[] }[];
+          nextPageToken?: string;
+        };
+        for (const m of data.models ?? []) {
+          const id = m.name.replace(/^models\//, '');
+          if (
+            /^(gemini|gemma)-/.test(id) &&
+            !NOT_CHAT.test(id) &&
+            m.supportedGenerationMethods?.includes('generateContent')
+          ) {
+            out.push(id);
+          }
         }
+        if (!data.nextPageToken) break;
+        pageToken = data.nextPageToken;
       }
-      if (!data.nextPageToken) break;
-      pageToken = data.nextPageToken;
-    }
-    return out.sort().reverse();
-  },
-});
+      return out.sort().reverse();
+    },
+  };
+};

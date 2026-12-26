@@ -1,6 +1,7 @@
+import { toBase64 } from '../util.ts';
+
 /**
- * The slice of the WebExtension API this extension uses. Firefox exposes promise-based `browser`;
- * Chromium exposes `chrome` (promise-based in MV3 for the calls used here). Typed by hand to avoid
+ * The slice of Firefox's promise-based `browser` API this extension uses. Typed by hand to avoid
  * a types dependency for ~10 calls.
  */
 export interface Port {
@@ -36,21 +37,19 @@ export interface ExtApi {
   };
 }
 
-const g = globalThis as unknown as { browser?: ExtApi; chrome?: ExtApi };
-export const ext = (g.browser ?? g.chrome) as ExtApi;
+export const ext = (globalThis as unknown as { browser: ExtApi }).browser;
 
 export const HTTP_PORT = 'ucs-http';
 export const MENU_MESSAGE = 'ucs-menu';
 
-/** Messages cross the extension boundary as JSON in Chromium, so binary goes as base64. */
+/** Binary crosses the message port as base64. */
 export interface WireFile {
   b64: string;
   type: string;
   name?: string;
 }
 export type WireBody =
-  | { kind: 'text'; text: string }
-  | { kind: 'form'; parts: { name: string; text?: string; file?: WireFile }[] };
+  { kind: 'text'; text: string } | { kind: 'form'; parts: { name: string; text?: string; file?: WireFile }[] };
 
 export interface WireRequest {
   method: string;
@@ -66,9 +65,7 @@ export type WireResponse =
 
 export async function toWire(blob: Blob, name?: string): Promise<WireFile> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { b64: btoa(bin), type: blob.type, name };
+  return { b64: toBase64(bytes), type: blob.type, name };
 }
 
 export function fromWire(f: WireFile): Blob {

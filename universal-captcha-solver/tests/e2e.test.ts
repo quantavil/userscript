@@ -21,7 +21,8 @@ let reply: () => { status: number; body: string } = () => ({ status: 200, body: 
 const storage = new Map<string, unknown>();
 
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
-const shadow = () => document.querySelector('ucs-root')?.shadowRoot ?? null;
+let root: ShadowRoot | null = null;
+const shadow = () => root;
 const input = () => document.querySelector<HTMLInputElement>('#answer');
 
 function boot() {
@@ -45,6 +46,12 @@ function boot() {
     Object.defineProperty(img, 'naturalWidth', { value: 120 });
     Object.defineProperty(img, 'naturalHeight', { value: 40 });
   }
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    const made = attach.call(this, init);
+    if (this.localName === 'ucs-root') root = made;
+    return made;
+  };
   // Runs the IIFE bundle exactly as a userscript manager would: as a plain script in global scope.
   new Function(readFileSync(DIST, 'utf8'))();
 }
@@ -67,6 +74,28 @@ describe.skipIf(!existsSync(DIST))('built userscript (e2e)', () => {
     const root = shadow();
     expect(root).not.toBeNull();
     expect(root?.querySelector('.widget')).not.toBeNull();
+  });
+
+  test('the page cannot reach into the UI or drive it with its own key events', async () => {
+    expect(document.querySelector('ucs-root')?.shadowRoot).toBeNull();
+    const before = requests.length;
+    window.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyS' }));
+    await tick(100);
+    expect(requests.length).toBe(before);
+  });
+
+  test('a saved API key is never put into the DOM', async () => {
+    shadow()?.querySelector<HTMLButtonElement>('[aria-label="Settings"]')?.click();
+    await tick();
+    [...(shadow()?.querySelectorAll<HTMLButtonElement>('.tab') ?? [])]
+      .find((b) => b.textContent === 'AI provider')
+      ?.click();
+    await tick();
+    const key = shadow()?.querySelector<HTMLInputElement>('#ucs-key');
+    expect(key?.value).toBe('');
+    expect(key?.placeholder).toContain('Key saved');
+    shadow()?.querySelector<HTMLButtonElement>('.modal [aria-label="Close"]')?.click();
+    await tick();
   });
 
   test('runs inside iframes: image-grid challenges live in one', () => {

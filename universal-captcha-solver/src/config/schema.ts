@@ -4,7 +4,7 @@ export const PROVIDER_IDS = ['gemini', 'groq', 'openrouter', 'openai'] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** Syntax-only check; returns true outside a DOM (unit tests, workers). */
-export function isValidSelector(selector: string): boolean {
+function isValidSelector(selector: string): boolean {
   if (typeof document === 'undefined') return true;
   try {
     document.createDocumentFragment().querySelector(selector);
@@ -24,7 +24,7 @@ const optionalSelector = v.optional(
   '',
 );
 
-export const CAPTCHA_KINDS = ['text', 'math', 'grid'] as const;
+const CAPTCHA_KINDS = ['text', 'math', 'grid'] as const;
 export type CaptchaKind = (typeof CAPTCHA_KINDS)[number];
 export type SolveBy = 'image' | 'audio';
 

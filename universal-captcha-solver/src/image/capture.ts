@@ -1,5 +1,6 @@
-import { tileSources } from '../dom/tiles.ts';
+import { backgroundUrl, tileSources } from '../dom/tiles.ts';
 import { gmHttp, type Http } from '../net/http.ts';
+import { toBase64 } from '../util.ts';
 
 export interface CapturedImage {
   mime: 'image/png' | 'image/jpeg';
@@ -102,16 +103,12 @@ async function refetch(
   }
 }
 
-function backgroundUrl(el: Element): string | null {
-  const m = getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/);
-  return m?.[1] ? new URL(m[1], location.href).href : null;
-}
-
 /**
  * Reads the captcha pixels from the page.
  * Same-origin / CORS-clean images are drawn straight from the DOM, so what the model sees
- * is exactly what the user sees. Tainted canvases fall back to re-downloading the URL, which
- * on some sites yields a *different* captcha; `refetched` flags that case for the UI.
+ * is exactly what the user sees. A cross-origin <img> or CSS background is downloaded again, which
+ * on some sites yields a *different* captcha; `refetched` flags that case for the UI. A tainted
+ * <canvas> has no URL to download and cannot be read.
  */
 export async function captureImage(
   el: Element,
@@ -155,15 +152,15 @@ export async function captureImage(
   throw new Error(`Unsupported captcha element <${el.tagName.toLowerCase()}>. Pick an <img>, <canvas> or <svg>`);
 }
 
-/** Pictures that can be drawn without tainting the canvas: same origin, data: and blob: URLs. */
-const drawableInPlace = (url: string) =>
+/** Readable from the page itself: same origin, data: and blob: URLs. */
+const isLocal = (url: string) =>
   url.startsWith('data:') || url.startsWith('blob:') || new URL(url, location.href).origin === location.origin;
 
 /**
  * Builds one numbered picture from the tiles as they look on screen, for grids where each tile is
  * its own image (hCaptcha) or where some tiles were replaced (reCAPTCHA "click until none left").
  * Each tile's pictures are drawn at their on-screen rects, clipped to the tile, so an offset slice
- * of a shared image comes out as the visible slice. Cross-origin pictures are downloaded through
+ * of a shared <img> comes out as the visible slice (CSS background-position sprites are not handled). Cross-origin pictures are downloaded through
  * the userscript manager so the canvas stays readable. Tile URLs are fixed per picture, so
  * a re-download shows the same pixels (unlike single-URL captcha generators).
  */
@@ -191,7 +188,7 @@ export async function captureTiles(
 
   const downloaded = new Map<string, Promise<ImageBitmap>>();
   const sourceFor = async (url: string, el: Element): Promise<CanvasImageSource> => {
-    if (el instanceof HTMLImageElement && drawableInPlace(url)) return el;
+    if (el instanceof HTMLImageElement && isLocal(url)) return el;
     let bmp = downloaded.get(url);
     if (!bmp) {
       bmp = download(url, http, signal).then((b) => createImageBitmap(b));
@@ -245,7 +242,7 @@ export async function captureAudio(
   const { http = gmHttp, signal } = opts;
   let blob: Blob;
   try {
-    if (!drawableInPlace(url)) throw new Error('cross-origin');
+    if (!isLocal(url)) throw new Error('cross-origin');
     const res = await fetch(url, { signal, credentials: 'include' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     blob = await res.blob();
@@ -254,12 +251,9 @@ export async function captureAudio(
     blob = await download(url, http, signal);
   }
   if (!blob.size) throw new Error('Audio clip was empty');
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return {
     mime: blob.type && blob.type !== 'application/octet-stream' ? blob.type : 'audio/mpeg',
-    base64: btoa(bin),
+    base64: toBase64(new Uint8Array(await blob.arrayBuffer())),
     blob,
   };
 }

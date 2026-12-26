@@ -20,12 +20,15 @@ function App() {
   );
 }
 
-/** Lazily mounts the UI in a closed-off shadow root so page CSS can't leak in or out. */
+/**
+ * Lazily mounts the UI in a shadow root so page CSS can't leak in or out. The root is closed:
+ * the script runs on every site, and an open one lets the page read and click the settings.
+ */
 export function mountUI(): void {
   if (mounted) return;
   mounted = true;
   const host = document.createElement(UI_HOST_TAG);
-  const root = host.attachShadow({ mode: 'open' });
+  const root = host.attachShadow({ mode: 'closed' });
   try {
     // Constructable stylesheets are exempt from page CSP `style-src` rules.
     const sheet = new CSSStyleSheet();

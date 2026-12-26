@@ -1,10 +1,9 @@
-// Universal Captcha Solver 2.5.0. Copyright (C) quantavil.
+// Universal Captcha Solver 2.6.0. Copyright (C) quantavil.
 // Licensed under GPL-3.0-or-later: https://github.com/quantavil/userscript/blob/main/universal-captcha-solver/LICENSE
 // This program comes with ABSOLUTELY NO WARRANTY.
 (() => {
   // src/ext/api.ts
-  var g = globalThis;
-  var ext = g.browser ?? g.chrome;
+  var ext = globalThis.browser;
   var MENU_MESSAGE = "ucs-menu";
 
   // src/ext/popup.ts

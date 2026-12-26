@@ -57,6 +57,7 @@ export function pickElement(
   prompt: string,
   accept: (el: Element) => string | null = () => null,
 ): Promise<Picked | null> {
+  cancelPick(); // two overlapping pickers would leave the crosshair cursor stuck
   return new Promise((resolve) => {
     let target: Element | null = null;
     const widened: Element[] = [];

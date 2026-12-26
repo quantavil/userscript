@@ -4,9 +4,13 @@ export interface Watch {
 }
 
 export const elementSignature = (el: Element) =>
-  [el.localName, el.getAttribute('src'), (el as HTMLImageElement).currentSrc, (el as HTMLCanvasElement).width].join(
-    '|',
-  );
+  [
+    el.localName,
+    el.getAttribute('src'),
+    (el as HTMLImageElement).currentSrc,
+    (el as HTMLCanvasElement).width,
+    el.localName === 'svg' ? el.innerHTML : '', // an SVG captcha is refreshed by redrawing its children
+  ].join('|');
 
 /**
  * Tells you when the captcha element appears, disappears, is replaced, or its image changes.
@@ -24,6 +28,7 @@ export function watchCaptcha(
   let lastSig = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
   let forced = false;
+  let pendingSince = 0;
 
   const check = () => {
     timer = undefined;
@@ -48,8 +53,13 @@ export function watchCaptcha(
     }
   };
 
+  // Debounced, but never postponed for more than a few intervals: a page that animates `style`
+  // nonstop would otherwise keep resetting the timer and the captcha would never be seen.
   const schedule = (force = false) => {
     forced ||= force;
+    const t = performance.now();
+    if (timer === undefined) pendingSince = t;
+    else if (t - pendingSince >= debounceMs * 4) return;
     clearTimeout(timer);
     timer = setTimeout(check, debounceMs);
   };

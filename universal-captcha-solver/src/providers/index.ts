@@ -5,7 +5,7 @@ import { createGroq } from './groq.ts';
 import { createOpenAICompat } from './openai-compat.ts';
 import type { Provider } from './types.ts';
 
-export const createOpenRouter = createOpenAICompat({
+const createOpenRouter = createOpenAICompat({
   id: 'openrouter',
   label: 'OpenRouter',
   keyHelpUrl: 'https://openrouter.ai/keys',
@@ -18,7 +18,7 @@ export const createOpenRouter = createOpenAICompat({
 });
 
 /** Any OpenAI-compatible server; the URL comes from settings. */
-export const createCustomEndpoint = createOpenAICompat({
+const createCustomEndpoint = createOpenAICompat({
   id: 'openai',
   label: 'Custom endpoint',
   keyHelpUrl: '',

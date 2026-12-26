@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { type Http, HttpError, type HttpRequest } from '../src/net/http.ts';
-import { thinkingConfigFor } from '../src/providers/gemini.ts';
+import { thinkingLevels } from '../src/providers/gemini.ts';
 import { createProviders } from '../src/providers/index.ts';
 import { configProblem } from '../src/solver/controller.ts';
 
@@ -30,21 +30,28 @@ describe('gemini', () => {
     expect(req.url).toContain('/models/gemini-3.5-flash:generateContent');
   });
 
-  test('requests minimal thinking on Gemini 3 Flash models, not on Pro or others', () => {
-    expect(thinkingConfigFor('gemini-3.5-flash')).toEqual({ thinkingConfig: { thinkingLevel: 'minimal' } });
-    expect(thinkingConfigFor('gemini-3.1-pro-preview')).toEqual({});
-    expect(thinkingConfigFor('gemma-3-27b-it')).toEqual({});
+  test('asks for the least thinking on Gemini 3 and later, nothing on 2.x or Gemma', () => {
+    for (const m of ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-neon', 'gemini-flash-latest']) {
+      expect(thinkingLevels(m)).toEqual(['minimal', 'low']);
+    }
+    for (const m of ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemma-3-27b-it']) {
+      expect(thinkingLevels(m)).toEqual([]);
+    }
   });
 
-  test('retries once without thinkingConfig if the model rejects it', async () => {
-    const { http, calls } = fakeHttp(new HttpError('Unknown field thinking_config', 400), ok);
+  test('drops thinkingConfig if the model rejects every level', async () => {
+    const { http, calls } = fakeHttp(
+      new HttpError('Unknown field thinking_config', 400),
+      new HttpError('Unknown field thinking_config', 400),
+      ok,
+    );
     const text = await createProviders(http).gemini.complete(cfg({ model: 'gemini-3.5-flash' }), {
       image,
       prompt: 'p',
     });
     expect(text).toBe('AB12');
-    expect(calls).toHaveLength(2);
-    expect(JSON.parse(String(calls[1]?.body ?? '{}')).generationConfig.thinkingConfig).toBeUndefined();
+    expect(calls).toHaveLength(3);
+    expect(JSON.parse(String(calls[2]?.body ?? '{}')).generationConfig.thinkingConfig).toBeUndefined();
   });
 
   test('grid requests use structured JSON output, dropped if the model rejects it', async () => {

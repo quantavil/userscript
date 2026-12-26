@@ -1,3 +1,5 @@
+import { abortError } from '../util.ts';
+
 export class HttpError extends Error {
   constructor(
     message: string,
@@ -26,9 +28,6 @@ export interface HttpResponse {
 }
 /** Injectable so providers can be tested without GM_xmlhttpRequest. */
 export type Http = (req: HttpRequest) => Promise<HttpResponse>;
-
-const abortError = () => new DOMException('Aborted', 'AbortError');
-export const isAbort = (e: unknown): boolean => e instanceof DOMException && e.name === 'AbortError';
 
 /** Pulls the human-readable message out of `{ error: { message } }` style bodies. */
 export function errorMessageFromBody(text: string, status: number): string {

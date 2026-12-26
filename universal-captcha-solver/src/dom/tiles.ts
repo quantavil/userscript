@@ -5,10 +5,14 @@ export interface TileSource {
   kind: 'img' | 'bg';
 }
 
-const bgUrl = (el: Element): string | null => {
-  const m = getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/);
-  return m?.[1] ? new URL(m[1], location.href).href : null;
-};
+/** The element's (first) CSS background picture, absolute. Quoted URLs may contain `)` or quotes. */
+export function backgroundUrl(el: Element): string | null {
+  const m = getComputedStyle(el).backgroundImage.match(
+    /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*?))\s*\)/,
+  );
+  const raw = (m?.[1] ?? m?.[2] ?? m?.[3])?.replace(/\\(["'\\])/g, '$1');
+  return raw ? new URL(raw, location.href).href : null;
+}
 
 export function tileSources(tile: Element): TileSource[] {
   const out: TileSource[] = [];
@@ -18,7 +22,7 @@ export function tileSources(tile: Element): TileSource[] {
       if (url) out.push({ el, url, kind: 'img' });
       continue;
     }
-    const url = bgUrl(el);
+    const url = backgroundUrl(el);
     if (url) out.push({ el, url, kind: 'bg' });
   }
   return out;

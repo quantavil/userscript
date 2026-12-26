@@ -30,7 +30,7 @@ export function buildPrompt(rule: Shape): string {
   if (CHARSET_NAME[rule.charset]) parts.push(`The answer contains ${CHARSET_NAME[rule.charset]}.`);
   if (rule.maxLength && rule.maxLength === rule.minLength)
     parts.push(`It is exactly ${rule.maxLength} characters long.`);
-  else if (rule.maxLength) parts.push(`It is ${rule.minLength} to ${rule.maxLength} characters long.`);
+  else if (rule.maxLength) parts.push(`It is ${minLengthOf(rule)} to ${rule.maxLength} characters long.`);
   if (rule.hint) parts.push(rule.hint);
   return parts.join(' ');
 }
@@ -42,12 +42,19 @@ const ALLOWED: Record<SiteRule['charset'], RegExp> = {
   any: /\s/g,
 };
 
+/** Drops leaked reasoning and code fences from a model reply. An unclosed <think> is a failure. */
+export function stripReasoning(raw: string): string {
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  if (/<think>/i.test(text)) throw new AnswerError('Model returned reasoning instead of an answer');
+  return text.replace(/```[a-z]*/gi, '').trim();
+}
+
+/** The shortest acceptable answer. A maximum set below the default minimum means "at most". */
+const minLengthOf = (rule: Shape) => (rule.maxLength && rule.minLength > rule.maxLength ? 1 : rule.minLength);
+
 /** Turns a model reply into a fillable answer, or throws AnswerError. */
 export function normalizeAnswer(raw: string, rule: Shape): string {
-  // Reasoning models may leak <think> blocks; drop closed ones, and treat an unclosed one as a failure.
-  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
-  if (/<think>/i.test(text)) throw new AnswerError('Model returned reasoning instead of an answer');
-  text = text.replace(/```[a-z]*/gi, '').trim();
+  const text = stripReasoning(raw);
 
   // Models sometimes preface the answer; the answer is the last non-empty line.
   const lines = text
@@ -55,7 +62,9 @@ export function normalizeAnswer(raw: string, rule: Shape): string {
     .map((l) => l.trim())
     .filter(Boolean);
   // …or on the same line: "The answer is: K3PZ". The part after the last colon is the answer.
-  const last = (lines.at(-1) ?? '').split(/[:：]/).at(-1)?.trim() ?? '';
+  // With "anything" allowed a colon may be part of the captcha, so only one followed by a space counts.
+  const preface = rule.charset === 'any' ? /:\s+|：\s*/ : /[:：]/;
+  const last = (lines.at(-1) ?? '').split(preface).at(-1)?.trim() ?? '';
   if (!last) throw new AnswerError('Empty answer');
 
   if (rule.kind === 'math') {
@@ -69,8 +78,9 @@ export function normalizeAnswer(raw: string, rule: Shape): string {
   if (rule.caseMode === 'upper') answer = answer.toUpperCase();
   else if (rule.caseMode === 'lower') answer = answer.toLowerCase();
 
-  if (answer.length < rule.minLength) {
-    throw new AnswerError(`Answer "${answer}" is shorter than ${rule.minLength} characters`);
+  const min = minLengthOf(rule);
+  if (answer.length < min) {
+    throw new AnswerError(`Answer "${answer}" is shorter than ${min} characters`);
   }
   if (rule.maxLength && answer.length > rule.maxLength) {
     throw new AnswerError(`Answer "${answer}" is longer than ${rule.maxLength} characters`);

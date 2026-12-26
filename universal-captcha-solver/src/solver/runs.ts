@@ -4,6 +4,7 @@ import { isTextField } from '../dom/fill.ts';
 import { tileOpacity, tileSignature, tilesLoaded } from '../dom/tiles.ts';
 import type { captureAudio, captureImage, captureTiles } from '../image/capture.ts';
 import type { Provider, ProviderConfig } from '../providers/types.ts';
+import { abortError } from '../util.ts';
 import { normalizeSpoken } from './audio.ts';
 import { withRetry } from './errors.ts';
 import { buildGridPrompt, parseGridAnswer, resolveGridSize } from './grid.ts';
@@ -34,14 +35,13 @@ export const MAX_DYNAMIC_PASSES = 6;
 /** English wording of reCAPTCHA's dynamic grids; only lengthens how long we watch for swaps. */
 const DYNAMIC_WORDING = /none left|no more|until there are none/i;
 
-const superseded = () => new DOMException('Superseded', 'AbortError');
 const q = (sel: string) => (sel ? document.querySelector(sel) : null);
 const textOf = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 async function pressSubmit(ctx: RunContext): Promise<void> {
   if (!ctx.rule.submit) return;
   await pause(250, 650, ctx.signal);
-  if (!ctx.current()) throw superseded();
+  if (!ctx.current()) throw abortError();
   const button = q(ctx.rule.submit);
   if (button) await humanClick(button, { signal: ctx.signal });
 }
@@ -83,7 +83,7 @@ export async function waitForReplacement(
 export async function runGrid(ctx: RunContext, el: Element): Promise<RunResult> {
   const { rule, provider, cfg, signal } = ctx;
   const check = () => {
-    if (!ctx.current()) throw superseded();
+    if (!ctx.current()) throw abortError();
   };
   const queryTiles = () => (rule.tiles ? [...document.querySelectorAll(rule.tiles)] : []);
 
@@ -126,7 +126,10 @@ export async function runGrid(ctx: RunContext, el: Element): Promise<RunResult> 
     passes++;
     const before = picks.map((n) => (tiles[n - 1] ? tileSignature(tiles[n - 1] as Element) : ''));
     for (const [i, n] of picks.entries()) {
-      if (i > 0) await pause(ctx.clickDelay(), ctx.clickDelay() * 1.4, signal);
+      if (i > 0) {
+        const delay = ctx.clickDelay();
+        await pause(delay, delay * 1.4, signal);
+      }
       check();
       const tile = tiles[n - 1];
       if (tile) {
@@ -188,12 +191,12 @@ export async function runAudio(ctx: RunContext): Promise<RunResult> {
     url = await waitFor(findClip, 8000, signal);
     if (!url) throw new Error('No audio challenge appeared. The site may be refusing audio for your network');
   }
-  if (!ctx.current()) throw superseded();
+  if (!ctx.current()) throw abortError();
 
   const audio = await ctx.captureAudio(url, { signal });
   ctx.onRequest();
   const raw = await withRetry(() => provider.transcribe(cfg, { audio, signal }), { signal });
-  if (!ctx.current()) throw superseded();
+  if (!ctx.current()) throw abortError();
   const answer = normalizeSpoken(raw);
 
   const input = q(rule.audioInput);

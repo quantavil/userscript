@@ -27,6 +27,7 @@ export function SiteEditorDialog() {
   const errors = useSignal<Record<string, string>>({});
   const close = () => {
     const back = editor.value?.fromSettings;
+    errors.value = {}; // or they show up again under the next rule opened
     editor.value = null;
     if (back) settingsTab.value = 'sites';
   };

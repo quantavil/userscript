@@ -52,7 +52,8 @@ export function main(): void {
   }
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+    // Real key presses only: a page can dispatch its own and open the UI or spend API quota.
+    if (!e.isTrusted || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
     if (e.code === 'KeyS') open(solveNow)();
     else if (e.code === 'KeyC') open(() => void configureCurrentPage())();
     else if (e.code === 'KeyG') open(() => void configureGridPage())();

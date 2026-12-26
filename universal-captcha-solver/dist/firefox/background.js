@@ -1,17 +1,21 @@
-// Universal Captcha Solver 2.5.0. Copyright (C) quantavil.
+// Universal Captcha Solver 2.6.0. Copyright (C) quantavil.
 // Licensed under GPL-3.0-or-later: https://github.com/quantavil/userscript/blob/main/universal-captcha-solver/LICENSE
 // This program comes with ABSOLUTELY NO WARRANTY.
 (() => {
-  // src/ext/api.ts
-  var g = globalThis;
-  var ext = g.browser ?? g.chrome;
-  var HTTP_PORT = "ucs-http";
-  async function toWire(blob, name) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+  // src/util.ts
+  function toBase64(bytes) {
     let bin = "";
     for (let i = 0;i < bytes.length; i += 32768)
       bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return { b64: btoa(bin), type: blob.type, name };
+    return btoa(bin);
+  }
+
+  // src/ext/api.ts
+  var ext = globalThis.browser;
+  var HTTP_PORT = "ucs-http";
+  async function toWire(blob, name) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return { b64: toBase64(bytes), type: blob.type, name };
   }
   function fromWire(f) {
     const bin = atob(f.b64);

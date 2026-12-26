@@ -1,332 +1,336 @@
-// Universal Captcha Solver 2.5.0. Copyright (C) quantavil.
+// Universal Captcha Solver 2.6.0. Copyright (C) quantavil.
 // Licensed under GPL-3.0-or-later: https://github.com/quantavil/userscript/blob/main/universal-captcha-solver/LICENSE
 // This program comes with ABSOLUTELY NO WARRANTY.
 (() => {
   // node_modules/preact/dist/preact.mjs
   var n;
   var t;
-  var i;
   var r;
-  var u;
+  var i;
   var f;
+  var u;
   var o;
   var e;
   var l;
   var c;
   var a;
   var s;
-  var h = {};
-  var p = [];
+  var h = Symbol.for("pv");
+  var p = {};
+  var y = [];
   var v = /^m(i|n|o|s|text|space)$/;
-  var y = Array.isArray;
-  var d = p.slice;
-  var w = Object.assign;
-  function _(n) {
+  var w = Array.isArray;
+  var d = y.slice;
+  var _ = Object.assign;
+  function g(n) {
     n && n.parentNode && n.remove();
   }
-  function b(i, r, u, f, o) {
-    var e = { type: i, props: r, key: u, ref: f, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: undefined, __v: o || ++t, __i: -1, __u: 0 };
+  function k(n, t, r) {
+    var i, f, u, o = {}, e = arguments.length;
+    for (u in t)
+      u == "key" ? i = t[u] : u == "ref" && typeof n != "function" ? f = t[u] : o[u] = t[u];
+    return e > 2 && (o.children = e > 3 ? d.call(arguments, 2) : r), m(n, o, i, f, null);
+  }
+  function m(r, i, f, u, o) {
+    var e = { type: r, props: i, key: f, ref: u, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: h, __v: o || ++t, __i: -1, __u: 0 };
     return !o && n.vnode && n.vnode(e), e;
   }
-  function M(n) {
+  function $(n) {
     return n.children;
   }
-  function $(n, t) {
+  function x(n, t) {
     this.props = n, this.context = t, this.__g = 0;
   }
-  function x(n, t) {
-    if (t == null)
-      return n.__ ? x(n.__, n.__i + 1) : null;
-    for (var i;t < n.__k.length; t++)
-      if ((i = n.__k[t]) && i.__e)
-        return i.__e;
-    return typeof n.type != "function" || n.props.__P ? null : x(n);
-  }
-  function S(n) {
-    if ((n = n.__) && n.__c && !n.props.__P)
-      return n.__e = null, n.__k.some(function(t) {
-        return t && (n.__e = t.__e);
-      }), S(n);
+  function S(n, t) {
+    if (t != null) {
+      for (var r;t < n.__k.length; t++)
+        if ((r = n.__k[t]) && r.__e)
+          return r.__e;
+      if (typeof n.type != "function" || n.props.__P)
+        return null;
+    }
+    return n.__ && S(n.__, n.__i + 1);
   }
   function C(t) {
-    (8 & t.__g || !(t.__g |= 8) || !r.push(t) || f++) && u == n.debounceRendering || ((u = n.debounceRendering) || queueMicrotask)(j);
+    (8 & t.__g || (t.__g |= 8, i.push(t), u++)) && f == n.debounceRendering || ((f = n.debounceRendering) || queueMicrotask)(j);
   }
   function j() {
-    var t, i, u, e, l, c, a, s, h;
     try {
-      for (i = 1;r.length; )
-        r.length > i && r.sort(o), t = r.shift(), i = r.length, 8 & t.__g && (e = undefined, l = undefined, c = (l = (u = t).__v).__e, a = [], s = [], (h = u.__P) && ((e = w({ constructor: undefined }, l)).__v = l.__v + 1, n.vnode && n.vnode(e), N(h, e, l, u.__n, h.namespaceURI, 32 & l.__u ? [c] : null, a, c || x(l), 32 & l.__u, s), e.__v = l.__v, e.__.__k[e.__i] = e, z(a, e, s), l.__ = l.__e = null, e.__e != c && S(e)));
+      for (var t, r, e, l, c, a, s, p = 1;i.length; )
+        if (n.__k && n.__k(), i.length > p && i.sort(o), t = i.shift(), p = i.length, t && 8 & t.__g && (c = t.__P) && (l = (r = t.__v).__e, a = [], s = [], (e = _({ constructor: h }, r)).__v = r.__v + 1, n.vnode && n.vnode(e), N(c, e, r, t.__n, c.namespaceURI, 32 & r.__u ? [l] : null, a, l || S(r), 32 & r.__u, s), e.__v = r.__v, e.__.__k[e.__i] = e, B(a, e, s), r.__ = r.__e = null, e.__e != l))
+          for (;(e = e.__) && e.__c && !e.props.__P; )
+            e.__e = null, e.__k.some(function(n) {
+              return n && (e.__e = n.__e);
+            });
     } finally {
-      r.length = f = 0;
+      (u = i.length) && (f || queueMicrotask)(j);
     }
   }
-  function L(n, t, i, r, u, f, o, e, l, c, a) {
-    var s, v, y, d, w, _, g = r.__k || p, k = t.length;
-    for (l = H(i, t, g, l, k), s = 0;s < k; s++)
-      (y = i.__k[s]) != null && (v = ~y.__i && g[y.__i] || h, y.__i = s, _ = N(n, y, v, u, f, o, e, l, c, a), d = y.__e, (v.ref != y.ref || 8 & v.__u) && (v.ref && D(v.ref, null, y, v), y.ref && a.push(y.ref, y.__c || d, y)), w = w || d, 4 & y.__u ? (l = I(y, l, n, !v.__v), v.__e && (v.__e = null)) : typeof y.type == "function" && _ !== undefined ? l = _ : d && (l = d.nextSibling), y.__u &= -7);
-    return i.__e = w, l;
+  function L(n, t, r, i, f, u, o, e, l, c, a) {
+    var s, h, v, d, _, g, k, b = i.__k || y;
+    for (w(t) || (t = [t]), l = H(r, t, b, l, g = t.length), s = 0;s < g; s++)
+      (v = r.__k[s]) != null && (h = ~v.__i && b[v.__i] || p, v.__i = s, k = N(n, v, h, f, u, o, e, l, c, a), d = v.__e, (h.ref != v.ref || 8 & h.__u) && (h.ref && E(h.ref, null, v, h), v.ref && a.push(v.ref, v.__c || d, v)), _ = _ || d, !(4 & v.__u) || v.__v && l && l == h.__e && typeof v.type == "function" ? typeof v.type == "function" && k !== undefined ? l = k : d && (l = d.nextSibling) : l = I(v, l, n, !h.__v), h.__ && (h.__ = h.__e = null), v.__u &= -21);
+    return r.__e = _, l;
   }
-  function H(n, t, i, r, u) {
-    var f, o, e, l, c, a, s, h, p, v, d = i.length, w = d, _ = 0, g = false, k = n.__k = Array(u);
-    for (f = 0;f < u; f++)
-      (o = t[f]) != null && typeof o != "boolean" && typeof o != "function" ? (typeof o != "object" || o.constructor == String ? o = k[f] = b(null, o) : y(o) ? o = k[f] = b(M, { children: o }) : o.constructor === undefined && o.__b ? o = k[f] = b(o.type, o.props, o.key, o.ref, o.__v) : k[f] = o, l = f + _, o.__ = n, o.__b = n.__b + 1, e = null, ~(c = o.__i = O(o, i, l, w)) && (w--, (e = i[c]) && (e.__u |= 2)), e && e.__v ? (o.__u |= 2, c == l - 1 ? _-- : c == l + 1 ? _++ : c != l && (c > l ? _-- : _++, g = true)) : (~c || (u > d ? _-- : u < d && _++), typeof o.type != "function" && (o.__u |= 4))) : k[f] = null;
+  function H(n, t, r, i, f) {
+    var u, o, e, l, c, a, s, p, y, v = r.length, d = v, _ = 0, g = 0, k = n.__k = Array(f);
+    for (u = 0;u < f; u++)
+      (o = t[u]) != null && typeof o != "boolean" && typeof o != "function" ? (typeof o != "object" || o.constructor === String ? o = k[u] = m(null, o) : w(o) ? o = k[u] = m($, { children: o }) : o.constructor === h && o.__b ? o = k[u] = m(o.type, o.props, o.key, o.ref, o.__v) : k[u] = o, l = u + _, o.__ = n, o.__b = n.__b + 1, e = null, ~(c = o.__i = A(o, r, l, d)) && (d--, (e = r[c]) && (e.__u |= 2)), e && e.__v ? (o.__u |= 16, c == l - 1 ? _-- : c == l + 1 ? _++ : c != l && (c > l ? _-- : _++, g = 1)) : (~c || (f > v ? _-- : f < v && _++), typeof o.type != "function" && (o.__u |= 4))) : k[u] = null;
     if (g) {
-      for (a = [], s = [], f = 0;f < u; f++)
-        if ((o = k[f]) && 2 & o.__u) {
-          for (h = 0, p = a.length;h < p; )
-            a[v = h + p >> 1] < o.__i ? h = v + 1 : p = v;
-          a[h] = o.__i, s[f] = h + 1;
+      for (a = [], s = [], u = 0;u < f; u++)
+        if ((o = k[u]) && 16 & o.__u) {
+          for (_ = 0, p = a.length;_ < p; )
+            a[y = _ + p >> 1] < o.__i ? _ = y + 1 : p = y;
+          a[_] = o.__i, s[u] = _ + 1;
         }
-      for (_ = a.length;f--; )
-        s[f] && (s[f] == _ ? _-- : k[f].__u |= 4);
+      for (_ = a.length;u--; )
+        s[u] && (s[u] == _ ? _-- : k[u].__u |= 4);
     }
-    if (w)
-      for (f = 0;f < d; f++)
-        !(e = i[f]) || 2 & e.__u || (e.__e == r && (r = x(e)), E(e, e));
-    return r;
+    if (d)
+      for (u = 0;u < v; u++)
+        !(e = r[u]) || 2 & e.__u || (e.__e == i && (i = S(e)), F(e, e));
+    return i;
   }
-  function I(n, t, i, r) {
-    var u, f, o;
+  function I(n, t, r, i) {
+    var f, u, o, e, l;
     if (typeof n.type == "function") {
       if (n.props.__P)
         return t;
-      if (u = n.__k)
-        for (f = 0;f < u.length; f++)
-          u[f] && (u[f].__ = n, t = I(u[f], t, i, false));
+      if (f = n.__k)
+        for (u = 0;u < f.length; u++)
+          (o = f[u]) && (o.__ = n, t = I(o, t, r, false));
       return t;
     }
-    for (t && !t.parentNode && (t = x(n)) && !t.parentNode && (t = null), o = t;o && o.nodeType == 8; )
-      o = o.nextSibling;
-    for (n.__e != o && (!r && i.moveBefore && n.__e.parentNode ? i.moveBefore(n.__e, t) : i.insertBefore(n.__e, t || null)), t = n.__e;(t = t && t.nextSibling) && t.nodeType == 8; )
+    for (t && !t.parentNode && (t = S(n)) && !t.parentNode && (t = null), e = n.__e, l = t;l && l.nodeType == 8; )
+      l = l.nextSibling;
+    for (e != l && (!i && r.moveBefore && e.parentNode ? r.moveBefore(e, t) : r.insertBefore(e, t || null)), t = e;(t = t && t.nextSibling) && t.nodeType == 8 && !t.data.startsWith("$s"); )
       ;
     return t;
   }
-  function O(n, t, i, r) {
-    var u, f, o, { key: e, type: l } = n, c = t[i], a = c && !(2 & c.__u);
-    if (c === null && e == null || a && e == c.key && l == c.type)
-      return i;
-    if (r > (a ? 1 : 0)) {
-      for (u = i - 1, f = i + 1;u >= 0 || f < t.length; )
-        if ((c = t[o = u >= 0 ? u-- : f++]) && !(2 & c.__u) && e == c.key && l == c.type)
-          return o;
+  function A(n, t, r, i) {
+    var f, { key: u, type: o } = n, e = t[r], l = e && !(2 & e.__u);
+    if (e === null && u == null || l && u == e.key && o == e.type)
+      return r;
+    if (i > (l ? 1 : 0)) {
+      for (f = r - 1;f >= 0; f--)
+        if ((e = t[f]) && !(2 & e.__u) && u == e.key && o == e.type)
+          return f;
+      for (f = r + 1;f < t.length; f++)
+        if ((e = t[f]) && !(2 & e.__u) && u == e.key && o == e.type)
+          return f;
     }
     return -1;
   }
-  function P(n, t, i) {
-    i == null && (i = ""), t[0] == "-" ? n.setProperty(t, i) : n[t] = i;
+  function O(n, t, r) {
+    r == null && (r = ""), t[0] == "-" ? n.setProperty(t, r) : n[t] = r;
   }
-  function T(n, t, i, r, u) {
-    var f, o;
-    n:
-      if (t == "style")
-        if (typeof i == "string")
-          n.style.cssText = i;
-        else {
-          if (typeof r == "string" && (n.style.cssText = r = ""), r)
-            for (t in r)
-              i && t in i || P(n.style, t, "");
-          if (i)
-            for (t in i)
-              r && i[t] == r[t] || P(n.style, t, i[t]);
-        }
-      else if (t[0] == "o" && t[1] == "n")
-        (n.__e || (n.__e = {}))[t] = i, i && r || (o = a[t] || (a[t] = q(t)), (n.__a || (n.__a = {}))[t] = c, f = t != (t = t.replace(l, "$1")), (t = t.slice(2))[0] < "a" && (t = t.toLowerCase()), i ? n.addEventListener(t, o, f) : n.removeEventListener(t, o, f));
+  function P(n, t, r, i, f) {
+    var u, o;
+    if (t == "style")
+      if (typeof r == "string")
+        n.style.cssText = r;
       else {
-        if (u == "http://www.w3.org/2000/svg")
-          t = t.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
-        else if (t != "width" && t != "height" && t != "href" && t != "list" && t != "form" && t != "tabIndex" && t != "download" && t != "rowSpan" && t != "colSpan" && t != "role" && t != "popover" && t in n)
-          try {
-            n[t] = i == null ? "" : i;
-            break n;
-          } catch (n) {}
-        typeof i == "function" || (i == null || i === false && t[4] != "-" ? n.removeAttribute(t) : n.setAttribute(t, t == "popover" && i == 1 ? "" : i));
+        if (typeof i == "string" && (n.style.cssText = i = ""), i)
+          for (t in i)
+            r && t in r || O(n.style, t);
+        if (r)
+          for (t in r)
+            i && r[t] === i[t] || O(n.style, t, r[t]);
       }
+    else if (t[0] == "o" && t[1] == "n")
+      typeof r != "function" && (r = null), (n.__e || (n.__e = {}))[t] = r, r && typeof i == "function" || (o = a[t] || (a[t] = T(t)), (n.__a || (n.__a = {}))[t] = c, u = t != (t = t.replace(l, "$1")), (t = t.slice(2))[0] < "a" && (t = t.toLowerCase()), r ? n.addEventListener(t, o, u) : n.removeEventListener(t, o, u));
+    else {
+      if (f == "http://www.w3.org/2000/svg")
+        t = t.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
+      else if (t != "width" && t != "height" && t != "href" && t != "list" && t != "form" && t != "tabIndex" && t != "download" && t != "rowSpan" && t != "colSpan" && t != "role" && t != "popover" && t in n)
+        try {
+          return void (n[t] = r == null ? "" : r);
+        } catch (n) {}
+      if (typeof r == "function")
+        return;
+      r == null || r === false && t[4] != "-" ? n.removeAttribute(t) : n.setAttribute(t, t == "popover" && r == 1 ? "" : r);
+    }
   }
-  function q(t) {
-    return function(i) {
-      if (this.__e) {
-        var r = this.__e[t];
-        if (i[e] == null)
-          i[e] = c++;
-        else if (i[e] < this.__a[t])
+  function T(t) {
+    return function(r) {
+      var i = this.__e;
+      if (i) {
+        if (i = i[t], r[e] == null)
+          r[e] = c++;
+        else if (r[e] < this.__a[t])
           return;
-        return r(n.event ? n.event(i) : i);
+        return i(n.event ? n.event(r) : r);
       }
     };
   }
-  function N(t, i, r, u, f, o, e, l, c, a) {
-    var s, h, v, d, g, k, b, m, S, C, j, H, I, A, O, P, T, q, N, z, D = i.type;
-    if (i.constructor !== undefined)
+  function N(t, r, i, f, u, o, e, l, c, a) {
+    var s, p, v, w, d, k, b, m, M, C, j, H, I, q, A, O, P, T, N = r.type;
+    if (r.constructor !== h)
       return null;
-    if (128 & r.__u && (c = 32 & r.__u, s = r.__c.__z)) {
-      if (i.__u |= c, h = o = [], s.nodeType == 8)
-        for (v = 1, d = s.nextSibling;d; d = d.nextSibling) {
-          if (d.nodeType == 8) {
-            if (d.data.startsWith("$s"))
-              v++;
-            else if (d.data.startsWith("/$s") && !--v)
-              break;
-          }
-          o.push(d);
-        }
-      else
-        o.push(s);
-      l = o[0];
-    }
-    (s = n.__b) && s(i);
+    128 & i.__u && (c = 32 & i.__u, s = i.__c.__z) && (r.__u |= c, p = o = [], s.nodeType == 8 ? l = V(s, o) : o.push(s), l = o[0] || l), (s = n.__b) && s(r);
     n:
-      if (typeof D == "function") {
-        g = e.length;
+      if (typeof N == "function") {
+        v = e.length;
         try {
-          if (C = i.props, j = (s = D.prototype) && s.render, H = (s = D.contextType) && u[s.__c], I = s ? H ? H.props.value : s.__ : u, r.__c ? 2 & (k = i.__c = r.__c).__g && (k.__g |= 1) : (j ? i.__c = k = new D(C, I) : (i.__c = k = new $(C, I), k.constructor = D, k.render = F), H && H.sub(k), k.state || (k.state = {}), k.__n = u, k.__g |= 8, k.__h = [], k.__k = []), j && (k.__s || (k.__s = k.state), D.getDerivedStateFromProps && (k.__s == k.state && (k.__s = w({}, k.__s)), w(k.__s, D.getDerivedStateFromProps(C, k.__s)))), b = k.props, m = k.state, k.__v = i, r.__c) {
-            if (j && !D.getDerivedStateFromProps && C !== b && k.componentWillReceiveProps && k.componentWillReceiveProps(C, I), i.__v == r.__v && !(8 & k.__g) || !(4 & k.__g) && k.shouldComponentUpdate && k.shouldComponentUpdate(C, k.__s, I) === false) {
-              i.__v != r.__v && (k.props = C, k.state = k.__s, k.__g &= -9), i.__e = r.__e, i.__k = r.__k, i.__k.some(function(n) {
-                n && (n.__ = i);
-              }), p.push.apply(k.__h, k.__k), k.__k = [], k.__h.length && e.push(k), l = x(r);
+          if (m = r.props, M = (s = N.prototype) && s.render, C = (s = N.contextType) && f[s.__c], j = s ? C ? C.props.value : s.__ : f, (w = i.__c) ? (r.__c = w, 2 & w.__g && (w.__g |= 1)) : (M ? r.__c = w = new N(m, j) : (r.__c = w = new x(m, j), w.constructor = N, w.render = G), C && C.sub(w), w.state || (w.state = {}), w.__n = f, w.__g |= 8, w.__h = [], w.__k = []), M && (w.__s || (w.__s = w.state), N.getDerivedStateFromProps && (w.__s == w.state && (w.__s = _({}, w.__s)), _(w.__s, N.getDerivedStateFromProps(m, w.__s)))), d = w.props, k = w.state, w.__v = r, i.__c) {
+            if (m !== d && M && !N.getDerivedStateFromProps && w.componentWillReceiveProps && w.componentWillReceiveProps(m, j), r.__v == i.__v && !(8 & w.__g) || !(4 & w.__g) && w.shouldComponentUpdate && w.shouldComponentUpdate(m, w.__s, j) === false) {
+              r.__v != i.__v && (w.props = m, w.state = w.__s, w.__g &= -9), r.__e = i.__e, r.__k = i.__k, r.__k.some(function(n) {
+                n && (n.__ = r);
+              }), y.push.apply(w.__h, w.__k), w.__k = [], w.__h.length && e.push(w), l = S(i);
               break n;
             }
-            k.componentWillUpdate && k.componentWillUpdate(C, k.__s, I), j && k.componentDidUpdate && k.__h.push(function() {
-              k.componentDidUpdate(b, m, S);
+            w.componentWillUpdate && w.componentWillUpdate(m, w.__s, j), M && w.componentDidUpdate && w.__h.push(function() {
+              w.componentDidUpdate(d, k, b);
             });
           } else
-            j && !D.getDerivedStateFromProps && k.componentWillMount && k.componentWillMount(), j && k.componentDidMount && k.__h.push(k.componentDidMount);
-          if (k.context = I, k.props = C, k.__P = t, k.__g &= -5, A = n.__r, O = 0, j)
-            k.state = k.__s, k.__g &= -9, A && A(i), s = k.render(k.props, k.state, k.context), p.push.apply(k.__h, k.__k), k.__k = [];
-          else
-            do {
-              k.__g &= -9, A && A(i), s = k.render(k.props, k.state, k.context), k.state = k.__s;
-            } while (8 & k.__g && ++O < 25);
-          k.state = k.__s, k.getChildContext && (u = w({}, u, k.getChildContext())), j && r.__c && k.getSnapshotBeforeUpdate && (S = k.getSnapshotBeforeUpdate(b, m)), P = s && s.type === M && s.key == null ? s.props.children : s, C.__P && (s = l, f = (t = C.__P).namespaceURI, c = o = null, r.props && r.props.__P != t && (r.__k.some(function(n) {
-            n && E(n, n);
-          }), r.__k = null), l = r.__k ? x(r, 0) : null), l = L(t, y(P) ? P : [P], i, r, u, f, o, e, l, c, a), C.__P && (i.__e = null, l = s), i.__u &= -161, 128 & r.__u && (k.__z = null), h && h.some(_), k.__h.length && e.push(k), 1 & k.__g && (k.__g &= -4);
+            M && !N.getDerivedStateFromProps && w.componentWillMount && w.componentWillMount(), M && w.componentDidMount && w.__h.push(w.componentDidMount);
+          w.context = j, w.props = m, w.__P = t, w.__g &= -5, H = n.__r, I = M ? 1 : 25;
+          do {
+            w.__g &= -9, H && H(r), s = w.render(w.props, w.state = w.__s, w.context);
+          } while (8 & w.__g && --I);
+          M && (y.push.apply(w.__h, w.__k), w.__k = []), w.state = w.__s, w.getChildContext && (f = _({}, f, w.getChildContext())), M && i.__c && w.getSnapshotBeforeUpdate && (b = w.getSnapshotBeforeUpdate(d, k)), q = s && s.type === $ && s.key == null ? s.props.children : s, m.__P && (s = l, u = (t = m.__P).namespaceURI, c = o = null, i.props && i.props.__P != t && (i.__k.some(function(n) {
+            n && F(n, n);
+          }), i.__k = null), l = i.__k && S(i, 0)), l = L(t, q, r, i, f, u, o, e, l, c, a), m.__P && (r.__e = null, l = s), r.__u &= -161, p && p.some(g), w.__h.length && e.push(w), 1 & w.__g && (w.__g &= -4);
         } catch (t) {
-          if (e.length = g, i.__v = null, c || o)
-            if (t.then) {
-              if (T = 0, i.__u |= c ? 160 : 128, o) {
-                for (~(N = o.indexOf(l || undefined)) || (N = o.length);(z = o[N - 1]) && z.nodeType == 8; )
-                  N--;
-                for (;N < o.length; N++)
-                  if (z = o[N]) {
-                    if (o[N] = null, z.nodeType == 8) {
-                      if (z.data.startsWith("$s"))
-                        T++ || (q = z);
-                      else if (T && z.data.startsWith("/$s") && !--T) {
-                        l = z;
+          if (e.length = v, r.__v = null, c || o)
+            if (t && t.then) {
+              if (r.__u |= 128 | c, o) {
+                for (~(P = o.indexOf(l || undefined)) || (P = o.length);(T = o[P - 1]) && T.nodeType == 8; )
+                  P--;
+                for (;P < o.length; P++)
+                  if (T = o[P])
+                    if (o[P] = null, A) {
+                      if (T == O)
                         break;
-                      }
-                    } else if (!T)
-                      break;
-                  }
+                    } else {
+                      if (T.nodeType != 8)
+                        break;
+                      T.data.startsWith("$s") && (O = V(A = T));
+                    }
               }
-              if (!q) {
+              if (!A) {
                 for (;l && l.nodeType == 8 && l.nextSibling; )
                   l = l.nextSibling;
-                q = l;
+                A = l;
               }
-              i.__c.__z || (i.__c.__z = q), i.__e = l;
+              (s = V(A = r.__c.__z || (r.__c.__z = A))) ? (r.__e = A, l = s) : r.__e = l, l = l && l.nextSibling;
             } else
-              o && o.some(_);
+              o && o.some(g);
           else
-            i.__e = r.__e;
-          i.__k || (i.__k = r.__k || []), t.then || V(i), n.__e(t, i, r);
+            r.__e = i.__e;
+          r.__k || (r.__k = i.__k || []), r.__k.some(function(n) {
+            n && (n.__ = r);
+          }), t && t.then || z(r), (s = i.__c) && s.__v != r && ((r.__c = s).__v = r), n.__e(t, r, i);
         }
       } else
-        l = i.__e = B(r.__e, i, r, u, f, o, e, c, a, t);
-    return (s = n.diffed) && s(i), 128 & i.__u ? undefined : l;
+        l = r.__e = D(i.__e, r, i, f, u, o, e, c, a, t);
+    return (s = n.diffed) && s(r), l;
   }
-  function V(n) {
-    n && (n.__c && (n.__c.__g |= 4), n.__k && n.__k.some(V));
+  function V(n, t) {
+    if (n && n.nodeType == 8 && n.data.startsWith("$s"))
+      for (var r = 1;n = n.nextSibling; ) {
+        if (n.nodeType == 8) {
+          if (n.data.startsWith("$s"))
+            r++;
+          else if (n.data.startsWith("/$s") && !--r)
+            return n;
+        }
+        t && t.push(n);
+      }
   }
-  function z(t, i, r) {
-    for (var u = 0;u < r.length; )
-      D(r[u++], r[u++], r[u++]);
-    n.__c && n.__c(i, t), t.some(function(i) {
+  function z(n) {
+    n && (n.__c && (n.__c.__g |= 4), n.__k && n.__k.some(z));
+  }
+  function B(t, r, i) {
+    for (var f = 0;f < i.length; )
+      E(i[f++], i[f++], i[f++]);
+    n.__c && n.__c(r, t), t.some(function(r) {
       try {
-        t = i.__h, i.__h = [], t.some(function(n) {
-          n.call(i);
+        t = r.__h, r.__h = [], t.some(function(n) {
+          n.call(r);
         });
       } catch (t) {
-        n.__e(t, i.__v);
+        n.__e(t, r.__v);
       }
     });
   }
-  function B(t, i, r, u, f, o, e, l, c, a) {
-    var s, p, w, g, k, b, m, M, $, S = r.props || h, { props: C, type: j } = i;
-    if (j == "svg" ? f = "http://www.w3.org/2000/svg" : j == "math" ? f = "http://www.w3.org/1998/Math/MathML" : f || (f = "http://www.w3.org/1999/xhtml"), o) {
+  function D(t, r, i, f, u, o, e, l, c, a) {
+    var s, h, y, w, _, k, b, m, M = i.props || p, { props: $, type: x } = r;
+    if (x == "svg" ? u = "http://www.w3.org/2000/svg" : x == "math" ? u = "http://www.w3.org/1998/Math/MathML" : u || (u = "http://www.w3.org/1999/xhtml"), o) {
       for (s = 0;s < o.length; s++)
-        if ((k = o[s]) && (j ? k.localName == j : k.nodeType == 3)) {
-          t = k, o[s] = null;
+        if ((_ = o[s]) && (x ? _.localName == x : _.nodeType == 3)) {
+          t = _, o[s] = null;
           break;
         }
     }
     if (!t) {
-      if (M = a.ownerDocument || document, !j)
-        return M.createTextNode(C);
-      t = M.createElementNS(f, j, C.is && C), l && (n.__m && n.__m(i, o), l = false), o = null;
+      if (m = a.ownerDocument || document, !x)
+        return m.createTextNode($);
+      t = m.createElementNS(u, x, $.is ? $ : a), l && (n.__m && n.__m(r, o), l = false), o = null;
     }
-    if (j) {
-      if (a = j == "template" ? t.content : t, o = j == "textarea" && C.defaultValue != null ? null : o && d.call(a.childNodes), !l && o)
-        for (S = {}, s = 0;s < t.attributes.length; s++)
-          S[(k = t.attributes[s]).name] = k.value;
-      for (s in S)
-        k = S[s], s == "dangerouslySetInnerHTML" ? w = k : s == "children" || (s in C) || s == "value" && ("defaultValue" in C) || s == "checked" && ("defaultChecked" in C) || T(t, s, null, k, f);
-      for (s in $ = 1 & r.__u, C)
-        k = C[s], s == "children" ? g = k : s == "dangerouslySetInnerHTML" ? p = k : s == "value" ? b = k : s == "checked" ? m = k : l && typeof k != "function" || !(S[s] !== k || $ && k != null) || T(t, s, k, S[s], f);
-      p ? (l || w && (p.__html == w.__html || p.__html == t.innerHTML) || (t.textContent = p.__html), i.__k = []) : (w && (t.textContent = ""), (j == "foreignObject" || f == "http://www.w3.org/1998/Math/MathML" && v.test(j)) && (f = "http://www.w3.org/1999/xhtml"), L(a, y(g) ? g : [g], i, r, u, f, o, e, o ? o[0] : r.__k && x(r, 0), l, c), o && o.some(_)), l && j != "textarea" || (s = "value", j == "progress" && b == null ? t.removeAttribute(s) : b == null || b === t[s] && (j != "progress" || b) || T(t, s, b, S[s], f), s = "checked", m != null && m != t[s] && T(t, s, m, S[s], f));
+    if (x) {
+      if (a = x == "template" && t.content || t, o = x == "textarea" && $.defaultValue != null ? null : o && d.call(a.childNodes), !l && o)
+        for (M = {}, s = 0;s < t.attributes.length; s++)
+          M[(_ = t.attributes[s]).name] = _.value;
+      for (s in M)
+        _ = M[s], s == "dangerouslySetInnerHTML" ? y = _ : s == "children" || (s in $) || s == "value" && ("defaultValue" in $) || s == "checked" && ("defaultChecked" in $) || P(t, s, null, _, u);
+      for (s in $)
+        _ = $[s], s == "children" ? w = _ : s == "dangerouslySetInnerHTML" ? h = _ : s == "value" ? k = _ : s == "checked" ? b = _ : l && typeof _ != "function" || M[s] === _ || P(t, s, _, M[s], u);
+      h ? (l || y && (h.__html == y.__html || h.__html == t.innerHTML) || (t.textContent = h.__html), r.__k = []) : (y && (t.textContent = ""), (x == "foreignObject" || u == "http://www.w3.org/1998/Math/MathML" && v.test(x)) && (u = "http://www.w3.org/1999/xhtml"), L(a, w, r, i, f, u, o, e, o ? o[0] : i.__k && S(i, 0), l, c), o && o.some(g)), l && x != "textarea" || (s = "value", x == "progress" && k == null ? t.removeAttribute(s) : k == null || k === t[s] && (x != "progress" || k) || P(t, s, k, M[s], u), s = "checked", b != null && b != t[s] && P(t, s, b, M[s], u));
     } else
-      S === C || l && t.data == C || (t.data = C);
+      M === $ || l && t.data == $ || (t.data = $);
     return t;
   }
-  function D(t, i, r, u) {
+  function E(t, r, i, f) {
     try {
-      typeof t == "function" ? i ? i.__x = t(i) || 1 : u && (u = u.__c || u.__e) && (i = u.__x) && (u.__x = null, typeof i == "function" ? i() : t(null)) : t.current = i;
+      typeof t == "function" ? r ? r.__x = t(r) || 1 : f && (f = f.__c || f.__e) && (r = f.__x) && (f.__x = null, typeof r == "function" ? r() : t(null)) : t.current = r;
     } catch (t) {
-      n.__e(t, r);
+      n.__e(t, i);
     }
   }
-  function E(t, i, r) {
-    var u, f;
-    if (n.unmount && n.unmount(t), !(u = t.ref) || u.current && u.current != t.__e || D(u, null, i, t), u = t.__c) {
-      if (u.componentWillUnmount)
+  function F(t, r, i) {
+    var f, u, o, e;
+    if (n.unmount && n.unmount(t), !(f = t.ref) || f.current && f.current != t.__e || E(f, null, r, t), f = t.__c) {
+      if (f.componentWillUnmount)
         try {
-          u.componentWillUnmount();
+          f.componentWillUnmount();
         } catch (t) {
-          n.__e(t, i);
+          n.__e(t, r);
         }
-      u.__P = u.__n = null;
+      f.__P = f.__n = null;
     }
-    if (u = t.__k)
-      for (f = 0;f < u.length; f++)
-        u[f] && E(u[f], i, typeof t.type != "function" || r && !t.props.__P);
-    (u = t.__e) && (r || _(u), u.__e && (u.__e = null)), t.__e = t.__c = t.__ = null;
+    if (f = t.__k)
+      for (e = 0;e < f.length; e++)
+        f[e] && F(f[e], r, typeof t.type != "function" || i && !t.props.__P);
+    i || ((f = t.__c) && (f = f.__z) && (u = V(f, o = [])) && (f == t.__e && o.some(g), g(u), g(f)), g(t.__e)), t.__e = t.__c = t.__ = null;
   }
-  function F(n, t, i) {
-    return this.constructor(n, i);
+  function G(n, t, r) {
+    return this.constructor(n, r);
   }
-  function G(t, i) {
-    var r, u, f, o;
-    n.__ && n.__(t, i), i.nodeType == 9 && (i = i.documentElement), u = (r = t && 32 & t.__u) ? null : i.__k, i.__k = b(M, { children: [t] }), f = [], o = [], N(i, i.__k, u || h, h, i.namespaceURI, u ? null : i.firstChild ? d.call(i.childNodes) : null, f, u ? u.__e : i.firstChild, r, o), z(f, i.__k, o), i.__k.props.children = null;
+  function J(t, r) {
+    var i, f, u, o;
+    n.__ && n.__(t, r), r.nodeType == 9 && (r = r.documentElement), f = (i = t && 32 & t.__u) ? null : r.__k, r.__k = m($, { children: [t] }), u = [], o = [], N(r, r.__k, f || p, p, r.namespaceURI, f ? null : r.firstChild ? d.call(r.childNodes) : null, u, f ? f.__e : r.firstChild, i, o), B(u, r.__k, o), r.__k.props.children = null;
   }
-  n = { __e: function(n, t, i, r) {
-    for (var u, o, e;t = t.__; )
-      if ((u = t.__c) && !(1 & u.__g)) {
-        u.__g |= 4;
+  n = { __e: function(n, t, r, i) {
+    for (var f, o, e;t = t.__; )
+      if ((f = t.__c) && (t = f.__v) && !(1 & f.__g)) {
+        f.__g |= 4;
         try {
-          if ((o = u.constructor) && o.getDerivedStateFromError && (u.setState(o.getDerivedStateFromError(n)), e = 8 & u.__g), u.componentDidCatch && (u.componentDidCatch(n, r || {}), e = 8 & u.__g), e)
-            return void (u.__g |= 2);
+          if ((e = (o = f.constructor) && o.getDerivedStateFromError) && f.setState(o.getDerivedStateFromError(n)), f.componentDidCatch && (f.componentDidCatch(n, i || {}), e = 1), e && 8 & f.__g)
+            return void (f.__g |= 2);
         } catch (t) {
-          n = t, e = 0;
+          n = t;
         }
       }
-    throw f = 0, n;
-  } }, t = 0, i = function(n) {
-    return n != null && n.constructor === undefined;
-  }, $.prototype.setState = function(n, t) {
-    var i = this.__s;
-    i && i != this.state || (i = this.__s = w({}, this.state)), typeof n == "function" && (n = n(w({}, i), this.props)), n && (w(i, n), this.__v && (t && this.__k.push(t), C(this)));
-  }, $.prototype.forceUpdate = function(n) {
+    throw u = 0, n;
+  } }, t = 0, r = function(n) {
+    return n != null && n.constructor === h;
+  }, x.prototype.setState = function(n, t) {
+    var r = this.__s;
+    r && r != this.state || (r = this.__s = _({}, this.state)), typeof n == "function" && (n = n(_({}, r), this.props)), n && (_(r, n), this.__v && (t && this.__k.push(t), C(this)));
+  }, x.prototype.forceUpdate = function(n) {
     this.__v && (this.__g |= 4, n && this.__h.push(n), C(this));
-  }, $.prototype.render = M, r = [], f = 0, o = function(n, t) {
+  }, x.prototype.render = $, i = [], u = 0, o = function(n, t) {
     return n.__v.__b - t.__v.__b;
   }, e = Symbol(), l = /(PointerCapture)$|Capture$/i, c = 0, a = {}, s = 0;
 
@@ -334,89 +338,90 @@
   var t2;
   var r2;
   var u2;
-  var i2;
   var o2 = Object.is;
-  var f2 = 0;
+  var i2 = 0;
+  var f2 = [];
   var c2 = [];
-  var e2 = [];
-  var a2 = n;
-  var v2 = a2.__b;
-  var l2 = a2.__r;
-  var m = a2.diffed;
-  var s2 = a2.__c;
-  var h2 = a2.unmount;
-  var p2 = a2.__;
+  var e2 = n;
+  var a2 = e2.__r;
+  var v2 = e2.diffed;
+  var l2 = e2.__c;
+  var h2 = e2.unmount;
+  function m2(n) {
+    var u = t2++;
+    e2.__h && e2.__h(r2, u, i2 || n), i2 = 0;
+    var o = r2.__H || (r2.__H = { __: [], __h: [] });
+    return o.__[u] || (o.__[u] = {});
+  }
   function y2(n, t) {
-    a2.__h && a2.__h(r2, n, f2 || t), f2 = 0;
-    var u = r2.__H || (r2.__H = { __: [], __h: [] });
-    return n >= u.__.length && u.__.push({}), u.__[n];
+    var u = m2(3);
+    !e2.__s && C2(u.__H, t) && (u.__P = true, u.__ = n, u.u = t, r2.__H.__h.push(u));
   }
-  function A(n, u) {
-    var i = y2(t2++, 3);
-    !a2.__s && E2(i.__H, u) && (i.__P = true, i.__ = n, i.u = u, r2.__H.__h.push(i));
+  function d2(n, t) {
+    var u = m2(4);
+    !e2.__s && C2(u.__H, t) && (u.__P = false, u.__ = n, u.u = t, r2.__h.push(u));
   }
-  function F2(n, u) {
-    var i = y2(t2++, 4);
-    !a2.__s && E2(i.__H, u) && (i.__P = false, i.__ = n, i.u = u, r2.__h.push(i));
-  }
-  function T2(n) {
-    return f2 = 5, b2(function() {
+  function _2(n) {
+    return i2 = 5, A2(function() {
       return { current: n };
     }, []);
   }
-  function b2(n, r) {
-    var u = y2(t2++, 7);
-    return E2(u.__H, r) && (u.__ = n(), u.__H = r), u.__;
+  function A2(n, t) {
+    var r = m2(7);
+    return C2(r.__H, t) && (r.__ = n(), r.__H = t), r.__;
   }
-  function g() {
+  function x2(n) {
+    for (var t, r = [], u = function() {
+      try {
+        z2(t);
+      } catch (u) {
+        n ? e2.__e(u, { __: (t = t.__P) && t.__v }) : (t.__c = function() {
+          throw u;
+        }, r.push(t));
+      }
+    };t = c2.shift(); )
+      u();
+    c2 = r;
+  }
+  function O2() {
     var n;
     do {
-      for (;n = e2.shift(); )
-        try {
-          C2(n);
-        } catch (t) {
-          a2.__e(t, { __: (n = n.__P) && n.__v });
-        }
-      for (;n = c2.shift(); ) {
+      for (x2(1);n = f2.shift(); ) {
         var t = n.__H;
         if (n.__P && t)
           try {
-            t.__h.some(C2), t.__h.some(D2), t.__h = [];
+            t.__h.some(z2), t.__h.some(B2), t.__h = [];
           } catch (r) {
-            t.__h = [], a2.__e(r, n.__v);
+            t.__h = [], e2.__e(r, n.__v);
           }
       }
-    } while (e2.length);
+    } while (c2.length);
   }
-  a2.__b = function(n) {
-    r2 = null, v2 && v2(n);
-  }, a2.__ = function(n, t) {
-    n && t.__k && t.__k.__m && (n.__m = t.__k.__m), p2 && p2(n, t);
-  }, a2.__r = function(n) {
-    l2 && l2(n), t2 = 0;
-    var i = (r2 = n.__c).__H;
-    i && (u2 == r2 ? r2.__h = [] : (i.__h.some(C2), i.__h.some(D2), t2 = 0), i.__h = [], i.__.some(function(n) {
+  e2.__k = x2, e2.__r = function(n) {
+    a2 && a2(n);
+    var u = n.__c, o = u.__H;
+    o && (r2 == u ? u.__h = [] : (o.__h.some(z2), o.__h.some(B2)), o.__h = [], o.__.some(function(n) {
       n.__N && (n.__ = n.__N), n.u = n.__N = undefined;
-    })), u2 = r2;
-  }, a2.diffed = function(n) {
-    m && m(n);
+    })), r2 = u, t2 = 0;
+  }, e2.diffed = function(n) {
+    v2 && v2(n);
     var t = n.__c;
-    t && t.__H && (t.__H.__h.length && B2(c2.push(t)), t.__H.__.some(function(n) {
+    t && t.__H && (t.__H.__h.length && k2(f2.push(t)), t.__H.__.some(function(n) {
       n.u && (n.__H = n.u);
-    })), u2 = r2 = null;
-  }, a2.__c = function(n, t) {
+    })), r2 = null;
+  }, e2.__c = function(n, t) {
     t.some(function(n) {
       try {
-        n.__h.some(C2), n.__h = n.__h.filter(function(n) {
-          return !n.__ || D2(n);
+        n.__h.some(z2), n.__h = n.__h.filter(function(n) {
+          return !n.__ || B2(n);
         });
-      } catch (r) {
-        t.some(function(n) {
-          n.__h && (n.__h = []);
-        }), t = [], a2.__e(r, n.__v);
+      } catch (t) {
+        n.__h = [function() {
+          throw t;
+        }];
       }
-    }), s2 && s2(n, t);
-  }, a2.unmount = function(n) {
+    }), l2 && l2(n, t);
+  }, e2.unmount = function(n) {
     h2 && h2(n);
     var t, r, u = n.__c;
     u && u.__H && (u.__H.__.some(function(u) {
@@ -427,33 +432,31 @@
               r = r.__;
             r = r && r.__c;
           }
-          u.__P = r, B2(e2.push(u));
+          u.__P = r, k2(c2.push(u));
         } else
-          C2(u);
+          z2(u);
       } catch (n) {
         t = n;
       }
-    }), u.__H = undefined, t && a2.__e(t, u.__v));
+    }), u.__H = undefined, t && e2.__e(t, u.__v));
   };
-  var k = typeof requestAnimationFrame == "function";
+  var P2 = typeof requestAnimationFrame == "function";
+  function g2(n) {
+    var t = function() {
+      clearTimeout(r), P2 && cancelAnimationFrame(u), setTimeout(n);
+    }, r = setTimeout(t, 35), u = P2 && requestAnimationFrame(t);
+  }
+  function k2(n) {
+    n != 1 && u2 == e2.requestAnimationFrame || ((u2 = e2.requestAnimationFrame) || g2)(O2);
+  }
   function z2(n) {
-    var t, r = function() {
-      clearTimeout(u), k && cancelAnimationFrame(t), setTimeout(n);
-    }, u = setTimeout(r, 35);
-    k && (t = requestAnimationFrame(r));
+    var t = n.__c;
+    typeof t == "function" && (n.__c = undefined, t());
   }
   function B2(n) {
-    n != 1 && i2 == a2.requestAnimationFrame || ((i2 = a2.requestAnimationFrame) || z2)(g);
+    n.__c = n.__();
   }
-  function C2(n) {
-    var t = r2, u = n.__c;
-    typeof u == "function" && (n.__c = undefined, u()), r2 = t;
-  }
-  function D2(n) {
-    var t = r2;
-    n.__c = n.__(), r2 = t;
-  }
-  function E2(n, t) {
+  function C2(n, t) {
     return !n || n.length != t.length || t.some(function(t, r) {
       return !o2(t, n[r]);
     });
@@ -462,7 +465,7 @@
   // node_modules/@preact/signals-core/dist/signals-core.module.js
   var i3 = Symbol.for("preact-signals");
   function t3() {
-    if (!(v3 > 1)) {
+    if (!(e3 > 1)) {
       var i, t = false;
       (function() {
         var i = c3;
@@ -477,10 +480,10 @@
           i = i.o;
         }
       })();
-      while (h3 !== undefined) {
-        var n = h3;
-        h3 = undefined;
-        s3++;
+      while (v3 !== undefined) {
+        var n = v3;
+        v3 = undefined;
+        h3++;
         while (n !== undefined) {
           var r = n.u;
           n.u = undefined;
@@ -497,18 +500,18 @@
           n = r;
         }
       }
-      s3 = 0;
-      v3--;
+      h3 = 0;
+      e3--;
       if (t)
         throw i;
     } else
-      v3--;
+      e3--;
   }
   function n2(i) {
-    if (v3 > 0)
+    if (e3 > 0)
       return i();
-    e3 = ++u3;
-    v3++;
+    u3 = ++s2;
+    e3++;
     try {
       return i();
     } finally {
@@ -528,14 +531,14 @@
       r3 = n;
     }
   }
-  var h3 = undefined;
-  var v3 = 0;
-  var s3 = 0;
-  var u3 = 0;
+  var v3 = undefined;
   var e3 = 0;
+  var h3 = 0;
+  var s2 = 0;
+  var u3 = 0;
   var c3 = undefined;
-  var d2 = 0;
-  function a3(i) {
+  var a3 = 0;
+  function d3(i) {
     if (o3 !== undefined) {
       var t = i.n;
       if (t === undefined || t.t !== o3) {
@@ -614,7 +617,7 @@
   };
   l3.prototype.subscribe = function(i) {
     var t = this;
-    return j2(function() {
+    return x3(function() {
       var n = t.value;
       f3(function() {
         return i(n);
@@ -637,26 +640,26 @@
     });
   };
   Object.defineProperty(l3.prototype, "value", { get: function() {
-    var i = a3(this);
+    var i = d3(this);
     if (i !== undefined)
       i.i = this.i;
     return this.v;
   }, set: function(i) {
     if (i !== this.v) {
-      if (s3 > 100)
+      if (h3 > 100)
         throw new Error("Cycle detected");
       (function(i) {
-        if (v3 !== 0 && s3 === 0) {
-          if (i.l !== e3) {
-            i.l = e3;
+        if (e3 !== 0 && h3 === 0) {
+          if (i.l !== u3) {
+            i.l = u3;
             c3 = { S: i, v: i.v, i: i.i, o: c3 };
           }
         }
       })(this);
       this.v = i;
       this.i++;
-      d2++;
-      v3++;
+      a3++;
+      e3++;
       try {
         for (var n = this.t;n !== undefined; n = n.x)
           n.t.N();
@@ -674,7 +677,7 @@
         return true;
     return false;
   }
-  function _2(i) {
+  function b(i) {
     for (var t = i.s;t !== undefined; t = t.n) {
       var n = t.S.n;
       if (n !== undefined)
@@ -687,7 +690,7 @@
       }
     }
   }
-  function b3(i) {
+  function _3(i) {
     var t = i.s, n = undefined;
     while (t !== undefined) {
       var r = t.p;
@@ -706,24 +709,24 @@
     }
     i.s = n;
   }
-  function p3(i, t) {
+  function j2(i, t) {
     l3.call(this, undefined, t);
     this.x = i;
     this.s = undefined;
-    this.g = d2 - 1;
+    this.g = a3 - 1;
     this.f = 4;
   }
-  p3.prototype = new l3;
-  p3.prototype.h = function() {
+  j2.prototype = new l3;
+  j2.prototype.h = function() {
     this.f &= -3;
     if (1 & this.f)
       return false;
     if ((36 & this.f) == 32)
       return true;
     this.f &= -5;
-    if (this.g === d2)
+    if (this.g === a3)
       return true;
-    this.g = d2;
+    this.g = a3;
     this.f |= 1;
     if (this.i > 0 && !w2(this)) {
       this.f &= -2;
@@ -731,7 +734,7 @@
     }
     var i = o3;
     try {
-      _2(this);
+      b(this);
       o3 = this;
       var t = this.x();
       if (16 & this.f || this.v !== t || this.i === 0) {
@@ -745,11 +748,11 @@
       this.i++;
     }
     o3 = i;
-    b3(this);
+    _3(this);
     this.f &= -2;
     return true;
   };
-  p3.prototype.S = function(i) {
+  j2.prototype.S = function(i) {
     if (this.t === undefined) {
       this.f |= 36;
       for (var t = this.s;t !== undefined; t = t.n)
@@ -757,7 +760,7 @@
     }
     l3.prototype.S.call(this, i);
   };
-  p3.prototype.U = function(i) {
+  j2.prototype.U = function(i) {
     if (this.t !== undefined) {
       l3.prototype.U.call(this, i);
       if (this.t === undefined) {
@@ -767,17 +770,17 @@
       }
     }
   };
-  p3.prototype.N = function() {
+  j2.prototype.N = function() {
     if (!(2 & this.f)) {
       this.f |= 6;
       for (var i = this.t;i !== undefined; i = i.x)
         i.t.N();
     }
   };
-  Object.defineProperty(p3.prototype, "value", { get: function() {
+  Object.defineProperty(j2.prototype, "value", { get: function() {
     if (1 & this.f)
       throw new Error("Cycle detected");
-    var i = a3(this);
+    var i = d3(this);
     this.h();
     if (i !== undefined)
       i.i = this.i;
@@ -785,22 +788,23 @@
       throw this.v;
     return this.v;
   } });
-  function g2(i, t) {
-    return new p3(i, t);
+  function p2(i, t) {
+    return new j2(i, t);
   }
-  function S2(i) {
-    var n = i.m;
-    i.m = undefined;
+  function O3(i) {
+    var n = i.j;
+    i.j = undefined;
     if (typeof n == "function") {
-      v3++;
+      e3++;
       var r = o3;
       o3 = undefined;
       try {
         n();
       } catch (t) {
+        i.x = undefined;
         i.f &= -2;
         i.f |= 8;
-        m2(i);
+        m3(i);
         throw t;
       } finally {
         o3 = r;
@@ -808,26 +812,28 @@
       }
     }
   }
-  function m2(i) {
+  function m3(i) {
     for (var t = i.s;t !== undefined; t = t.n)
       t.S.U(t);
-    i.x = undefined;
     i.s = undefined;
-    S2(i);
+    O3(i);
   }
-  function x2(i) {
+  function g3(i) {
     if (o3 !== this)
       throw new Error("Out-of-order effect");
-    b3(this);
+    _3(this);
     o3 = i;
     this.f &= -2;
-    if (8 & this.f)
-      m2(this);
-    t3();
+    try {
+      if (8 & this.f)
+        m3(this);
+    } finally {
+      t3();
+    }
   }
-  function E3(i, t) {
+  function S2(i, t) {
     this.x = i;
-    this.m = undefined;
+    this.j = undefined;
     this.s = undefined;
     this.u = undefined;
     this.f = 32;
@@ -835,7 +841,7 @@
     if (r3)
       r3.push(this);
   }
-  E3.prototype.c = function() {
+  S2.prototype.c = function() {
     var i = this.S();
     try {
       if (8 & this.f)
@@ -844,40 +850,41 @@
         return;
       var t = this.x();
       if (typeof t == "function")
-        this.m = t;
+        this.j = t;
     } finally {
       i();
     }
   };
-  E3.prototype.S = function() {
+  S2.prototype.S = function() {
     if (1 & this.f)
       throw new Error("Cycle detected");
     this.f |= 1;
     this.f &= -9;
-    S2(this);
-    _2(this);
-    v3++;
+    O3(this);
+    b(this);
+    e3++;
     var i = o3;
     o3 = this;
-    return x2.bind(this, i);
+    return g3.bind(this, i);
   };
-  E3.prototype.N = function() {
+  S2.prototype.N = function() {
     if (!(2 & this.f)) {
       this.f |= 2;
-      this.u = h3;
-      h3 = this;
+      this.u = v3;
+      v3 = this;
     }
   };
-  E3.prototype.d = function() {
+  S2.prototype.d = function() {
+    this.x = undefined;
     this.f |= 8;
     if (!(1 & this.f))
-      m2(this);
+      m3(this);
   };
-  E3.prototype.dispose = function() {
+  S2.prototype.dispose = function() {
     this.d();
   };
-  function j2(i, t) {
-    var n = new E3(i, t);
+  function x3(i, t) {
+    var n = new S2(i, t);
     try {
       n.c();
     } catch (i) {
@@ -890,122 +897,122 @@
   }
 
   // node_modules/@preact/signals/dist/signals.module.js
-  var l4;
-  var h4;
-  var d3;
-  var p4 = typeof window != "undefined" && !!window.__PREACT_SIGNALS_DEVTOOLS__;
-  var _3 = [];
-  j2(function() {
-    l4 = this.N;
+  var m4;
+  var y4;
+  var _4;
+  var b2 = typeof window != "undefined" && !!window.__PREACT_SIGNALS_DEVTOOLS__;
+  var w3 = [];
+  x3(function() {
+    m4 = this.N;
   })();
-  function g3(i, r) {
-    n[i] = r.bind(null, n[i] || function() {});
+  function k3(n2, i) {
+    n[n2] = i.bind(null, n[n2] || function() {});
   }
-  function b4(i) {
-    if (d3) {
-      var n2 = d3;
-      d3 = undefined;
-      n2();
+  function A3(n2) {
+    if (_4) {
+      var i = _4;
+      _4 = undefined;
+      i();
     }
-    d3 = i && i.S();
+    _4 = n2 && n2.S();
   }
-  function y4(i2) {
-    var n2 = this, t = i2.data, f = useSignal(t);
-    f.name = "ReactiveDom";
-    f.value = t;
-    var e = b2(function() {
-      var i2 = n2, t = n2.__v;
-      while (t = t.__)
-        if (t.__c) {
-          t.__c.__$f |= 4;
+  function q(n2) {
+    var i = this, r2 = n2.data, t = useSignal(r2);
+    t.name = "ReactiveDom";
+    t.value = r2;
+    var e = A2(function() {
+      var n2 = i, r2 = i.__v;
+      while (r2 = r2.__)
+        if (r2.__c) {
+          r2.__c.__$f |= 4;
           break;
         }
-      var o = g2(function() {
-        var i2 = f.value.value;
-        return i2 === 0 ? 0 : i2 === true ? "" : i2 || "";
-      }), e = g2(function() {
-        return !Array.isArray(o.value) && !i(o.value);
-      }), a = j2(function() {
-        this.N = F3;
+      var f = p2(function() {
+        var n2 = t.value.value;
+        return n2 === 0 ? 0 : n2 === true ? "" : n2 || "";
+      }), e = p2(function() {
+        return !Array.isArray(f.value) && !r(f.value);
+      }), u = x3(function() {
+        this.N = C3;
         if (e.value) {
-          var n2 = o.value;
-          if (i2.__v && i2.__v.__e && i2.__v.__e.nodeType === 3)
-            i2.__v.__e.data = n2;
+          var i = f.value;
+          if (n2.__v && n2.__v.__e && n2.__v.__e.nodeType === 3)
+            n2.__v.__e.data = i;
         }
-      }), v = n2.__$u.d;
-      n2.__$u.d = function() {
-        a();
-        v.call(this);
+      }), a = i.__$u.d;
+      i.__$u.d = function() {
+        u();
+        a.call(this);
       };
-      return [e, o];
-    }, []), a = e[0], v = e[1];
-    return a.value ? v.peek() : v.value;
+      return [e, f];
+    }, []), u = e[0], a = e[1];
+    return u.value ? a.peek() : a.value;
   }
-  y4.displayName = "ReactiveTextNode";
-  Object.defineProperties(l3.prototype, { constructor: { configurable: true, value: undefined }, type: { configurable: true, value: y4 }, props: { configurable: true, get: function() {
-    var i = this;
+  q.displayName = "ReactiveTextNode";
+  Object.defineProperties(l3.prototype, { constructor: { configurable: true, value: k($, null).constructor }, type: { configurable: true, value: q }, props: { configurable: true, get: function() {
+    var n2 = this;
     return { data: { get value() {
-      return i.value;
+      return n2.value;
     } } };
   } }, __b: { configurable: true, value: 1 } });
-  g3("__b", function(i, n2) {
-    b4();
-    h4 = undefined;
-    if (typeof n2.type == "string") {
-      var r, t = n2.props;
+  k3("__b", function(n2, i) {
+    A3();
+    y4 = undefined;
+    if (typeof i.type == "string") {
+      var r, t = i.props;
       for (var o in t)
         if (o !== "children") {
           var f = t[o];
           if (f instanceof l3) {
             if (!r)
-              n2.__np = r = {};
+              i.__np = r = {};
             r[o] = f;
             t[o] = f.peek();
           }
         }
     }
-    i(n2);
+    n2(i);
   });
-  g3("__r", function(i, n2) {
-    i(n2);
-    if (n2.type !== M) {
-      b4();
-      var r, o = n2.__c;
+  k3("__r", function(n2, r) {
+    n2(r);
+    if (r.type !== $) {
+      A3();
+      var t, o = r.__c;
       if (o) {
         o.__$f &= -2;
-        if ((r = o.__$u) === undefined)
-          o.__$u = r = function(i, n2) {
+        if ((t = o.__$u) === undefined)
+          o.__$u = t = function(n2, i) {
             var r;
-            j2(function() {
+            x3(function() {
               r = this;
-            }, { name: n2 });
-            r.c = i;
+            }, { name: i });
+            r.c = n2;
             return r;
-          }(function(i) {
+          }(function(n2) {
             return function() {
-              var n2;
-              if (p4)
-                (n2 = this.y) == null || n2.call(this);
-              i.__$f |= 1;
-              i.setState({});
+              var i;
+              if (b2)
+                (i = this.y) == null || i.call(this);
+              n2.__$f |= 1;
+              n2.setState({});
             };
-          }(o), typeof n2.type == "function" ? n2.type.displayName || n2.type.name : "");
+          }(o), typeof r.type == "function" ? r.type.displayName || r.type.name : "");
       }
-      h4 = o;
-      b4(r);
+      y4 = o;
+      A3(t);
     }
   });
-  g3("__e", function(i, n2, r, t) {
-    b4();
-    h4 = undefined;
-    i(n2, r, t);
+  k3("__e", function(n2, i, r, t) {
+    A3();
+    y4 = undefined;
+    n2(i, r, t);
   });
-  g3("diffed", function(i, n2) {
-    b4();
-    h4 = undefined;
+  k3("diffed", function(n2, i) {
+    A3();
+    y4 = undefined;
     var r;
-    if (typeof n2.type == "string" && (r = n2.__e)) {
-      var { __np: t, props: o } = n2, f = r.U;
+    if (typeof i.type == "string" && (r = i.__e)) {
+      var { __np: t, props: o } = i, f = r.U;
       if (f)
         for (var e in f) {
           var u = f[e];
@@ -1022,37 +1029,37 @@
         for (var a in t) {
           var c = f[a], v = t[a];
           if (c === undefined) {
-            c = w3(r, a, v, o);
+            c = S3(r, a, v, o);
             f[a] = c;
           } else
             c.o(v, o);
         }
       }
     }
-    i(n2);
+    n2(i);
   });
-  function w3(i, n2, r, t) {
-    var o = n2 in i && i.ownerSVGElement === undefined, f = y3(r);
-    return { o: function(i, n2) {
-      f.value = i;
-      t = n2;
-    }, d: j2(function() {
-      this.N = F3;
+  function S3(n2, i, r, t) {
+    var o = i in n2 && n2.ownerSVGElement === undefined, f = y3(r);
+    return { o: function(n2, i) {
+      f.value = n2;
+      t = i;
+    }, d: x3(function() {
+      this.N = C3;
       var r = f.value.value;
-      if (t[n2] !== r) {
-        t[n2] = r;
+      if (t[i] !== r) {
+        t[i] = r;
         if (o)
-          i[n2] = r;
-        else if (r != null && (r !== false || n2[4] === "-"))
-          i.setAttribute(n2, r);
+          n2[i] = r;
+        else if (r != null && (r !== false || i[4] === "-"))
+          n2.setAttribute(i, r);
         else
-          i.removeAttribute(n2);
+          n2.removeAttribute(i);
       }
     }) };
   }
-  g3("unmount", function(i, n2) {
-    if (typeof n2.type == "string") {
-      var r = n2.__e;
+  k3("unmount", function(n2, i) {
+    if (typeof i.type == "string") {
+      var r = i.__e;
       if (r) {
         var t = r.U;
         if (t) {
@@ -1064,15 +1071,15 @@
           }
         }
       }
-      var e = n2.__np;
+      var e = i.__np;
       if (e) {
-        var u = n2.props;
+        var u = i.props;
         for (var a in e)
           u[a] = e[a];
       }
-      n2.__np = undefined;
+      i.__np = undefined;
     } else {
-      var c = n2.__c;
+      var c = i.__c;
       if (c) {
         c.__$f |= 8;
         var v = c.__$u;
@@ -1080,20 +1087,31 @@
           c.__$u = undefined;
           v.d();
         }
+        var s = c.__$m;
+        if (s) {
+          c.__$m = undefined;
+          var l;
+          while (l = s.pop())
+            if (l[Symbol.dispose])
+              l[Symbol.dispose]();
+        }
       }
     }
-    i(n2);
+    n2(i);
   });
-  g3("__h", function(i, n2, r, t) {
+  k3("__k", function(n2) {
+    return f3(n2);
+  });
+  k3("__h", function(n2, i, r, t) {
     if (t < 3)
-      n2.__$f |= 2;
-    i(n2, r, t);
+      i.__$f |= 2;
+    n2(i, r, t);
   });
-  $.prototype.shouldComponentUpdate = function(i, n2) {
+  x.prototype.shouldComponentUpdate = function(n2, i) {
     if (this.__R)
       return true;
     var r = this.__$u, t = r && r.s !== undefined;
-    for (var o in n2)
+    for (var o in i)
       return true;
     if (this.__f || typeof this.u == "boolean" && this.u === true) {
       var f = 2 & this.__$f;
@@ -1107,34 +1125,34 @@
       if (3 & this.__$f)
         return true;
     }
-    for (var e in i)
-      if (e !== "__source" && i[e] !== this.props[e])
+    for (var e in n2)
+      if (e !== "__source" && n2[e] !== this.props[e])
         return true;
     for (var u in this.props)
-      if (!(u in i))
+      if (!(u in n2))
         return true;
     return false;
   };
-  function useSignal(i, n2) {
-    return b2(function() {
-      return y3(i, n2);
+  function useSignal(n2, i) {
+    return A2(function() {
+      return y3(n2, i);
     }, []);
   }
-  var q2 = function(i) {
+  var F2 = function(n2) {
     queueMicrotask(function() {
-      queueMicrotask(i);
+      queueMicrotask(n2);
     });
   };
-  function x3() {
+  function j3() {
     n2(function() {
-      var i;
-      while (i = _3.shift())
-        l4.call(i);
+      var n2;
+      while (n2 = w3.shift())
+        m4.call(n2);
     });
   }
-  function F3() {
-    if (_3.push(this) === 1)
-      (n.requestAnimationFrame || q2)(x3);
+  function C3() {
+    if (w3.push(this) === 1)
+      (n.requestAnimationFrame || F2)(j3);
   }
 
   // node_modules/valibot/dist/index.mjs
@@ -1480,8 +1498,9 @@
           dataset.value = {};
           for (const key in this.entries) {
             const valueSchema = this.entries[key];
-            if (key in input || (valueSchema.type === "exact_optional" || valueSchema.type === "optional" || valueSchema.type === "nullish") && valueSchema.default !== undefined) {
-              const value$1 = key in input ? input[key] : /* @__PURE__ */ getDefault(valueSchema);
+            const isKeyPresent = key in input;
+            if (isKeyPresent || (valueSchema.type === "exact_optional" || valueSchema.type === "optional" || valueSchema.type === "nullish") && valueSchema.default !== undefined) {
+              const value$1 = isKeyPresent ? input[key] : /* @__PURE__ */ getDefault(valueSchema);
               const valueDataset = valueSchema["~run"]({ value: value$1 }, config$1);
               if (valueDataset.issues) {
                 const pathItem = {
@@ -1898,6 +1917,16 @@
     };
   }
 
+  // src/util.ts
+  var abortError = () => new DOMException("Aborted", "AbortError");
+  var isAbort = (e) => e instanceof DOMException && e.name === "AbortError";
+  function toBase64(bytes) {
+    let bin = "";
+    for (let i = 0;i < bytes.length; i += 32768)
+      bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return btoa(bin);
+  }
+
   // src/net/http.ts
   class HttpError extends Error {
     status;
@@ -1909,8 +1938,6 @@
       this.name = "HttpError";
     }
   }
-  var abortError = () => new DOMException("Aborted", "AbortError");
-  var isAbort = (e) => e instanceof DOMException && e.name === "AbortError";
   function errorMessageFromBody(text, status) {
     try {
       const json = JSON.parse(text);
@@ -1991,7 +2018,7 @@
     if (rule.maxLength && rule.maxLength === rule.minLength)
       parts.push(`It is exactly ${rule.maxLength} characters long.`);
     else if (rule.maxLength)
-      parts.push(`It is ${rule.minLength} to ${rule.maxLength} characters long.`);
+      parts.push(`It is ${minLengthOf(rule)} to ${rule.maxLength} characters long.`);
     if (rule.hint)
       parts.push(rule.hint);
     return parts.join(" ");
@@ -2002,14 +2029,19 @@
     digits: /[^0-9]/g,
     any: /\s/g
   };
-  function normalizeAnswer(raw, rule) {
-    let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  function stripReasoning(raw) {
+    const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "");
     if (/<think>/i.test(text))
       throw new AnswerError("Model returned reasoning instead of an answer");
-    text = text.replace(/```[a-z]*/gi, "").trim();
+    return text.replace(/```[a-z]*/gi, "").trim();
+  }
+  var minLengthOf = (rule) => rule.maxLength && rule.minLength > rule.maxLength ? 1 : rule.minLength;
+  function normalizeAnswer(raw, rule) {
+    const text = stripReasoning(raw);
     const lines = text.split(`
 `).map((l) => l.trim()).filter(Boolean);
-    const last = (lines.at(-1) ?? "").split(/[:：]/).at(-1)?.trim() ?? "";
+    const preface = rule.charset === "any" ? /:\s+|：\s*/ : /[:：]/;
+    const last = (lines.at(-1) ?? "").split(preface).at(-1)?.trim() ?? "";
     if (!last)
       throw new AnswerError("Empty answer");
     if (rule.kind === "math") {
@@ -2024,8 +2056,9 @@
       answer = answer.toUpperCase();
     else if (rule.caseMode === "lower")
       answer = answer.toLowerCase();
-    if (answer.length < rule.minLength) {
-      throw new AnswerError(`Answer "${answer}" is shorter than ${rule.minLength} characters`);
+    const min = minLengthOf(rule);
+    if (answer.length < min) {
+      throw new AnswerError(`Answer "${answer}" is shorter than ${min} characters`);
     }
     if (rule.maxLength && answer.length > rule.maxLength) {
       throw new AnswerError(`Answer "${answer}" is longer than ${rule.maxLength} characters`);
@@ -2036,10 +2069,7 @@
   // src/solver/audio.ts
   var AUDIO_PROMPT = "This is an audio CAPTCHA. Transcribe exactly the words or digits that are spoken. " + "Reply with ONLY those words in lowercase: no punctuation, quotes or explanation.";
   function normalizeSpoken(raw) {
-    let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "");
-    if (/<think>/i.test(text))
-      throw new AnswerError("Model returned reasoning instead of an answer");
-    text = text.replace(/```[a-z]*/gi, "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+    const text = stripReasoning(raw).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
     if (!text)
       throw new AnswerError("Nothing was heard in the audio");
     return text;
@@ -2051,8 +2081,8 @@
 
   // src/providers/gemini.ts
   var BASE = "https://generativelanguage.googleapis.com/v1beta";
-  function thinkingConfigFor(model) {
-    return /^gemini-3/.test(model) && !/pro/.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {};
+  function thinkingLevels(model) {
+    return /^gemini-(?![12]\b|[12]\.)/.test(model) ? ["minimal", "low"] : [];
   }
   function parseGeminiReply(body) {
     const data = JSON.parse(body);
@@ -2070,15 +2100,15 @@
     properties: { tiles: { type: "ARRAY", items: { type: "INTEGER" } } },
     required: ["tiles"]
   };
-  async function generate(http, cfg, prompt, media, signal, json = false) {
+  async function generate(http, accepted, cfg, prompt, media, signal, json = false) {
     const model = cfg.model.replace(/^models\//, "");
-    const opts = { thinking: true, json };
+    const levels = thinkingLevels(model);
+    const opts = { level: accepted.get(model) ?? 0, json };
     const body = () => JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: media }] }],
       generationConfig: {
-        temperature: 0,
-        maxOutputTokens: 256,
-        ...opts.thinking ? thinkingConfigFor(model) : {},
+        maxOutputTokens: 2048,
+        ...levels[opts.level] ? { thinkingConfig: { thinkingLevel: levels[opts.level] } } : {},
         ...opts.json ? { responseMimeType: "application/json", responseSchema: TILES_SCHEMA } : {}
       }
     });
@@ -2092,11 +2122,13 @@
     });
     for (;; ) {
       try {
-        return parseGeminiReply((await call()).text);
+        const res = await call();
+        accepted.set(model, opts.level);
+        return parseGeminiReply(res.text);
       } catch (e) {
         const msg = e instanceof HttpError && e.status === 400 ? e.message : "";
-        if (opts.thinking && /thinking/i.test(msg))
-          opts.thinking = false;
+        if (levels[opts.level] && /thinking/i.test(msg))
+          opts.level++;
         else if (opts.json && /schema|mime|json/i.test(msg))
           opts.json = false;
         else
@@ -2104,46 +2136,49 @@
       }
     }
   }
-  var NOT_CHAT = /embedding|image|tts|live|audio|robotics|veo|imagen|aqa|computer-use|deep-research/;
-  var createGemini = (http = gmHttp) => ({
-    id: "gemini",
-    label: "Google Gemini",
-    keyHelpUrl: "https://aistudio.google.com/apikey",
-    defaultModel: "gemini-3.5-flash-lite",
-    suggestedModels: ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
-    defaultBaseUrl: BASE,
-    defaultAudioModel: "",
-    suggestedAudioModels: [],
-    complete(cfg, { image, prompt, json, signal }) {
-      return generate(http, cfg, prompt, { mime_type: image.mime, data: image.base64 }, signal, json);
-    },
-    async transcribe(cfg, { audio, signal }) {
-      return generate(http, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
-    },
-    async listModels(cfg, signal) {
-      const out = [];
-      let pageToken = "";
-      for (let page = 0;page < 3; page++) {
-        const res = await http({
-          method: "GET",
-          url: `${BASE}/models?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
-          headers: { "x-goog-api-key": cfg.apiKey },
-          signal
-        });
-        const data = JSON.parse(res.text);
-        for (const m of data.models ?? []) {
-          const id = m.name.replace(/^models\//, "");
-          if (/^(gemini|gemma)-/.test(id) && !NOT_CHAT.test(id) && m.supportedGenerationMethods?.includes("generateContent")) {
-            out.push(id);
+  var NOT_CHAT = /embedding|image|banana|tts|live|audio|transcribe|decision|omni|robotics|veo|imagen|aqa|computer-use|deep-research/;
+  var createGemini = (http = gmHttp) => {
+    const accepted = new Map;
+    return {
+      id: "gemini",
+      label: "Google Gemini",
+      keyHelpUrl: "https://aistudio.google.com/apikey",
+      defaultModel: "gemini-3.5-flash-lite",
+      suggestedModels: ["gemini-3.5-flash-lite", "gemini-helium", "gemini-3.6-flash"],
+      defaultBaseUrl: BASE,
+      defaultAudioModel: "",
+      suggestedAudioModels: [],
+      complete(cfg, { image, prompt, json, signal }) {
+        return generate(http, accepted, cfg, prompt, { mime_type: image.mime, data: image.base64 }, signal, json);
+      },
+      async transcribe(cfg, { audio, signal }) {
+        return generate(http, accepted, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
+      },
+      async listModels(cfg, signal) {
+        const out = [];
+        let pageToken = "";
+        for (let page = 0;page < 3; page++) {
+          const res = await http({
+            method: "GET",
+            url: `${BASE}/models?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+            headers: { "x-goog-api-key": cfg.apiKey },
+            signal
+          });
+          const data = JSON.parse(res.text);
+          for (const m of data.models ?? []) {
+            const id = m.name.replace(/^models\//, "");
+            if (/^(gemini|gemma)-/.test(id) && !NOT_CHAT.test(id) && m.supportedGenerationMethods?.includes("generateContent")) {
+              out.push(id);
+            }
           }
+          if (!data.nextPageToken)
+            break;
+          pageToken = data.nextPageToken;
         }
-        if (!data.nextPageToken)
-          break;
-        pageToken = data.nextPageToken;
+        return out.sort().reverse();
       }
-      return out.sort().reverse();
-    }
-  });
+    };
+  };
 
   // src/providers/openai-compat.ts
   function parseChatReply(body) {
@@ -2198,8 +2233,10 @@
         return parseTranscription(res.text);
       },
       async complete(cfg, { image, prompt, json, signal }) {
-        const extras = opts.extraBody?.(cfg.model) ?? {};
-        const levels = [json ? { ...extras, response_format: { type: "json_object" } } : extras, extras, {}].filter((v, i, all) => i === 0 || Object.keys(v).length < Object.keys(all[i - 1] ?? {}).length);
+        const sampling = { temperature: 0, max_tokens: 2048 };
+        const extras = { ...sampling, ...opts.extraBody?.(cfg.model) };
+        const full = json ? { ...extras, response_format: { type: "json_object" } } : extras;
+        const levels = [full, extras, sampling, {}].filter((v, i, all) => i === 0 || Object.keys(v).length < Object.keys(all[i - 1] ?? {}).length);
         const memo = `${root(cfg.baseUrl)} ${cfg.model} ${json ? "json" : "text"}`;
         const call = (fields) => http({
           method: "POST",
@@ -2207,8 +2244,6 @@
           headers: { "content-type": "application/json", ...auth(cfg.apiKey) },
           body: JSON.stringify({
             model: cfg.model,
-            temperature: 0,
-            max_tokens: 256,
             messages: [
               {
                 role: "user",
@@ -2384,12 +2419,16 @@
   var retryable = (e) => e instanceof HttpError && (e.status === 0 || e.status === 429 || e.status >= 500);
   var sleep = (ms, signal) => new Promise((resolve, reject) => {
     if (signal?.aborted)
-      return reject(new DOMException("Aborted", "AbortError"));
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+      return reject(abortError());
+    const onAbort = () => {
       clearTimeout(t);
-      reject(new DOMException("Aborted", "AbortError"));
-    }, { once: true });
+      reject(abortError());
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
   async function withRetry(fn, opts = {}) {
     const { retries = 2, baseMs = 500, signal } = opts;
@@ -2403,6 +2442,29 @@
         await sleep(Math.min(wait, 4000), signal);
       }
     }
+  }
+
+  // src/dom/fill.ts
+  var isTextField = (el) => el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "file", "image", "hidden"].includes(el.type);
+  function setNativeValue(field, value) {
+    const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter)
+      setter.call(field, value);
+    else
+      field.value = value;
+  }
+  function fillInput(field, value) {
+    setNativeValue(field, value);
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function clickElement(selector) {
+    const el = document.querySelector(selector);
+    if (!el)
+      return false;
+    el.click();
+    return true;
   }
 
   // node_modules/@medv/finder/finder.js
@@ -2713,6 +2775,7 @@
     return pathSelector(el);
   }
   function pickElement(prompt, accept = () => null) {
+    cancelPick();
     return new Promise((resolve) => {
       let target = null;
       const widened = [];
@@ -2903,16 +2966,8 @@
     fire(target, "click", at, 0);
   }
   async function typeInto(field, text, signal) {
-    const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setValue = (value) => {
-      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-      if (setter)
-        setter.call(field, value);
-      else
-        field.value = value;
-    };
     await humanClick(field, { signal });
-    setValue("");
+    setNativeValue(field, "");
     field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
     let value = "";
     for (const ch of text) {
@@ -2920,7 +2975,7 @@
       field.dispatchEvent(new KeyboardEvent("keydown", key));
       field.dispatchEvent(new KeyboardEvent("keypress", key));
       value += ch;
-      setValue(value);
+      setNativeValue(field, value);
       field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
       field.dispatchEvent(new KeyboardEvent("keyup", key));
       await wait(ch === " " ? rand(120, 260) : rand(45, 150), signal);
@@ -2940,6 +2995,8 @@
   }
   function whenOnScreen(el, signal, ratio = 0.6) {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted)
+        return reject(abortError());
       if (typeof IntersectionObserver !== "function" || !timing.scale)
         return resolve();
       let inView = false;
@@ -2953,7 +3010,7 @@
       }, { threshold: [0, ratio, 1] });
       const onAbort = () => {
         cleanup();
-        reject(new DOMException("Aborted", "AbortError"));
+        reject(abortError());
       };
       function cleanup() {
         io.disconnect();
@@ -2971,31 +3028,12 @@
   }
   var pause = (lo, hi, signal) => wait(rand(lo, hi), signal);
 
-  // src/dom/fill.ts
-  var isTextField = (el) => el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "file", "image", "hidden"].includes(el.type);
-  function fillInput(field, value) {
-    const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    if (setter)
-      setter.call(field, value);
-    else
-      field.value = value;
-    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-  function clickElement(selector) {
-    const el = document.querySelector(selector);
-    if (!el)
-      return false;
-    el.click();
-    return true;
-  }
-
   // src/dom/tiles.ts
-  var bgUrl = (el) => {
-    const m = getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/);
-    return m?.[1] ? new URL(m[1], location.href).href : null;
-  };
+  function backgroundUrl(el) {
+    const m = getComputedStyle(el).backgroundImage.match(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*?))\s*\)/);
+    const raw = (m?.[1] ?? m?.[2] ?? m?.[3])?.replace(/\\(["'\\])/g, "$1");
+    return raw ? new URL(raw, location.href).href : null;
+  }
   function tileSources(tile) {
     const out = [];
     for (const el of [tile, ...tile.querySelectorAll("*")]) {
@@ -3005,7 +3043,7 @@
           out.push({ el, url, kind: "img" });
         continue;
       }
-      const url = bgUrl(el);
+      const url = backgroundUrl(el);
       if (url)
         out.push({ el, url, kind: "bg" });
     }
@@ -3026,12 +3064,19 @@
   var tilesLoaded = (tiles) => tiles.every((t) => tileSources(t).every(({ el }) => !(el instanceof HTMLImageElement) || el.complete && el.naturalWidth > 0));
 
   // src/dom/watch.ts
-  var elementSignature = (el) => [el.localName, el.getAttribute("src"), el.currentSrc, el.width].join("|");
+  var elementSignature = (el) => [
+    el.localName,
+    el.getAttribute("src"),
+    el.currentSrc,
+    el.width,
+    el.localName === "svg" ? el.innerHTML : ""
+  ].join("|");
   function watchCaptcha(getSelector, onChange, debounceMs = 120, signature = elementSignature) {
     let current = null;
     let lastSig = "";
     let timer;
     let forced = false;
+    let pendingSince = 0;
     const check = () => {
       timer = undefined;
       const force = forced;
@@ -3057,6 +3102,11 @@
     };
     const schedule = (force = false) => {
       forced ||= force;
+      const t = performance.now();
+      if (timer === undefined)
+        pendingSince = t;
+      else if (t - pendingSince >= debounceMs * 4)
+        return;
       clearTimeout(timer);
       timer = setTimeout(check, debounceMs);
     };
@@ -3169,10 +3219,6 @@
       bmp.close();
     }
   }
-  function backgroundUrl(el) {
-    const m = getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/);
-    return m?.[1] ? new URL(m[1], location.href).href : null;
-  }
   async function captureImage(el, opts = {}) {
     const { http = gmHttp, signal, loadTimeoutMs = 5000, grid = 0 } = opts;
     if (el instanceof HTMLCanvasElement) {
@@ -3203,7 +3249,7 @@
       return { ...await refetch(bg, http, signal, grid), refetched: true };
     throw new Error(`Unsupported captcha element <${el.tagName.toLowerCase()}>. Pick an <img>, <canvas> or <svg>`);
   }
-  var drawableInPlace = (url) => url.startsWith("data:") || url.startsWith("blob:") || new URL(url, location.href).origin === location.origin;
+  var isLocal = (url) => url.startsWith("data:") || url.startsWith("blob:") || new URL(url, location.href).origin === location.origin;
   async function captureTiles(tiles, opts = {}) {
     const { http = gmHttp, signal } = opts;
     if (!tiles.length)
@@ -3225,7 +3271,7 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const downloaded = new Map;
     const sourceFor = async (url, el) => {
-      if (el instanceof HTMLImageElement && drawableInPlace(url))
+      if (el instanceof HTMLImageElement && isLocal(url))
         return el;
       let bmp = downloaded.get(url);
       if (!bmp) {
@@ -3266,7 +3312,7 @@
     const { http = gmHttp, signal } = opts;
     let blob;
     try {
-      if (!drawableInPlace(url))
+      if (!isLocal(url))
         throw new Error("cross-origin");
       const res = await fetch(url, { signal, credentials: "include" });
       if (!res.ok)
@@ -3279,13 +3325,9 @@
     }
     if (!blob.size)
       throw new Error("Audio clip was empty");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let bin = "";
-    for (let i = 0;i < bytes.length; i += 32768)
-      bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
     return {
       mime: blob.type && blob.type !== "application/octet-stream" ? blob.type : "audio/mpeg",
-      base64: btoa(bin),
+      base64: toBase64(new Uint8Array(await blob.arrayBuffer())),
       blob
     };
   }
@@ -3334,10 +3376,7 @@
     ].filter(Boolean).join(" ");
   }
   function parseGridAnswer(raw, total) {
-    let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "");
-    if (/<think>/i.test(text))
-      throw new AnswerError("Model returned reasoning instead of an answer");
-    text = text.replace(/```[a-z]*/gi, "").trim();
+    const text = stripReasoning(raw);
     const json = text.match(/\{[^{}]*\}|\[[^[\]]*\]/g)?.at(-1);
     if (!json)
       throw new AnswerError(`Expected JSON tile list, got "${text.slice(0, 40)}"`);
@@ -3364,16 +3403,15 @@
   // src/solver/runs.ts
   var MAX_DYNAMIC_PASSES = 6;
   var DYNAMIC_WORDING = /none left|no more|until there are none/i;
-  var superseded = () => new DOMException("Superseded", "AbortError");
-  var q3 = (sel) => sel ? document.querySelector(sel) : null;
+  var q2 = (sel) => sel ? document.querySelector(sel) : null;
   var textOf = (el) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
   async function pressSubmit(ctx) {
     if (!ctx.rule.submit)
       return;
     await pause(250, 650, ctx.signal);
     if (!ctx.current())
-      throw superseded();
-    const button = q3(ctx.rule.submit);
+      throw abortError();
+    const button = q2(ctx.rule.submit);
     if (button)
       await humanClick(button, { signal: ctx.signal });
   }
@@ -3390,7 +3428,7 @@
     const { rule, provider, cfg, signal } = ctx;
     const check = () => {
       if (!ctx.current())
-        throw superseded();
+        throw abortError();
     };
     const queryTiles = () => rule.tiles ? [...document.querySelectorAll(rule.tiles)] : [];
     let tiles = queryTiles();
@@ -3401,7 +3439,7 @@
     }
     if (rule.compose && !tiles.length)
       throw new Error("Building the picture from tiles needs a tiles selector");
-    const instruction = textOf(q3(rule.instruction));
+    const instruction = textOf(q2(rule.instruction));
     if (!instruction && !rule.hint)
       throw new Error("No challenge text: set the instruction selector or a hint");
     const prompt = buildGridPrompt(size, instruction, rule.hint);
@@ -3427,8 +3465,10 @@
       passes++;
       const before = picks.map((n) => tiles[n - 1] ? tileSignature(tiles[n - 1]) : "");
       for (const [i, n] of picks.entries()) {
-        if (i > 0)
-          await pause(ctx.clickDelay(), ctx.clickDelay() * 1.4, signal);
+        if (i > 0) {
+          const delay = ctx.clickDelay();
+          await pause(delay, delay * 1.4, signal);
+        }
         check();
         const tile = tiles[n - 1];
         if (tile) {
@@ -3474,13 +3514,13 @@
   async function runAudio(ctx) {
     const { rule, provider, cfg, signal } = ctx;
     const findClip = () => {
-      const el = q3(rule.audioSource);
+      const el = q2(rule.audioSource);
       const url = el ? audioUrl(el) : "";
       return url ? url : null;
     };
     let url = findClip();
     if (!url) {
-      const button = q3(rule.audioButton);
+      const button = q2(rule.audioButton);
       if (!button)
         throw new Error("Audio button not found. Check the audio button selector");
       await pause(300, 800, signal);
@@ -3490,14 +3530,14 @@
         throw new Error("No audio challenge appeared. The site may be refusing audio for your network");
     }
     if (!ctx.current())
-      throw superseded();
+      throw abortError();
     const audio = await ctx.captureAudio(url, { signal });
     ctx.onRequest();
     const raw = await withRetry(() => provider.transcribe(cfg, { audio, signal }), { signal });
     if (!ctx.current())
-      throw superseded();
+      throw abortError();
     const answer = normalizeSpoken(raw);
-    const input = q3(rule.audioInput);
+    const input = q2(rule.audioInput);
     if (!isTextField(input))
       throw new Error("Audio answer box not found");
     await pause(400, 1100, signal);
@@ -3506,11 +3546,11 @@
     return { answer };
   }
   async function switchToImages(rule, signal) {
-    const button = q3(rule.imageButton);
+    const button = q2(rule.imageButton);
     if (!button)
       return null;
     await humanClick(button, { signal });
-    return waitFor(() => q3(rule.captcha), 8000, signal);
+    return waitFor(() => q2(rule.captcha), 8000, signal);
   }
 
   // src/solver/controller.ts
@@ -3546,7 +3586,7 @@
   var humanDelay = () => 180 + Math.random() * 220;
   var isGrid = (rule) => rule.kind === "grid";
   var isChecked = (el) => el.getAttribute("aria-checked") === "true" || el instanceof HTMLInputElement && el.checked;
-  var watchSelector = (rule) => isGrid(rule) && rule.solveBy === "audio" && rule.audioSource ? `${rule.captcha}, ${rule.audioSource}` : rule.captcha;
+  var watchSelector = (rule) => isGrid(rule) && rule.audioSource && (rule.solveBy === "audio" || rule.imageButton) ? `${rule.captcha}, ${rule.audioSource}` : rule.captcha;
   function challengeSignature(rule) {
     const parts = [];
     const el = document.querySelector(rule.captcha);
@@ -3679,8 +3719,10 @@
       } finally {
         if (id === runId) {
           busy = false;
-          if (grid)
+          if (grid) {
             lastSolved = challengeSignature(rule);
+            lastRound = now();
+          }
         }
       }
     }
@@ -3692,7 +3734,7 @@
         signal
       });
       if (!ctx.current())
-        throw new DOMException("Superseded", "AbortError");
+        throw abortError();
       const answer = normalizeAnswer(raw, rule);
       const input = document.querySelector(rule.input);
       if (!isTextField(input))
@@ -3773,6 +3815,8 @@
           set({ phase: "idle", text: "Waiting for captcha…" });
           return;
         }
+        if (isGrid(rule) && rule.solveBy !== "audio" && !document.querySelector(rule.captcha))
+          return;
         if (match.value?.rule.auto && store.settings.value.autoSolve)
           solve("auto");
       }, 120, isGrid(rule) ? () => challengeSignature(rule) : undefined);
@@ -3785,7 +3829,7 @@
       solve,
       rematch,
       start() {
-        disposers.push(j2(() => {
+        disposers.push(x3(() => {
           store.sites.value;
           f3(rematch);
         }), onUrlChange(rematch));
@@ -3967,15 +4011,16 @@
     editor.value = { ...current, rule: { ...current.rule, [field]: selector } };
   }
   // node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
+  var f4 = Symbol.for("pv");
   var o4 = 0;
-  function u4(t, e, n2, f, u, i) {
+  function a4(t, e, n2, u, a, i) {
     e || (e = {});
-    var a, c, l = e;
-    if ("ref" in l && typeof t != "function")
-      for (c in l = {}, e)
-        c == "ref" ? a = e[c] : l[c] = e[c];
-    var p = { type: t, props: l, key: n2, ref: a, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: undefined, __v: --o4, __i: -1, __u: 0 };
-    return (u || i) && (p.__source = u, p.__self = i), n.vnode && n.vnode(p), p;
+    var c, l, p = e;
+    if ("ref" in p && typeof t != "function")
+      for (l in p = {}, e)
+        l == "ref" ? c = e[l] : p[l] = e[l];
+    var s = { type: t, props: p, key: n2, ref: c, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f4, __v: --o4, __i: -1, __u: 0 };
+    return (a || i) && (s.__source = a, s.__self = i), n.vnode && n.vnode(s), s;
   }
 
   // src/ui/overlays.tsx
@@ -3984,23 +4029,23 @@
     if (!view)
       return null;
     const { rect } = view;
-    return /* @__PURE__ */ u4(M, {
+    return /* @__PURE__ */ a4($, {
       children: [
-        rect && /* @__PURE__ */ u4("div", {
+        rect && /* @__PURE__ */ a4("div", {
           class: "pk-box",
           style: { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` }
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "pk-bar",
           role: "status",
           children: [
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "top",
               children: [
-                /* @__PURE__ */ u4("span", {
+                /* @__PURE__ */ a4("span", {
                   children: view.prompt
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   class: "btn sm",
                   onClick: cancelPick,
@@ -4008,25 +4053,25 @@
                 }, undefined, false, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            view.selector ? /* @__PURE__ */ u4("div", {
+            view.selector ? /* @__PURE__ */ a4("div", {
               children: [
-                /* @__PURE__ */ u4("code", {
+                /* @__PURE__ */ a4("code", {
                   children: view.selector
                 }, undefined, false, undefined, this),
                 " ",
-                /* @__PURE__ */ u4("span", {
+                /* @__PURE__ */ a4("span", {
                   class: `chip ${view.matches === 1 ? "ok" : "warn"}`,
                   children: view.matches === 1 ? "unique" : `${view.matches} matches`
                 }, undefined, false, undefined, this)
               ]
-            }, undefined, true, undefined, this) : /* @__PURE__ */ u4("span", {
+            }, undefined, true, undefined, this) : /* @__PURE__ */ a4("span", {
               class: "hint",
               children: "Hover the page, then click"
             }, undefined, false, undefined, this),
-            view.warning ? /* @__PURE__ */ u4("p", {
+            view.warning ? /* @__PURE__ */ a4("p", {
               class: "err",
               children: view.warning
-            }, undefined, false, undefined, this) : /* @__PURE__ */ u4("p", {
+            }, undefined, false, undefined, this) : /* @__PURE__ */ a4("p", {
               class: "hint",
               children: "↑ / ↓ widen or narrow the target · Esc cancels"
             }, undefined, false, undefined, this)
@@ -4037,8 +4082,8 @@
   }
   function Toasts() {
     const list = toasts.value;
-    const ref = T2(null);
-    A(() => {
+    const ref = _2(null);
+    y2(() => {
       const el = ref.current;
       if (!el)
         return;
@@ -4048,18 +4093,18 @@
       if (list.length)
         el.showPopover();
     }, [list.length]);
-    return /* @__PURE__ */ u4("div", {
+    return /* @__PURE__ */ a4("div", {
       ref,
       class: "toasts",
       popover: "manual",
       "aria-live": "polite",
-      children: list.map((t) => /* @__PURE__ */ u4("div", {
+      children: list.map((t) => /* @__PURE__ */ a4("div", {
         class: `toast ${t.kind}`,
         children: [
-          /* @__PURE__ */ u4("span", {
+          /* @__PURE__ */ a4("span", {
             children: t.text
           }, undefined, false, undefined, this),
-          t.action && /* @__PURE__ */ u4("button", {
+          t.action && /* @__PURE__ */ a4("button", {
             type: "button",
             onClick: () => {
               t.action?.run();
@@ -4237,12 +4282,11 @@
     pencil: "M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z",
     trash: "M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
     target: "M22 12h-4M6 12H2M12 6V2M12 22v-4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
-    grip: "M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01",
     image: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM21 15l-5-5L5 21M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
     audio: "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"
   };
   function Icon({ name, size = 16 }) {
-    return /* @__PURE__ */ u4("svg", {
+    return /* @__PURE__ */ a4("svg", {
       viewBox: "0 0 24 24",
       width: size,
       height: size,
@@ -4252,7 +4296,7 @@
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ u4("path", {
+      children: /* @__PURE__ */ a4("path", {
         d: PATHS[name]
       }, undefined, false, undefined, this)
     }, undefined, false, undefined, this);
@@ -4260,10 +4304,10 @@
 
   // src/ui/modal.tsx
   function Modal({ open, title, onClose, children }) {
-    const ref = T2(null);
-    const openRef = T2(open);
+    const ref = _2(null);
+    const openRef = _2(open);
     openRef.current = open;
-    A(() => {
+    y2(() => {
       const d = ref.current;
       if (!d)
         return;
@@ -4272,24 +4316,24 @@
       else if (!open && d.open)
         d.close();
     }, [open]);
-    return /* @__PURE__ */ u4("dialog", {
+    return /* @__PURE__ */ a4("dialog", {
       ref,
       class: "modal",
       "aria-label": title,
       onClose: () => openRef.current && onClose(),
       onClick: (e) => e.target === ref.current && onClose(),
       children: [
-        /* @__PURE__ */ u4("header", {
+        /* @__PURE__ */ a4("header", {
           children: [
-            /* @__PURE__ */ u4("h2", {
+            /* @__PURE__ */ a4("h2", {
               children: title
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "icon",
               "aria-label": "Close",
               onClick: onClose,
-              children: /* @__PURE__ */ u4(Icon, {
+              children: /* @__PURE__ */ a4(Icon, {
                 name: "x"
               }, undefined, false, undefined, this)
             }, undefined, false, undefined, this)
@@ -4304,22 +4348,22 @@
   var OTHER = "\x00other";
   function ModelPicker(p) {
     const custom = useSignal(false);
-    A(() => {
+    y2(() => {
       custom.value = false;
     }, [p.resetKey]);
     const known = p.value && !p.options.includes(p.value) ? [p.value, ...p.options] : [...p.options];
     const typing = custom.value || known.length === 0 && p.emptyLabel === undefined;
-    return /* @__PURE__ */ u4("div", {
+    return /* @__PURE__ */ a4("div", {
       class: "field",
       children: [
-        /* @__PURE__ */ u4("label", {
+        /* @__PURE__ */ a4("label", {
           for: p.id,
           children: p.label
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "row",
           children: [
-            typing ? /* @__PURE__ */ u4("input", {
+            typing ? /* @__PURE__ */ a4("input", {
               id: p.id,
               class: "grow mono",
               type: "text",
@@ -4328,7 +4372,7 @@
               value: p.value,
               placeholder: p.placeholder,
               onInput: (e) => p.onChange(e.currentTarget.value)
-            }, undefined, false, undefined, this) : /* @__PURE__ */ u4("select", {
+            }, undefined, false, undefined, this) : /* @__PURE__ */ a4("select", {
               id: p.id,
               class: "grow mono",
               value: p.value,
@@ -4340,24 +4384,24 @@
                   p.onChange(v);
               },
               children: [
-                p.emptyLabel !== undefined && /* @__PURE__ */ u4("option", {
+                p.emptyLabel !== undefined && /* @__PURE__ */ a4("option", {
                   value: "",
                   children: p.emptyLabel
                 }, undefined, false, undefined, this),
-                known.map((m) => /* @__PURE__ */ u4("option", {
+                known.map((m) => /* @__PURE__ */ a4("option", {
                   value: m,
                   children: [
                     m,
                     m === p.defaultModel ? " (default)" : ""
                   ]
                 }, m, true, undefined, this)),
-                /* @__PURE__ */ u4("option", {
+                /* @__PURE__ */ a4("option", {
                   value: OTHER,
                   children: "Other…"
                 }, undefined, false, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            p.fetch && /* @__PURE__ */ u4("button", {
+            p.fetch && /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn sm",
               disabled: p.fetch.disabled || p.fetch.busy,
@@ -4370,7 +4414,7 @@
             }, undefined, false, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("p", {
+        /* @__PURE__ */ a4("p", {
           class: "hint",
           children: p.hint
         }, undefined, false, undefined, this)
@@ -4386,15 +4430,15 @@
   ];
   function SettingsDialog() {
     const tab = settingsTab.value;
-    return /* @__PURE__ */ u4(Modal, {
+    return /* @__PURE__ */ a4(Modal, {
       open: tab !== null && !editor.value,
       title: "Captcha Solver",
       onClose: () => settingsTab.value = null,
       children: [
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "tabs",
           role: "tablist",
-          children: TABS.map(([id, label]) => /* @__PURE__ */ u4("button", {
+          children: TABS.map(([id, label]) => /* @__PURE__ */ a4("button", {
             type: "button",
             role: "tab",
             class: "tab",
@@ -4403,12 +4447,12 @@
             children: label
           }, id, false, undefined, this))
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "body",
           children: [
-            tab === "provider" && /* @__PURE__ */ u4(ProviderTab, {}, undefined, false, undefined, this),
-            tab === "sites" && /* @__PURE__ */ u4(SitesTab, {}, undefined, false, undefined, this),
-            tab === "data" && /* @__PURE__ */ u4(DataTab, {}, undefined, false, undefined, this)
+            tab === "provider" && /* @__PURE__ */ a4(ProviderTab, {}, undefined, false, undefined, this),
+            tab === "sites" && /* @__PURE__ */ a4(SitesTab, {}, undefined, false, undefined, this),
+            tab === "data" && /* @__PURE__ */ a4(DataTab, {}, undefined, false, undefined, this)
           ]
         }, undefined, true, undefined, this)
       ]
@@ -4423,10 +4467,14 @@
     const busy = useSignal("");
     const result = useSignal(null);
     const reveal = useSignal(false);
-    A(() => {
+    const draft = useSignal("");
+    y2(() => {
       models.value = [...provider.suggestedModels];
-      result.value = null;
+      draft.value = "";
     }, [id]);
+    y2(() => {
+      result.value = null;
+    }, [id, cfg.model, cfg.baseUrl, cfg.apiKey]);
     const refreshModels = async () => {
       busy.value = "models";
       try {
@@ -4446,34 +4494,34 @@
       busy.value = "";
     };
     const canQuery = Boolean(cfg.baseUrl) && (Boolean(cfg.apiKey) || provider.keyOptional === true);
-    return /* @__PURE__ */ u4(M, {
+    return /* @__PURE__ */ a4($, {
       children: [
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "field",
           children: [
-            /* @__PURE__ */ u4("label", {
+            /* @__PURE__ */ a4("label", {
               for: "ucs-provider",
               children: "Provider"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("select", {
+            /* @__PURE__ */ a4("select", {
               id: "ucs-provider",
               value: id,
               onChange: (e) => store.patchSettings({ provider: e.currentTarget.value }),
-              children: PROVIDER_IDS.map((p) => /* @__PURE__ */ u4("option", {
+              children: PROVIDER_IDS.map((p) => /* @__PURE__ */ a4("option", {
                 value: p,
                 children: providers[p].label
               }, p, false, undefined, this))
             }, undefined, false, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        id === "openai" && /* @__PURE__ */ u4("div", {
+        id === "openai" && /* @__PURE__ */ a4("div", {
           class: "field",
           children: [
-            /* @__PURE__ */ u4("label", {
+            /* @__PURE__ */ a4("label", {
               for: "ucs-base",
               children: "Endpoint URL"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("input", {
+            /* @__PURE__ */ a4("input", {
               id: "ucs-base",
               type: "url",
               class: "mono",
@@ -4481,11 +4529,11 @@
               value: settings.openaiBaseUrl,
               onInput: (e) => store.patchSettings({ openaiBaseUrl: e.currentTarget.value.trim() })
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("p", {
+            /* @__PURE__ */ a4("p", {
               class: "hint",
               children: [
                 "Any OpenAI-compatible ",
-                /* @__PURE__ */ u4("code", {
+                /* @__PURE__ */ a4("code", {
                   children: "/v1"
                 }, undefined, false, undefined, this),
                 " base: OpenAI (https://api.openai.com/v1), Ollama, LM Studio, vLLM… Your userscript manager may ask once to allow the host."
@@ -4493,43 +4541,51 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "field",
           children: [
-            /* @__PURE__ */ u4("label", {
+            /* @__PURE__ */ a4("label", {
               for: "ucs-key",
               children: [
                 "API key",
                 provider.keyOptional && " (optional)"
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "row",
               children: [
-                /* @__PURE__ */ u4("input", {
+                /* @__PURE__ */ a4("input", {
                   id: "ucs-key",
                   class: "grow mono",
                   type: reveal.value ? "text" : "password",
                   autocomplete: "off",
                   spellcheck: false,
-                  value: cfg.apiKey,
-                  placeholder: provider.keyOptional ? "Not needed for local servers" : "Paste your key",
-                  onInput: (e) => store.setApiKey(id, e.currentTarget.value)
+                  value: draft.value,
+                  placeholder: cfg.apiKey ? "Key saved. Paste to replace" : provider.keyOptional ? "Not needed for local servers" : "Paste your key",
+                  onInput: (e) => {
+                    draft.value = e.currentTarget.value;
+                    store.setApiKey(id, draft.value);
+                  }
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("button", {
+                draft.value ? /* @__PURE__ */ a4("button", {
                   type: "button",
                   class: "btn sm",
                   onClick: () => reveal.value = !reveal.value,
                   children: reveal.value ? "Hide" : "Show"
+                }, undefined, false, undefined, this) : cfg.apiKey && /* @__PURE__ */ a4("button", {
+                  type: "button",
+                  class: "btn sm",
+                  onClick: () => store.setApiKey(id, ""),
+                  children: "Remove"
                 }, undefined, false, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("p", {
+            /* @__PURE__ */ a4("p", {
               class: "hint",
               children: [
-                provider.keyHelpUrl && /* @__PURE__ */ u4(M, {
+                provider.keyHelpUrl && /* @__PURE__ */ a4($, {
                   children: [
-                    /* @__PURE__ */ u4("a", {
+                    /* @__PURE__ */ a4("a", {
                       href: provider.keyHelpUrl,
                       target: "_blank",
                       rel: "noreferrer noopener",
@@ -4548,7 +4604,7 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4(ModelPicker, {
+        /* @__PURE__ */ a4(ModelPicker, {
           id: "ucs-model",
           label: "Vision model",
           value: cfg.model,
@@ -4565,7 +4621,7 @@
           },
           hint: "Reads text captchas and picture grids. Providers retire models often: on “model not found”, fetch the list and choose another."
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4(ModelPicker, {
+        /* @__PURE__ */ a4(ModelPicker, {
           id: "ucs-audio-model",
           label: "Speech-to-text model (audio captchas)",
           value: settings.audioModels[id] ?? "",
@@ -4577,9 +4633,9 @@
           resetKey: id,
           hint: id === "gemini" ? "Gemini listens to audio itself, so the vision model works here. Used only for rules set to solve by audio." : "A transcription model (Whisper-style), not text-to-speech. Used only for rules set to solve by audio."
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "row",
-          children: /* @__PURE__ */ u4("button", {
+          children: /* @__PURE__ */ a4("button", {
             type: "button",
             class: "btn primary",
             disabled: busy.value !== "",
@@ -4587,15 +4643,15 @@
             children: busy.value === "test" ? "Testing…" : "Test with a sample captcha"
           }, undefined, false, undefined, this)
         }, undefined, false, undefined, this),
-        result.value && /* @__PURE__ */ u4("div", {
+        result.value && /* @__PURE__ */ a4("div", {
           class: `result ${result.value.ok ? "ok" : "bad"}`,
           role: "status",
           children: result.value.text
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("label", {
+        /* @__PURE__ */ a4("label", {
           class: "check",
           children: [
-            /* @__PURE__ */ u4("input", {
+            /* @__PURE__ */ a4("input", {
               type: "checkbox",
               checked: settings.autoSolve,
               onChange: (e) => store.patchSettings({ autoSolve: e.currentTarget.checked })
@@ -4615,28 +4671,28 @@
       if (rule)
         toast(`Removed ${pattern}`, "ok", { label: "Undo", run: () => store.saveSite(pattern, rule) });
     };
-    return /* @__PURE__ */ u4(M, {
+    return /* @__PURE__ */ a4($, {
       children: [
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "row wrap",
           children: [
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn primary",
               onClick: () => void configureCurrentPage(),
               children: [
-                /* @__PURE__ */ u4(Icon, {
+                /* @__PURE__ */ a4(Icon, {
                   name: "target"
                 }, undefined, false, undefined, this),
                 " Configure this page"
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn",
               onClick: () => editor.value = { pattern: location.hostname, rule: { captcha: "", input: "" }, fromSettings: true },
               children: [
-                /* @__PURE__ */ u4(Icon, {
+                /* @__PURE__ */ a4(Icon, {
                   name: "plus"
                 }, undefined, false, undefined, this),
                 " Add manually"
@@ -4644,21 +4700,21 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("section", {
+        /* @__PURE__ */ a4("section", {
           class: "group",
           "aria-labelledby": "ucs-presets",
           children: [
-            /* @__PURE__ */ u4("h3", {
+            /* @__PURE__ */ a4("h3", {
               id: "ucs-presets",
               class: "sub",
               children: "Image-grid captchas"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "row wrap",
               children: [
                 PRESETS.map((p) => {
                   const state = presetState(p, store.sites.value);
-                  return /* @__PURE__ */ u4("button", {
+                  return /* @__PURE__ */ a4("button", {
                     type: "button",
                     class: "btn sm",
                     disabled: state === "current",
@@ -4668,23 +4724,23 @@
                       toast(state === "outdated" ? `Updated ${p.label}` : `Added ${p.label}. Tick the checkbox yourself; the challenge is solved for you`);
                     },
                     children: [
-                      /* @__PURE__ */ u4(Icon, {
+                      /* @__PURE__ */ a4(Icon, {
                         name: state === "current" ? "check" : "plus"
                       }, undefined, false, undefined, this),
                       state === "outdated" ? `Update ${p.label}` : p.label,
-                      p.experimental && /* @__PURE__ */ u4("span", {
+                      p.experimental && /* @__PURE__ */ a4("span", {
                         class: "chip warn",
                         children: "beta"
                       }, undefined, false, undefined, this)
                     ]
                   }, p.id, true, undefined, this);
                 }),
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   class: "btn sm",
                   onClick: () => void configureGridPage(),
                   children: [
-                    /* @__PURE__ */ u4(Icon, {
+                    /* @__PURE__ */ a4(Icon, {
                       name: "target"
                     }, undefined, false, undefined, this),
                     " Other grid…"
@@ -4694,61 +4750,61 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("p", {
+        /* @__PURE__ */ a4("p", {
           class: "hint",
           children: "Solves distorted-text, math, image-grid and audio captchas. Not Turnstile, invisible reCAPTCHA scoring, sliders or puzzles."
         }, undefined, false, undefined, this),
-        sites.length === 0 ? /* @__PURE__ */ u4("p", {
+        sites.length === 0 ? /* @__PURE__ */ a4("p", {
           class: "empty",
           children: "No sites yet. For a text captcha, open its page and choose “Configure this page”. For reCAPTCHA, add it above."
-        }, undefined, false, undefined, this) : sites.map(([pattern, rule]) => /* @__PURE__ */ u4("div", {
+        }, undefined, false, undefined, this) : sites.map(([pattern, rule]) => /* @__PURE__ */ a4("div", {
           class: `site${rule.enabled ? "" : " off"}`,
           children: [
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "pat",
               children: [
                 pattern,
                 " ",
-                pattern === here && /* @__PURE__ */ u4("span", {
+                pattern === here && /* @__PURE__ */ a4("span", {
                   class: "chip ok",
                   children: "active here"
                 }, undefined, false, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "sel",
               children: [
                 rule.kind !== "grid" ? `${rule.captcha} → ${rule.input}` : rule.solveBy === "audio" ? `audio: ${rule.audioSource} → ${rule.audioInput}` : `grid: ${rule.captcha}${rule.tiles ? ` · tiles ${rule.tiles}` : ""}`,
                 rule.autoCheckbox && " · ticks the checkbox"
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4(StatsLine, {
+            /* @__PURE__ */ a4(StatsLine, {
               pattern
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "acts",
               children: [
-                /* @__PURE__ */ u4("input", {
+                /* @__PURE__ */ a4("input", {
                   type: "checkbox",
                   "aria-label": `Enable ${pattern}`,
                   checked: rule.enabled,
                   onChange: (e) => store.saveSite(pattern, { ...rule, enabled: e.currentTarget.checked })
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   class: "icon",
                   "aria-label": `Edit ${pattern}`,
                   onClick: () => editor.value = { original: pattern, pattern, rule, fromSettings: true },
-                  children: /* @__PURE__ */ u4(Icon, {
+                  children: /* @__PURE__ */ a4(Icon, {
                     name: "pencil"
                   }, undefined, false, undefined, this)
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   class: "icon",
                   "aria-label": `Remove ${pattern}`,
                   onClick: () => remove(pattern),
-                  children: /* @__PURE__ */ u4(Icon, {
+                  children: /* @__PURE__ */ a4(Icon, {
                     name: "trash"
                   }, undefined, false, undefined, this)
                 }, undefined, false, undefined, this)
@@ -4763,12 +4819,12 @@
     const perModel = store.stats.value[pattern];
     if (!perModel || !Object.keys(perModel).length)
       return null;
-    return /* @__PURE__ */ u4("div", {
+    return /* @__PURE__ */ a4("div", {
       class: "stats",
       children: [
-        Object.entries(perModel).map(([model, s]) => /* @__PURE__ */ u4("div", {
+        Object.entries(perModel).map(([model, s]) => /* @__PURE__ */ a4("div", {
           children: [
-            /* @__PURE__ */ u4("span", {
+            /* @__PURE__ */ a4("span", {
               class: "mono",
               children: model
             }, undefined, false, undefined, this),
@@ -4779,7 +4835,7 @@
             " answered · ",
             s.errors,
             " errors",
-            s.passes > 0 && /* @__PURE__ */ u4("span", {
+            s.passes > 0 && /* @__PURE__ */ a4("span", {
               title: "Checkbox turned green. Includes times Google passed you without a challenge",
               children: [
                 " ",
@@ -4788,7 +4844,7 @@
                 " passes"
               ]
             }, undefined, true, undefined, this),
-            s.answered > 0 && /* @__PURE__ */ u4(M, {
+            s.answered > 0 && /* @__PURE__ */ a4($, {
               children: [
                 " · ",
                 (s.ms / s.answered / 1000).toFixed(1),
@@ -4797,7 +4853,7 @@
             }, undefined, true, undefined, this)
           ]
         }, model, true, undefined, this)),
-        /* @__PURE__ */ u4("button", {
+        /* @__PURE__ */ a4("button", {
           type: "button",
           class: "link",
           onClick: () => store.resetStats(pattern),
@@ -4817,22 +4873,22 @@
         toast(e.message, "error");
       }
     };
-    return /* @__PURE__ */ u4(M, {
+    return /* @__PURE__ */ a4($, {
       children: [
-        /* @__PURE__ */ u4("p", {
+        /* @__PURE__ */ a4("p", {
           class: "hint",
           children: "Back up or share your site rules. API keys are never included in exports."
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "row",
           children: [
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn",
               onClick: () => exportSites(store),
               children: "Export rules"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn",
               onClick: () => void doImport(),
@@ -4840,44 +4896,44 @@
             }, undefined, false, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("p", {
+        /* @__PURE__ */ a4("p", {
           class: "hint",
           children: [
             "Shortcuts: ",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "Alt"
             }, undefined, false, undefined, this),
             "+",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "Shift"
             }, undefined, false, undefined, this),
             "+",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "S"
             }, undefined, false, undefined, this),
             " solve now · ",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "Alt"
             }, undefined, false, undefined, this),
             "+",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "Shift"
             }, undefined, false, undefined, this),
             "+",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "C"
             }, undefined, false, undefined, this),
             " ",
             "configure this page · ",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "Alt"
             }, undefined, false, undefined, this),
             "+",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "Shift"
             }, undefined, false, undefined, this),
             "+",
-            /* @__PURE__ */ u4("kbd", {
+            /* @__PURE__ */ a4("kbd", {
               children: "G"
             }, undefined, false, undefined, this),
             " configure an image grid (inside its frame)."
@@ -4894,21 +4950,21 @@
     try {
       const n = document.querySelectorAll(selector).length;
       if (many)
-        return /* @__PURE__ */ u4("span", {
+        return /* @__PURE__ */ a4("span", {
           class: `chip ${n ? "ok" : "warn"}`,
           children: n ? `${n} tiles` : "not on this page"
         }, undefined, false, undefined, this);
       if (n === 1)
-        return /* @__PURE__ */ u4("span", {
+        return /* @__PURE__ */ a4("span", {
           class: "chip ok",
           children: "1 match on this page"
         }, undefined, false, undefined, this);
       if (n === 0)
-        return /* @__PURE__ */ u4("span", {
+        return /* @__PURE__ */ a4("span", {
           class: "chip warn",
           children: "not on this page"
         }, undefined, false, undefined, this);
-      return /* @__PURE__ */ u4("span", {
+      return /* @__PURE__ */ a4("span", {
         class: "chip warn",
         children: [
           n,
@@ -4916,7 +4972,7 @@
         ]
       }, undefined, true, undefined, this);
     } catch {
-      return /* @__PURE__ */ u4("span", {
+      return /* @__PURE__ */ a4("span", {
         class: "chip bad",
         children: "invalid selector"
       }, undefined, false, undefined, this);
@@ -4927,15 +4983,16 @@
     const errors = useSignal({});
     const close = () => {
       const back = editor.value?.fromSettings;
+      errors.value = {};
       editor.value = null;
       if (back)
         settingsTab.value = "sites";
     };
-    return /* @__PURE__ */ u4(Modal, {
+    return /* @__PURE__ */ a4(Modal, {
       open: state !== null && !pickerView.value,
       title: state?.original ? "Edit site rule" : "New site rule",
       onClose: close,
-      children: state && /* @__PURE__ */ u4(EditorBody, {
+      children: state && /* @__PURE__ */ a4(EditorBody, {
         state,
         errors,
         close
@@ -4950,7 +5007,7 @@
     const { rule, pattern } = state;
     const set = (patch) => editor.value = { ...state, rule: { ...rule, ...patch } };
     const setPattern = (p) => editor.value = { ...state, pattern: p };
-    const err = (k) => errors.value[k] && /* @__PURE__ */ u4("p", {
+    const err = (k) => errors.value[k] && /* @__PURE__ */ a4("p", {
       class: "err",
       children: errors.value[k]
     }, undefined, false, undefined, this);
@@ -4972,10 +5029,10 @@
       toast(matchesHere ? "Saved. Active on this page" : "Saved");
       close();
     };
-    const selectorField = (key, label, help) => /* @__PURE__ */ u4("div", {
+    const selectorField = (key, label, help) => /* @__PURE__ */ a4("div", {
       class: "field",
       children: [
-        /* @__PURE__ */ u4("label", {
+        /* @__PURE__ */ a4("label", {
           for: `ucs-${key}`,
           children: [
             label,
@@ -4983,10 +5040,10 @@
             matchChip(rule[key], key === "tiles")
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "row",
           children: [
-            /* @__PURE__ */ u4("input", {
+            /* @__PURE__ */ a4("input", {
               id: `ucs-${key}`,
               class: "grow mono",
               type: "text",
@@ -4994,12 +5051,12 @@
               value: rule[key] ?? "",
               onInput: (e) => set({ [key]: e.currentTarget.value })
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn sm",
               onClick: () => void repick(key),
               children: [
-                /* @__PURE__ */ u4(Icon, {
+                /* @__PURE__ */ a4(Icon, {
                   name: "target",
                   size: 14
                 }, undefined, false, undefined, this),
@@ -5008,7 +5065,7 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        help && /* @__PURE__ */ u4("p", {
+        help && /* @__PURE__ */ a4("p", {
           class: "hint",
           children: help
         }, undefined, false, undefined, this),
@@ -5019,23 +5076,23 @@
     const kind = rule.kind ?? "text";
     const grid = kind === "grid";
     const audio = grid && rule.solveBy === "audio";
-    return /* @__PURE__ */ u4("div", {
+    return /* @__PURE__ */ a4("div", {
       class: "body",
       children: [
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "field",
           children: [
-            /* @__PURE__ */ u4("label", {
+            /* @__PURE__ */ a4("label", {
               for: "ucs-pattern",
               children: [
                 "Applies to ",
-                matchesHere && /* @__PURE__ */ u4("span", {
+                matchesHere && /* @__PURE__ */ a4("span", {
                   class: "chip ok",
                   children: "this page"
                 }, undefined, false, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("input", {
+            /* @__PURE__ */ a4("input", {
               id: "ucs-pattern",
               class: "mono",
               type: "text",
@@ -5043,20 +5100,20 @@
               value: pattern,
               onInput: (e) => setPattern(e.currentTarget.value)
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "chips",
               children: [
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   onClick: () => setPattern(location.hostname),
                   children: "Whole site"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   onClick: () => setPattern(`${location.hostname}${location.pathname}`),
                   children: "This page only"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("button", {
+                /* @__PURE__ */ a4("button", {
                   type: "button",
                   onClick: () => setPattern(`*.${location.hostname.replace(/^www\./, "")}`),
                   children: "All subdomains"
@@ -5066,27 +5123,27 @@
             err("pattern")
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "field",
           children: [
-            /* @__PURE__ */ u4("label", {
+            /* @__PURE__ */ a4("label", {
               for: "ucs-kind",
               children: "Captcha type"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("select", {
+            /* @__PURE__ */ a4("select", {
               id: "ucs-kind",
               value: kind,
               onChange: (e) => set({ kind: e.currentTarget.value }),
               children: [
-                /* @__PURE__ */ u4("option", {
+                /* @__PURE__ */ a4("option", {
                   value: "text",
                   children: "Distorted text"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("option", {
+                /* @__PURE__ */ a4("option", {
                   value: "math",
                   children: "Arithmetic (3 + 4)"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("option", {
+                /* @__PURE__ */ a4("option", {
                   value: "grid",
                   children: "Image grid (click the matching tiles)"
                 }, undefined, false, undefined, this)
@@ -5094,31 +5151,31 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        grid ? /* @__PURE__ */ u4(M, {
+        grid ? /* @__PURE__ */ a4($, {
           children: [
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "field",
               children: [
-                /* @__PURE__ */ u4("label", {
+                /* @__PURE__ */ a4("label", {
                   for: "ucs-solveby",
                   children: "Solve by"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("select", {
+                /* @__PURE__ */ a4("select", {
                   id: "ucs-solveby",
                   value: audio ? "audio" : "image",
                   onChange: (e) => set({ solveBy: e.currentTarget.value }),
                   children: [
-                    /* @__PURE__ */ u4("option", {
+                    /* @__PURE__ */ a4("option", {
                       value: "image",
                       children: "Pictures: click the matching tiles"
                     }, undefined, false, undefined, this),
-                    /* @__PURE__ */ u4("option", {
+                    /* @__PURE__ */ a4("option", {
                       value: "audio",
                       children: "Audio: switch to the audio version, transcribe, type"
                     }, undefined, false, undefined, this)
                   ]
                 }, undefined, true, undefined, this),
-                /* @__PURE__ */ u4("p", {
+                /* @__PURE__ */ a4("p", {
                   class: "hint",
                   children: "Your choice per site; the widget has a one-click switch too."
                 }, undefined, false, undefined, this)
@@ -5126,10 +5183,10 @@
             }, undefined, true, undefined, this),
             selectorField("captcha", "Grid image", "The picture sent to the model, with tile numbers drawn on."),
             selectorField("tiles", "Tiles (optional)", 'Pick one tile; it widens to all of them. Needed for "click until none left" grids. Empty = click by position.'),
-            /* @__PURE__ */ u4("label", {
+            /* @__PURE__ */ a4("label", {
               class: "check",
               children: [
-                /* @__PURE__ */ u4("input", {
+                /* @__PURE__ */ a4("input", {
                   type: "checkbox",
                   checked: rule.compose ?? false,
                   onChange: (e) => set({ compose: e.currentTarget.checked })
@@ -5139,13 +5196,13 @@
             }, undefined, true, undefined, this),
             selectorField("instruction", "Challenge text", 'The "Select all images with…" text. Or put it in the hint.'),
             selectorField("submit", "Verify / Next button (optional)", "Clicked after the tiles or the typed audio answer. Leave empty to press it yourself."),
-            /* @__PURE__ */ u4("details", {
+            /* @__PURE__ */ a4("details", {
               open: audio,
               children: [
-                /* @__PURE__ */ u4("summary", {
+                /* @__PURE__ */ a4("summary", {
                   children: "Audio version"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("div", {
+                /* @__PURE__ */ a4("div", {
                   class: "body",
                   style: { padding: 0 },
                   children: [
@@ -5157,21 +5214,21 @@
                 }, undefined, true, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("details", {
+            /* @__PURE__ */ a4("details", {
               open: Boolean(rule.autoCheckbox),
               children: [
-                /* @__PURE__ */ u4("summary", {
+                /* @__PURE__ */ a4("summary", {
                   children: `"I'm not a robot" checkbox`
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("div", {
+                /* @__PURE__ */ a4("div", {
                   class: "body",
                   style: { padding: 0 },
                   children: [
                     selectorField("checkbox", "Checkbox", "Used to count passes (it turns green). Lives in its own frame."),
-                    /* @__PURE__ */ u4("label", {
+                    /* @__PURE__ */ a4("label", {
                       class: "check",
                       children: [
-                        /* @__PURE__ */ u4("input", {
+                        /* @__PURE__ */ a4("input", {
                           type: "checkbox",
                           checked: rule.autoCheckbox ?? false,
                           disabled: !rule.checkbox,
@@ -5180,7 +5237,7 @@
                         "Tick it for me"
                       ]
                     }, undefined, true, undefined, this),
-                    /* @__PURE__ */ u4("p", {
+                    /* @__PURE__ */ a4("p", {
                       class: "hint",
                       children: "Waits until the checkbox is on screen in a visible tab, pauses 1–2.5 s, then moves to it along a curve and presses. The click is still synthetic, so the site may serve more challenges than when you tick it yourself."
                     }, undefined, false, undefined, this)
@@ -5188,16 +5245,16 @@
                 }, undefined, true, undefined, this)
               ]
             }, undefined, true, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "grid2",
-              children: /* @__PURE__ */ u4("div", {
+              children: /* @__PURE__ */ a4("div", {
                 class: "field",
                 children: [
-                  /* @__PURE__ */ u4("label", {
+                  /* @__PURE__ */ a4("label", {
                     for: "ucs-grid",
                     children: "Tiles per side (0 = auto)"
                   }, undefined, false, undefined, this),
-                  /* @__PURE__ */ u4("input", {
+                  /* @__PURE__ */ a4("input", {
                     id: "ucs-grid",
                     type: "number",
                     min: 0,
@@ -5209,14 +5266,14 @@
               }, undefined, true, undefined, this)
             }, undefined, false, undefined, this),
             err("gridSize"),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "field",
               children: [
-                /* @__PURE__ */ u4("label", {
+                /* @__PURE__ */ a4("label", {
                   for: "ucs-hint",
                   children: "Extra hint for the model"
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ u4("input", {
+                /* @__PURE__ */ a4("input", {
                   id: "ucs-hint",
                   type: "text",
                   maxLength: 200,
@@ -5227,17 +5284,17 @@
               ]
             }, undefined, true, undefined, this)
           ]
-        }, undefined, true, undefined, this) : /* @__PURE__ */ u4(M, {
+        }, undefined, true, undefined, this) : /* @__PURE__ */ a4($, {
           children: [
             selectorField("captcha", "Captcha image"),
             selectorField("input", "Answer box"),
             selectorField("submit", "Submit button (optional)", "Clicked after a successful fill. Leave empty to submit yourself.")
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("label", {
+        /* @__PURE__ */ a4("label", {
           class: "check",
           children: [
-            /* @__PURE__ */ u4("input", {
+            /* @__PURE__ */ a4("input", {
               type: "checkbox",
               checked: rule.auto ?? true,
               onChange: (e) => set({ auto: e.currentTarget.checked })
@@ -5245,43 +5302,43 @@
             "Solve automatically on this site"
           ]
         }, undefined, true, undefined, this),
-        !grid && /* @__PURE__ */ u4("details", {
+        !grid && /* @__PURE__ */ a4("details", {
           children: [
-            /* @__PURE__ */ u4("summary", {
+            /* @__PURE__ */ a4("summary", {
               children: "Advanced: accuracy tuning"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("div", {
+            /* @__PURE__ */ a4("div", {
               class: "body",
               style: { padding: 0 },
               children: [
-                /* @__PURE__ */ u4("div", {
+                /* @__PURE__ */ a4("div", {
                   class: "grid2",
                   children: [
-                    /* @__PURE__ */ u4("div", {
+                    /* @__PURE__ */ a4("div", {
                       class: "field",
                       children: [
-                        /* @__PURE__ */ u4("label", {
+                        /* @__PURE__ */ a4("label", {
                           for: "ucs-charset",
                           children: "Characters"
                         }, undefined, false, undefined, this),
-                        /* @__PURE__ */ u4("select", {
+                        /* @__PURE__ */ a4("select", {
                           id: "ucs-charset",
                           value: rule.charset ?? "alnum",
                           onChange: (e) => set({ charset: e.currentTarget.value }),
                           children: [
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "alnum",
                               children: "Letters + digits"
                             }, undefined, false, undefined, this),
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "alpha",
                               children: "Letters only"
                             }, undefined, false, undefined, this),
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "digits",
                               children: "Digits only"
                             }, undefined, false, undefined, this),
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "any",
                               children: "Anything"
                             }, undefined, false, undefined, this)
@@ -5289,27 +5346,27 @@
                         }, undefined, true, undefined, this)
                       ]
                     }, undefined, true, undefined, this),
-                    /* @__PURE__ */ u4("div", {
+                    /* @__PURE__ */ a4("div", {
                       class: "field",
                       children: [
-                        /* @__PURE__ */ u4("label", {
+                        /* @__PURE__ */ a4("label", {
                           for: "ucs-case",
                           children: "Letter case"
                         }, undefined, false, undefined, this),
-                        /* @__PURE__ */ u4("select", {
+                        /* @__PURE__ */ a4("select", {
                           id: "ucs-case",
                           value: rule.caseMode ?? "keep",
                           onChange: (e) => set({ caseMode: e.currentTarget.value }),
                           children: [
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "keep",
                               children: "As read"
                             }, undefined, false, undefined, this),
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "upper",
                               children: "UPPERCASE"
                             }, undefined, false, undefined, this),
-                            /* @__PURE__ */ u4("option", {
+                            /* @__PURE__ */ a4("option", {
                               value: "lower",
                               children: "lowercase"
                             }, undefined, false, undefined, this)
@@ -5317,17 +5374,17 @@
                         }, undefined, true, undefined, this)
                       ]
                     }, undefined, true, undefined, this),
-                    /* @__PURE__ */ u4("div", {
+                    /* @__PURE__ */ a4("div", {
                       class: "field",
                       children: [
-                        /* @__PURE__ */ u4("label", {
+                        /* @__PURE__ */ a4("label", {
                           for: "ucs-min",
                           children: "Length (min – max, 0 = any)"
                         }, undefined, false, undefined, this),
-                        /* @__PURE__ */ u4("div", {
+                        /* @__PURE__ */ a4("div", {
                           class: "row",
                           children: [
-                            /* @__PURE__ */ u4("input", {
+                            /* @__PURE__ */ a4("input", {
                               id: "ucs-min",
                               type: "number",
                               min: 1,
@@ -5335,7 +5392,7 @@
                               value: rule.minLength ?? 3,
                               onInput: (e) => set({ minLength: n(e.currentTarget.value) })
                             }, undefined, false, undefined, this),
-                            /* @__PURE__ */ u4("input", {
+                            /* @__PURE__ */ a4("input", {
                               "aria-label": "Maximum length",
                               type: "number",
                               min: 0,
@@ -5351,14 +5408,14 @@
                 }, undefined, true, undefined, this),
                 err("minLength"),
                 err("maxLength"),
-                /* @__PURE__ */ u4("div", {
+                /* @__PURE__ */ a4("div", {
                   class: "field",
                   children: [
-                    /* @__PURE__ */ u4("label", {
+                    /* @__PURE__ */ a4("label", {
                       for: "ucs-hint",
                       children: "Extra hint for the model"
                     }, undefined, false, undefined, this),
-                    /* @__PURE__ */ u4("input", {
+                    /* @__PURE__ */ a4("input", {
                       id: "ucs-hint",
                       type: "text",
                       maxLength: 200,
@@ -5372,16 +5429,16 @@
             }, undefined, true, undefined, this)
           ]
         }, undefined, true, undefined, this),
-        /* @__PURE__ */ u4("div", {
+        /* @__PURE__ */ a4("div", {
           class: "footer",
           children: [
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn",
               onClick: close,
               children: "Cancel"
             }, undefined, false, undefined, this),
-            /* @__PURE__ */ u4("button", {
+            /* @__PURE__ */ a4("button", {
               type: "button",
               class: "btn primary",
               onClick: save,
@@ -5447,7 +5504,6 @@ a { color: var(--accent); }
 .btn:hover { background: var(--bg-sub); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn.primary:hover { filter: brightness(1.08); }
-.btn.danger { color: var(--err); }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
 .icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg-dim); }
@@ -5467,7 +5523,7 @@ dialog.modal::backdrop { background: rgb(0 0 0 / .4); backdrop-filter: blur(2px)
 
 /* ── Forms ────────────────────────────── */
 .field { display: flex; flex-direction: column; gap: 5px; }
-.field > label, .label { font-size: 12px; font-weight: 500; color: var(--fg-dim); }
+.field > label { font-size: 12px; font-weight: 500; color: var(--fg-dim); }
 .row { display: flex; gap: 8px; align-items: center; }
 .row > .grow { flex: 1; min-width: 0; }
 .row.wrap { flex-wrap: wrap; }
@@ -5512,6 +5568,7 @@ details[open] summary { margin-bottom: 10px; }
 .toasts:not(:popover-open) { display: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(92vw, 380px); padding: 9px 14px; border-radius: 10px; background: #1c1917; color: #fafaf9; box-shadow: var(--shadow); }
 .toast.error { background: var(--err); color: #fff; }
+/* biome-ignore lint/style/noDescendingSpecificity: never matches the same element as \`.chips button:hover\` */
 .toast button { border: 0; background: none; color: #93c5fd; font-weight: 600; padding: 0; }
 
 .stats { font-size: 11.5px; color: var(--fg-dim); display: grid; gap: 2px; grid-column: 1 / -1; }
@@ -5522,12 +5579,12 @@ details[open] summary { margin-bottom: 10px; }
   // src/ui/widget.tsx
   var clamp = (n, lo, hi) => Math.max(lo, Math.min(n, Math.max(lo, hi)));
   function Widget() {
-    const ref = T2(null);
-    const drag = T2(null);
+    const ref = _2(null);
+    const drag = _2(null);
     const match = controller.match.value;
     const ui = store.widgetUi(IN_FRAME);
     const hidden = !match || IN_FRAME && !controller.present.value;
-    F2(() => {
+    d2(() => {
       const el = ref.current;
       if (!el || ui.x === undefined)
         return;
@@ -5549,12 +5606,14 @@ details[open] summary { margin-bottom: 10px; }
       const solveBy = rule.solveBy === "audio" ? "image" : "audio";
       store.saveSite(match.pattern, { ...rule, solveBy });
       toast(solveBy === "audio" ? "Audio mode: the clip is transcribed and typed" : "Picture mode: tiles are clicked");
+      if (rule.auto && store.settings.value.autoSolve)
+        controller.solve("manual");
     };
     const onDown = (e) => {
       const r = ref.current?.getBoundingClientRect();
       if (!r)
         return;
-      drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+      drag.current = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
       e.currentTarget.setPointerCapture(e.pointerId);
     };
     const onMove = (e) => {
@@ -5562,7 +5621,9 @@ details[open] summary { margin-bottom: 10px; }
       const d = drag.current;
       if (!el || !d)
         return;
-      d.moved ||= Math.hypot(e.movementX, e.movementY) > 0;
+      d.moved ||= Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4;
+      if (!d.moved)
+        return;
       const x = clamp(e.clientX - d.dx, 4, innerWidth - el.offsetWidth - 4);
       const y = clamp(e.clientY - d.dy, 4, innerHeight - el.offsetHeight - 4);
       Object.assign(el.style, { left: `${x}px`, top: `${y}px`, right: "auto", bottom: "auto" });
@@ -5587,19 +5648,20 @@ details[open] summary { margin-bottom: 10px; }
       right: "auto",
       bottom: "auto"
     } : undefined;
-    const grip = /* @__PURE__ */ u4("button", {
+    const grip = /* @__PURE__ */ a4("button", {
       type: "button",
       class: "grip",
       "aria-label": ui.minimized ? `Captcha solver: ${st.text}. Click to expand` : "Drag to move",
       onPointerDown: onDown,
       onPointerMove: onMove,
       onPointerUp: onUp,
-      children: /* @__PURE__ */ u4("span", {
+      onClick: (e) => e.detail === 0 && ui.minimized && patchUi({ minimized: false }),
+      children: /* @__PURE__ */ a4("span", {
         class: "dot"
       }, undefined, false, undefined, this)
     }, undefined, false, undefined, this);
     if (ui.minimized) {
-      return /* @__PURE__ */ u4("div", {
+      return /* @__PURE__ */ a4("div", {
         ref,
         class: `widget min${IN_FRAME ? " framed" : ""}`,
         "data-phase": st.phase,
@@ -5607,84 +5669,84 @@ details[open] summary { margin-bottom: 10px; }
         children: grip
       }, undefined, false, undefined, this);
     }
-    return /* @__PURE__ */ u4("div", {
+    return /* @__PURE__ */ a4("div", {
       ref,
       class: `widget${IN_FRAME ? " framed" : ""}`,
       "data-phase": disabled ? "idle" : st.phase,
       style: pos,
       children: [
         grip,
-        disabled ? /* @__PURE__ */ u4("span", {
+        disabled ? /* @__PURE__ */ a4("span", {
           class: "status",
           children: "Off on this site"
-        }, undefined, false, undefined, this) : st.phase === "solved" ? /* @__PURE__ */ u4("button", {
+        }, undefined, false, undefined, this) : st.phase === "solved" ? /* @__PURE__ */ a4("button", {
           type: "button",
           class: "status answer",
           title: "Click to copy",
           onClick: copy,
           children: [
             st.answer,
-            /* @__PURE__ */ u4("small", {
+            /* @__PURE__ */ a4("small", {
               children: [
                 st.ms,
                 " ms"
               ]
             }, undefined, true, undefined, this),
-            st.warning && /* @__PURE__ */ u4("span", {
+            st.warning && /* @__PURE__ */ a4("span", {
               class: "warn",
               title: st.warning,
               children: "⚠"
             }, undefined, false, undefined, this)
           ]
-        }, undefined, true, undefined, this) : /* @__PURE__ */ u4("span", {
+        }, undefined, true, undefined, this) : /* @__PURE__ */ a4("span", {
           class: "status",
           role: "status",
           "aria-live": "polite",
           title: st.text,
           children: st.text
         }, undefined, false, undefined, this),
-        disabled ? /* @__PURE__ */ u4("button", {
+        disabled ? /* @__PURE__ */ a4("button", {
           type: "button",
           class: "btn sm",
           onClick: () => store.saveSite(match.pattern, { ...rule, enabled: true }),
           children: "Enable"
-        }, undefined, false, undefined, this) : st.action === "settings" ? /* @__PURE__ */ u4("button", {
+        }, undefined, false, undefined, this) : st.action === "settings" ? /* @__PURE__ */ a4("button", {
           type: "button",
           class: "btn primary sm",
           onClick: () => settingsTab.value = "provider",
           children: "Fix"
-        }, undefined, false, undefined, this) : /* @__PURE__ */ u4("button", {
+        }, undefined, false, undefined, this) : /* @__PURE__ */ a4("button", {
           type: "button",
           class: "btn primary sm",
           disabled: st.phase === "solving",
           onClick: () => void controller.solve("manual"),
           children: st.phase === "error" || st.phase === "paused" ? "Retry" : "Solve"
         }, undefined, false, undefined, this),
-        canSwitch && !disabled && /* @__PURE__ */ u4("button", {
+        canSwitch && !disabled && /* @__PURE__ */ a4("button", {
           type: "button",
           class: "icon",
           "aria-label": rule.solveBy === "audio" ? "Switch to solving by pictures" : "Switch to solving by audio",
           title: rule.solveBy === "audio" ? "Solving by audio. Click for pictures" : "Solving by pictures. Click for audio",
           onClick: switchMode,
-          children: /* @__PURE__ */ u4(Icon, {
+          children: /* @__PURE__ */ a4(Icon, {
             name: rule.solveBy === "audio" ? "audio" : "image"
           }, undefined, false, undefined, this)
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("button", {
+        /* @__PURE__ */ a4("button", {
           type: "button",
           class: "icon",
           "aria-label": "Settings",
           onClick: () => settingsTab.value = "sites",
-          children: /* @__PURE__ */ u4(Icon, {
+          children: /* @__PURE__ */ a4(Icon, {
             name: "sliders"
           }, undefined, false, undefined, this)
         }, undefined, false, undefined, this),
-        /* @__PURE__ */ u4("button", {
+        /* @__PURE__ */ a4("button", {
           type: "button",
           class: "icon",
           "aria-label": "Minimize",
           onClick: () => patchUi({ minimized: true }),
-          children: /* @__PURE__ */ u4(Icon, {
+          children: /* @__PURE__ */ a4(Icon, {
             name: "minus"
           }, undefined, false, undefined, this)
         }, undefined, false, undefined, this)
@@ -5695,13 +5757,13 @@ details[open] summary { margin-bottom: 10px; }
   // src/ui/mount.tsx
   var mounted = false;
   function App() {
-    return /* @__PURE__ */ u4(M, {
+    return /* @__PURE__ */ a4($, {
       children: [
-        /* @__PURE__ */ u4(Widget, {}, undefined, false, undefined, this),
-        /* @__PURE__ */ u4(SettingsDialog, {}, undefined, false, undefined, this),
-        /* @__PURE__ */ u4(SiteEditorDialog, {}, undefined, false, undefined, this),
-        /* @__PURE__ */ u4(PickerOverlay, {}, undefined, false, undefined, this),
-        /* @__PURE__ */ u4(Toasts, {}, undefined, false, undefined, this)
+        /* @__PURE__ */ a4(Widget, {}, undefined, false, undefined, this),
+        /* @__PURE__ */ a4(SettingsDialog, {}, undefined, false, undefined, this),
+        /* @__PURE__ */ a4(SiteEditorDialog, {}, undefined, false, undefined, this),
+        /* @__PURE__ */ a4(PickerOverlay, {}, undefined, false, undefined, this),
+        /* @__PURE__ */ a4(Toasts, {}, undefined, false, undefined, this)
       ]
     }, undefined, true, undefined, this);
   }
@@ -5710,7 +5772,7 @@ details[open] summary { margin-bottom: 10px; }
       return;
     mounted = true;
     const host = document.createElement(UI_HOST_TAG);
-    const root = host.attachShadow({ mode: "open" });
+    const root = host.attachShadow({ mode: "closed" });
     try {
       const sheet = new CSSStyleSheet;
       sheet.replaceSync(styles_default);
@@ -5719,7 +5781,7 @@ details[open] summary { margin-bottom: 10px; }
       root.append(Object.assign(document.createElement("style"), { textContent: styles_default }));
     }
     document.documentElement.append(host);
-    G(/* @__PURE__ */ u4(App, {}, undefined, false, undefined, this), root);
+    J(/* @__PURE__ */ a4(App, {}, undefined, false, undefined, this), root);
   }
 
   // src/main.ts
@@ -5751,7 +5813,7 @@ details[open] summary { margin-bottom: 10px; }
       GM_addValueChangeListener(key, (_name, _old, _new, remote) => remote && store.reload());
     }
     window.addEventListener("keydown", (e) => {
-      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey)
+      if (!e.isTrusted || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey)
         return;
       if (e.code === "KeyS")
         open(solveNow)();
@@ -5763,7 +5825,7 @@ details[open] summary { margin-bottom: 10px; }
         return;
       e.preventDefault();
     });
-    j2(() => {
+    x3(() => {
       if (controller.match.value && (!IN_FRAME || controller.present.value))
         mountUI();
     });

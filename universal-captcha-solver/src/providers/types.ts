@@ -1,5 +1,4 @@
 import type { ProviderId } from '../config/schema.ts';
-import type { Http } from '../net/http.ts';
 
 export interface ProviderConfig {
   apiKey: string;
@@ -39,5 +38,3 @@ export interface Provider {
   transcribe(cfg: ProviderConfig, input: TranscribeInput): Promise<string>;
   listModels(cfg: ProviderConfig, signal?: AbortSignal): Promise<string[]>;
 }
-
-export type ProviderFactory = (http?: Http) => Provider;

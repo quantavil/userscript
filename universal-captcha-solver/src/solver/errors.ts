@@ -1,4 +1,5 @@
-import { HttpError, isAbort } from '../net/http.ts';
+import { HttpError } from '../net/http.ts';
+import { abortError, isAbort } from '../util.ts';
 import { AnswerError } from './answer.ts';
 
 /** Maps low-level failures to messages a user can act on. */
@@ -30,16 +31,16 @@ const retryable = (e: unknown) => e instanceof HttpError && (e.status === 0 || e
 /** Abortable delay. */
 export const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(t);
-        reject(new DOMException('Aborted', 'AbortError'));
-      },
-      { once: true },
-    );
+    if (signal?.aborted) return reject(abortError());
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(abortError());
+    };
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort); // one signal outlives hundreds of pacing delays
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 
 /** Retries transient failures (network, 429, 5xx) with capped exponential backoff. */

@@ -1,18 +1,22 @@
-// Universal Captcha Solver 2.5.0. Copyright (C) quantavil.
+// Universal Captcha Solver 2.6.0. Copyright (C) quantavil.
 // Licensed under GPL-3.0-or-later: https://github.com/quantavil/userscript/blob/main/universal-captcha-solver/LICENSE
 // This program comes with ABSOLUTELY NO WARRANTY.
 (() => {
+  // src/util.ts
+  function toBase64(bytes) {
+    let bin = "";
+    for (let i = 0;i < bytes.length; i += 32768)
+      bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return btoa(bin);
+  }
+
   // src/ext/api.ts
-  var g = globalThis;
-  var ext = g.browser ?? g.chrome;
+  var ext = globalThis.browser;
   var HTTP_PORT = "ucs-http";
   var MENU_MESSAGE = "ucs-menu";
   async function toWire(blob, name) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    let bin = "";
-    for (let i = 0;i < bytes.length; i += 32768)
-      bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return { b64: btoa(bin), type: blob.type, name };
+    return { b64: toBase64(bytes), type: blob.type, name };
   }
   function fromWire(f) {
     const bin = atob(f.b64);
@@ -118,26 +122,26 @@
       }
     };
   }
-  var g2 = globalThis;
-  g2.GM_getValue = (key, fallback) => cache.has(key) ? structuredClone(cache.get(key)) : fallback;
-  g2.GM_setValue = (key, value) => {
+  var g = globalThis;
+  g.GM_getValue = (key, fallback) => cache.has(key) ? structuredClone(cache.get(key)) : fallback;
+  g.GM_setValue = (key, value) => {
     const plain = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
     cache.set(key, plain);
     ext.storage.local.set({ [key]: plain });
   };
-  g2.GM_listValues = () => [...cache.keys()];
-  g2.GM_addValueChangeListener = (key, fn) => {
+  g.GM_listValues = () => [...cache.keys()];
+  g.GM_addValueChangeListener = (key, fn) => {
     const set = listeners.get(key) ?? new Set;
     set.add(fn);
     listeners.set(key, set);
     return 0;
   };
-  g2.GM_registerMenuCommand = (name, fn, accessKey) => {
+  g.GM_registerMenuCommand = (name, fn, accessKey) => {
     commands.set(accessKey ?? name, fn);
     return accessKey ?? name;
   };
-  g2.GM_xmlhttpRequest = xhr;
-  g2.__ucsReady = ready;
+  g.GM_xmlhttpRequest = xhr;
+  g.__ucsReady = ready;
   ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     const m = msg;
     if (m?.type !== MENU_MESSAGE)

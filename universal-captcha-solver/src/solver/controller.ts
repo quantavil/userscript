@@ -7,8 +7,8 @@ import { clickElement, fillInput, isTextField } from '../dom/fill.ts';
 import { tileSignature } from '../dom/tiles.ts';
 import { elementSignature, onUrlChange, type Watch, watchCaptcha } from '../dom/watch.ts';
 import { captureAudio, captureImage, captureTiles } from '../image/capture.ts';
-import { isAbort } from '../net/http.ts';
 import type { Provider, ProviderConfig } from '../providers/index.ts';
+import { abortError, isAbort } from '../util.ts';
 import { buildPrompt, normalizeAnswer } from './answer.ts';
 import { explainError, withRetry } from './errors.ts';
 import { RateGuard } from './guard.ts';
@@ -76,7 +76,7 @@ export interface ControllerDeps {
 
 /** Grid challenges chain rounds ("Next", or a fresh grid after a miss). Give up after this many. */
 export const MAX_GRID_ROUNDS = 3;
-/** A round starting longer than this after the previous one is a new challenge, not a follow-up. */
+/** A round starting longer than this after the previous one ended is a new challenge, not a follow-up. */
 const ROUND_GAP_MS = 30_000;
 
 const humanDelay = () => 180 + Math.random() * 220;
@@ -84,9 +84,14 @@ const isGrid = (rule: SiteRule) => rule.kind === 'grid';
 const isChecked = (el: Element) =>
   el.getAttribute('aria-checked') === 'true' || (el instanceof HTMLInputElement && el.checked);
 
-/** What the watcher looks for: the grid, or (in audio mode) the audio version of the challenge too. */
+/**
+ * What the watcher looks for. A grid rule that can move between the two versions of a challenge
+ * watches both, so the widget stays on screen in whichever one is showing.
+ */
 const watchSelector = (rule: SiteRule) =>
-  isGrid(rule) && rule.solveBy === 'audio' && rule.audioSource ? `${rule.captcha}, ${rule.audioSource}` : rule.captcha;
+  isGrid(rule) && rule.audioSource && (rule.solveBy === 'audio' || rule.imageButton)
+    ? `${rule.captcha}, ${rule.audioSource}`
+    : rule.captcha;
 
 /** Fingerprint of the whole challenge; a new one means a new round worth solving. */
 function challengeSignature(rule: SiteRule): string {
@@ -225,7 +230,10 @@ export function createController({
     } finally {
       if (id === runId) {
         busy = false;
-        if (grid) lastSolved = challengeSignature(rule);
+        if (grid) {
+          lastSolved = challengeSignature(rule);
+          lastRound = now(); // a slow run must not make the next round look like a new challenge
+        }
       }
     }
   }
@@ -238,7 +246,7 @@ export function createController({
     const raw = await withRetry(() => provider.complete(cfg, { image, prompt: buildPrompt(rule), signal }), {
       signal,
     });
-    if (!ctx.current()) throw new DOMException('Superseded', 'AbortError');
+    if (!ctx.current()) throw abortError();
     const answer = normalizeAnswer(raw, rule);
     const input = document.querySelector(rule.input);
     if (!isTextField(input)) throw new Error('Answer field not found');
@@ -326,6 +334,8 @@ export function createController({
           set({ phase: 'idle', text: 'Waiting for captcha…' });
           return;
         }
+        // In picture mode the audio version is left alone: the user may have opened it to listen.
+        if (isGrid(rule) && rule.solveBy !== 'audio' && !document.querySelector(rule.captcha)) return;
         if (match.value?.rule.auto && store.settings.value.autoSolve) void solve('auto');
       },
       120,
@@ -357,4 +367,3 @@ export function createController({
     },
   };
 }
-export type Controller = ReturnType<typeof createController>;

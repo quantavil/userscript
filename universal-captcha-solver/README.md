@@ -2,7 +2,7 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-quantavil%2Fuserscript-181717?logo=github&logoColor=white)](https://github.com/quantavil/userscript)
 
-Solves text, math, image-grid and audio captchas on any site using AI vision and speech-to-text models. Supports any AI vision endpoint (Google Gemini, Groq, OpenRouter, OpenAI, Ollama, LM Studio, or local OpenAI-compatible APIs).
+Solves text, math, image-grid and audio captchas with AI vision and speech-to-text models: Google Gemini, Groq, OpenRouter, or any OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, …). You set it up per site, and the accuracy is that of the model you pick.
 
 > [!IMPORTANT]
 > **Scope**
@@ -12,7 +12,7 @@ Solves text, math, image-grid and audio captchas on any site using AI vision and
 > - ❌ Token / behavioural captchas: Cloudflare Turnstile, reCAPTCHA v3, invisible scoring
 > - ❌ GeeTest sliders, rotation and jigsaw puzzles; Arkose / FunCAPTCHA; hCaptcha's non-grid challenges (click a point, drag)
 >
-> **Honestly:** every click and keystroke is a synthetic DOM event (a userscript cannot move the real mouse), so `isTrusted` is false. The human-like pacing (curved cursor path, press hold, uneven typing) removes the obvious tells, not that one. Sites may still reject a correct answer, or refuse audio, based on their own risk score.
+> **Honestly:** every click and keystroke is a synthetic DOM event (a userscript cannot move the real mouse), so `isTrusted` is false. The pacing (curved cursor path, press hold, uneven typing) does not change that, and other signs of scripting remain. Sites may still reject a correct answer, or refuse audio, based on their own risk score.
 
 ## Install
 **Userscript** (any browser): install Tampermonkey or Violentmonkey, then open `dist/universal-solver.user.js` (raw) and confirm. Updates arrive automatically from `main`.
@@ -42,7 +42,7 @@ Settings → **Sites** → **reCAPTCHA v2**. Then on any site:
 Already added the preset in 2.2? The button now reads **Update reCAPTCHA v2**; your on/off, auto, audio and auto-tick choices are kept.
 
 ### hCaptcha grid (experimental)
-Settings → **Sites** → **hCaptcha grid (experimental)**. Each hCaptcha tile is a separate picture, so the grid is built from the tiles on screen. Its selectors are not verified against the live widget; if it says "Found 0 tiles" or "No challenge text", re-pick them in the editor. Only the 3x3 "click each image containing…" type is handled.
+Settings → **Sites** → **hCaptcha** (marked *beta*). Each hCaptcha tile is a separate picture, so the grid is built from the tiles on screen. Its selectors are not verified against the live widget; if it says "Found 0 tiles" or "No challenge text", re-pick them in the editor. Only the 3x3 "click each image containing…" type is handled.
 
 ### Other image grids (iframes)
 The script runs in frames too (no `@noframes`). Frames register **no menu entries** and show the widget (minimised, top-right, with its own position) only once the captcha is present. Set up from inside the frame: click its header text once so the frame has focus, press **`Alt+Shift+G`**, then click the grid image (or the box holding the tiles) → one tile (widens to all; Esc = click by position) → the "Select all…" text → the Verify button. Keep the pattern on the frame's own page. Audio and checkbox selectors are in the editor.
@@ -57,9 +57,9 @@ One **Provider** dropdown: Google Gemini (default `gemini-3.5-flash-lite`), Groq
 | OpenRouter | pick one | `openai/whisper-large-v3` |
 | Custom | pick one | `whisper-1` (`/audio/transcriptions`) |
 
-Audio needs a **speech-to-text** (transcription) model, not text-to-speech. **Fetch list** loads the vision models your account can use (OpenRouter's text-only models are left out); **Other…** lets you type any id.
+Audio needs a **speech-to-text** (transcription) model, not text-to-speech. **Fetch list** loads the models your account can use. Only OpenRouter says which of them accept images; elsewhere the list can include text-only models. **Other…** lets you type any id. A saved key is never shown again: paste a new one to replace it, or press **Remove**.
 
-Grid answers are requested as JSON the API enforces where it can (Gemini structured output, OpenAI-style `response_format`). An endpoint that rejects that gets one plain retry, and the plain request is used for that model from then on.
+Grid answers are requested as JSON the API enforces where it can (Gemini structured output, OpenAI-style `response_format`). Optional fields an endpoint rejects (JSON mode, thinking level, `temperature`/`max_tokens`) are dropped step by step, and the request that worked is remembered until the page reloads.
 
 ## Features
 - Two-click setup with a live selector preview, match counter, and ↑/↓ to widen/narrow the target
@@ -75,7 +75,7 @@ Grid answers are requested as JSON the API enforces where it can (Gemini structu
 ```sh
 bun install
 bun run dev      # rebuild on change
-bun run check    # tsc + biome + tests
+bun run check    # tsc + build + tests + biome + knip
 bun run build    # -> dist/universal-solver.user.js, dist/firefox/, dist/universal-solver-firefox.zip
 ```
 Stack: Bun · TypeScript (strict) · Preact + signals · Valibot · @medv/finder · Biome. See `AGENTS.md` for architecture.

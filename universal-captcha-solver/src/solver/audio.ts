@@ -1,4 +1,4 @@
-import { AnswerError } from './answer.ts';
+import { AnswerError, stripReasoning } from './answer.ts';
 
 export const AUDIO_PROMPT =
   'This is an audio CAPTCHA. Transcribe exactly the words or digits that are spoken. ' +
@@ -6,10 +6,7 @@ export const AUDIO_PROMPT =
 
 /** Spoken answers are typed as heard: lowercase words separated by single spaces. */
 export function normalizeSpoken(raw: string): string {
-  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
-  if (/<think>/i.test(text)) throw new AnswerError('Model returned reasoning instead of an answer');
-  text = text
-    .replace(/```[a-z]*/gi, '')
+  const text = stripReasoning(raw)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
