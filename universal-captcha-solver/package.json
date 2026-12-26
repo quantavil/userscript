@@ -1,7 +1,7 @@
 {
   "name": "universal-captcha-solver",
-  "version": "2.6.0",
-  "description": "Solve text, math, image-grid and audio captchas with the AI vision and speech-to-text models you configure",
+  "version": "2.7.0",
+  "description": "Solve text, math, question, image-grid, click, rotate and audio captchas with the AI models you configure",
   "type": "module",
   "private": true,
   "license": "GPL-3.0-or-later",

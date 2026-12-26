@@ -59,7 +59,7 @@ describe('gemini', () => {
     await createProviders(http).gemini.complete(cfg({ model: 'gemini-3.5-flash-lite' }), {
       image,
       prompt: 'p',
-      json: true,
+      json: 'tiles',
     });
     const first = JSON.parse(String(calls[0]?.body ?? '{}')).generationConfig;
     expect(first.responseMimeType).toBe('application/json');
@@ -132,14 +132,14 @@ describe('groq (OpenAI-compatible)', () => {
     const { http, calls } = fakeHttp(new HttpError('response_format json_object not supported', 400), ok);
     const groq = createProviders(http).groq;
     const c = cfg({ model: 'qwen/qwen3.8-27b' });
-    await groq.complete(c, { image, prompt: 'p', json: true });
+    await groq.complete(c, { image, prompt: 'p', json: 'tiles' });
     const body = (i: number) => JSON.parse(String(calls[i]?.body ?? '{}'));
     expect(body(0).response_format).toEqual({ type: 'json_object' });
     expect(body(1).response_format).toBeUndefined();
     expect(body(1).reasoning_effort).toBe('none');
 
     // Remembered: the next grid goes straight to the level that worked.
-    await groq.complete(c, { image, prompt: 'p', json: true });
+    await groq.complete(c, { image, prompt: 'p', json: 'tiles' });
     expect(calls).toHaveLength(3);
     expect(body(2).response_format).toBeUndefined();
   });

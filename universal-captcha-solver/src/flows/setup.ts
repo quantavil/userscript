@@ -17,19 +17,28 @@ const gridProblem = (el: Element): string | null =>
     ? null
     : 'Pick the grid picture, or the box holding the tile pictures. ↑ selects the parent';
 
+const questionProblem = (el: Element): string | null =>
+  el.textContent?.trim() ? null : 'Pick the question text. ↑ selects the parent';
+
+/** A picture, or a question written as text (a wrapper around a picture is neither). */
+const isPicture = (el: Element) => imageProblem(el) === null;
+const captchaProblem = (el: Element): string | null =>
+  isPicture(el) || (el.textContent?.trim() && !el.querySelector('img, canvas, svg')) ? null : imageProblem(el);
+
 const fieldProblem = (el: Element): string | null =>
   isTextField(el) ? null : 'Pick the text box where the answer is typed';
 
 /** Guided two-click setup; ends in the rule editor so scope and options can be reviewed. */
 export async function configureCurrentPage(): Promise<void> {
   settingsTab.value = null;
-  const captcha = await pickElement('Step 1 of 2: click the captcha image', imageProblem);
+  const captcha = await pickElement('Step 1 of 2: click the captcha picture or question', captchaProblem);
   if (!captcha) return toast('Setup cancelled');
-  const input = await pickElement('Step 2 of 2: click the answer box', fieldProblem);
-  if (!input) return toast('Setup cancelled');
+  // Click and rotate captchas have no answer box; skipping the step leads to those.
+  const input = await pickElement('Step 2 of 2: click the answer box (Esc if there is none)', fieldProblem);
+  const typed = isPicture(captcha.el) ? 'text' : 'question';
   editor.value = {
     pattern: location.hostname,
-    rule: { captcha: captcha.selector, input: input.selector },
+    rule: { kind: input ? typed : 'click', captcha: captcha.selector, input: input?.selector ?? '' },
   };
 }
 
@@ -83,6 +92,7 @@ export type PickField =
   | 'submit'
   | 'tiles'
   | 'instruction'
+  | 'turnButton'
   | 'audioButton'
   | 'imageButton'
   | 'audioSource'
@@ -104,6 +114,7 @@ export async function repick(field: PickField): Promise<void> {
     submit: 'Click the submit button',
     tiles: 'Click any one tile',
     instruction: 'Click the challenge text',
+    turnButton: 'Click the button that turns the picture',
     audioButton: 'Click the audio (headphones) button',
     imageButton: 'Click the back-to-pictures button',
     audioSource: 'Click the audio download link',
@@ -111,7 +122,12 @@ export async function repick(field: PickField): Promise<void> {
     checkbox: 'Click the checkbox (inside its frame)',
   };
   const checks: Partial<Record<PickField, (el: Element) => string | null>> = {
-    captcha: editor.value?.rule.kind === 'grid' ? gridProblem : imageProblem,
+    captcha:
+      editor.value?.rule.kind === 'grid'
+        ? gridProblem
+        : editor.value?.rule.kind === 'question'
+          ? questionProblem
+          : imageProblem,
     input: fieldProblem,
     audioInput: fieldProblem,
     audioSource: audioProblem,

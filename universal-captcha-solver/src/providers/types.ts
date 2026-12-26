@@ -11,11 +11,15 @@ export interface TranscribeInput {
   signal?: AbortSignal;
 }
 
+/** Which JSON the prompt asks for: `{"tiles":[…]}` or `{"points":[…]}`. */
+export type JsonShape = 'tiles' | 'points';
+
 export interface CompleteInput {
-  image: { mime: string; base64: string };
+  /** Absent for questions written as text. */
+  image?: { mime: string; base64: string };
   prompt: string;
-  /** The prompt asks for `{"tiles":[…]}`: request JSON output where the API can enforce it. */
-  json?: boolean;
+  /** Request JSON output of this shape where the API can enforce it. */
+  json?: JsonShape;
   signal?: AbortSignal;
 }
 

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import * as v from 'valibot';
 import { store } from '../app.ts';
 import { parsePattern, scorePattern } from '../config/match.ts';
-import { type CaptchaKind, type SiteRuleInput, SiteRuleSchema, type SolveBy } from '../config/schema.ts';
+import { type CaptchaKind, type SiteRuleInput, SiteRuleSchema, type SolveBy, typesAnswer } from '../config/schema.ts';
 import { pickerView } from '../dom/picker.ts';
 import { type PickField, repick } from '../flows/setup.ts';
 import { Icon } from './icons.tsx';
@@ -143,7 +143,10 @@ function EditorBody({
         <select id="ucs-kind" value={kind} onChange={(e) => set({ kind: e.currentTarget.value as CaptchaKind })}>
           <option value="text">Distorted text</option>
           <option value="math">Arithmetic (3 + 4)</option>
+          <option value="question">Question written as text</option>
           <option value="grid">Image grid (click the matching tiles)</option>
+          <option value="click">Click on the picture</option>
+          <option value="rotate">Turn the picture upright</option>
         </select>
       </div>
 
@@ -238,12 +241,16 @@ function EditorBody({
         </>
       ) : (
         <>
-          {selectorField('captcha', 'Captcha image')}
-          {selectorField('input', 'Answer box')}
+          {selectorField('captcha', kind === 'question' ? 'Question text' : 'Captcha image')}
+          {typesAnswer(kind) && selectorField('input', 'Answer box')}
+          {kind === 'click' &&
+            selectorField('instruction', 'Challenge text (optional)', 'Only if the task is not drawn in the picture.')}
+          {kind === 'rotate' &&
+            selectorField('turnButton', 'Turn button', 'Either direction. Pressed one step at a time.')}
           {selectorField(
             'submit',
             'Submit button (optional)',
-            'Clicked after a successful fill. Leave empty to submit yourself.',
+            'Clicked after the captcha is answered. Leave empty to submit yourself.',
           )}
         </>
       )}
@@ -257,8 +264,8 @@ function EditorBody({
         <details>
           <summary>Advanced: accuracy tuning</summary>
           <div class="body" style={{ padding: 0 }}>
-            <div class="grid2">
-              <div class="field">
+            <div class="grid2" hidden={kind === 'click' || kind === 'rotate'}>
+              <div class="field" hidden={kind === 'question'}>
                 <label for="ucs-charset">Characters</label>
                 <select
                   id="ucs-charset"
@@ -283,7 +290,7 @@ function EditorBody({
                   <option value="lower">lowercase</option>
                 </select>
               </div>
-              <div class="field">
+              <div class="field" hidden={kind === 'question'}>
                 <label for="ucs-min">Length (min – max, 0 = any)</label>
                 <div class="row">
                   <input
@@ -313,7 +320,7 @@ function EditorBody({
                 id="ucs-hint"
                 type="text"
                 maxLength={200}
-                placeholder="e.g. Ignore the strike-through line"
+                placeholder={kind === 'question' ? 'e.g. Answer in French' : 'e.g. Ignore the strike-through line'}
                 value={rule.hint ?? ''}
                 onInput={(e) => set({ hint: e.currentTarget.value })}
               />

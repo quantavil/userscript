@@ -2,15 +2,18 @@
 
 [![GitHub](https://img.shields.io/badge/GitHub-quantavil%2Fuserscript-181717?logo=github&logoColor=white)](https://github.com/quantavil/userscript)
 
-Solves text, math, image-grid and audio captchas with AI vision and speech-to-text models: Google Gemini, Groq, OpenRouter, or any OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, …). You set it up per site, and the accuracy is that of the model you pick.
+Solves text, math, text-question, image-grid, click-on-picture, rotate and audio captchas with AI vision and speech-to-text models: Google Gemini, Groq, OpenRouter, or any OpenAI-compatible endpoint (OpenAI, Ollama, LM Studio, …). You set it up per site, and the accuracy is that of the model you pick.
 
 > [!IMPORTANT]
 > **Scope**
 > - ✅ Distorted text and arithmetic captchas in `<img>`, `<canvas>` or `<svg>`: the answer is typed into a field.
+> - ✅ **Questions written as page text** ("If tomorrow is Saturday, what day is today?").
+> - ✅ **Click on the picture** ("select in this order"): the model returns the spots and they are clicked in order.
+> - ✅ **Turn the picture upright** with a step button, when the picture is turned by CSS.
 > - ✅ **Image grids** ("Select all images with buses", 3x3 / 4x4), including **"click until there are none left"** rounds and grids where **each tile is its own picture** (hCaptcha-style).
 > - ✅ **Audio version** of a grid challenge, as a per-site *choice* (not a fallback): the clip is transcribed by a speech-to-text model and typed in.
 > - ❌ Token / behavioural captchas: Cloudflare Turnstile, reCAPTCHA v3, invisible scoring
-> - ❌ GeeTest sliders, rotation and jigsaw puzzles; Arkose / FunCAPTCHA; hCaptcha's non-grid challenges (click a point, drag)
+> - ❌ Slider and jigsaw puzzles (GeeTest refuses script-made drags); Arkose / FunCAPTCHA; drag challenges
 >
 > **Honestly:** every click and keystroke is a synthetic DOM event (a userscript cannot move the real mouse), so `isTrusted` is false. The pacing (curved cursor path, press hold, uneven typing) does not change that, and other signs of scripting remain. Sites may still reject a correct answer, or refuse audio, based on their own risk score.
 
@@ -26,6 +29,14 @@ Solves text, math, image-grid and audio captchas with AI vision and speech-to-te
 Then:
 1. Settings → **AI provider** → paste a key → **Test with a sample captcha**.
 2. On a page with a text captcha: **Configure this page** → click the image, then the answer box. Done.
+
+### Question, click and rotate captchas
+**Configure this page** handles all three:
+- **Question:** click the question text, then the answer box.
+- **Click on picture:** click the picture, then press **Esc** (or Cancel) at "answer box". Save. If the task is written outside the picture, pick it as *Challenge text*.
+- **Rotate:** as for click, then set *Captcha type* → *Turn the picture upright* and pick the **turn button**. The script presses it once to learn the step, shows the model every position as a numbered grid, and presses until it reaches the chosen one.
+
+Each was checked once on the matching [2captcha demo page](https://2captcha.com/demo) with `gemini-3.5-flash-lite`. Those pages show one fixed puzzle each, so that says the steps work, not how often the model is right.
 
 ### reCAPTCHA v2 (one click)
 Settings → **Sites** → **reCAPTCHA v2**. Then on any site:

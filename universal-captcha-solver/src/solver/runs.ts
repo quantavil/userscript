@@ -1,13 +1,16 @@
 import type { SiteRule } from '../config/schema.ts';
-import { humanClick, pageElementAt, pause, pointIn, typeInto, waitFor } from '../dom/click.ts';
+import { rotationOf, turnBetween, wrap } from '../dom/angle.ts';
+import { humanClick, pageElementAt, pause, pointIn, timing, typeInto, waitFor } from '../dom/click.ts';
 import { isTextField } from '../dom/fill.ts';
 import { tileOpacity, tileSignature, tilesLoaded } from '../dom/tiles.ts';
-import type { captureAudio, captureImage, captureTiles } from '../image/capture.ts';
+import type { captureAudio, captureImage, captureRotations, captureTiles } from '../image/capture.ts';
 import type { Provider, ProviderConfig } from '../providers/types.ts';
 import { abortError } from '../util.ts';
+import { AnswerError } from './answer.ts';
 import { normalizeSpoken } from './audio.ts';
-import { withRetry } from './errors.ts';
+import { sleep, withRetry } from './errors.ts';
 import { buildGridPrompt, parseGridAnswer, resolveGridSize } from './grid.ts';
+import { buildPointPrompt, buildRotatePrompt, parsePoints } from './points.ts';
 
 /** Everything a grid or audio run needs; built per solve by the controller. */
 export interface RunContext {
@@ -20,6 +23,7 @@ export interface RunContext {
   capture: typeof captureImage;
   captureTiles: typeof captureTiles;
   captureAudio: typeof captureAudio;
+  captureRotations: typeof captureRotations;
   /** Pause between tile clicks. */
   clickDelay: () => number;
   /** Called once per model request (stats). */
@@ -100,7 +104,7 @@ export async function runGrid(ctx: RunContext, el: Element): Promise<RunResult> 
 
   const ask = async (image: Awaited<ReturnType<typeof captureTiles>>) => {
     ctx.onRequest();
-    const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: true, signal }), { signal });
+    const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: 'tiles', signal }), { signal });
     check();
     return parseGridAnswer(raw, total);
   };
@@ -157,8 +161,103 @@ export async function runGrid(ctx: RunContext, el: Element): Promise<RunResult> 
   const answer = list.length ? `Tiles ${list.join(', ')}` : 'No matching tiles';
   return {
     answer: passes > 1 ? `${answer} (${passes} passes)` : answer,
-    warning: first.refetched ? 'Image was re-downloaded; it may differ from the one shown' : undefined,
+    warning: refetchWarning(first),
   };
+}
+
+const refetchWarning = (image: { refetched: boolean }) =>
+  image.refetched ? 'Image was re-downloaded; it may differ from the one shown' : undefined;
+
+/** Click-on-picture captchas: the model says where, in order, and we click there. */
+export async function runClick(ctx: RunContext, el: Element): Promise<RunResult> {
+  const { rule, provider, cfg, signal } = ctx;
+  const image = await ctx.capture(el, { signal });
+  const prompt = buildPointPrompt(textOf(q(rule.instruction)), rule.hint);
+  ctx.onRequest();
+  const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: 'points', signal }), { signal });
+  if (!ctx.current()) throw abortError();
+  const spots = parsePoints(raw);
+
+  el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); // a point off screen can't be clicked
+  await pause(300, 800, signal);
+  for (const [i, spot] of spots.entries()) {
+    if (i > 0) {
+      const delay = ctx.clickDelay();
+      await pause(delay, delay * 1.4, signal);
+    }
+    if (!ctx.current()) throw abortError();
+    const r = el.getBoundingClientRect();
+    const at = { x: r.left + spot.x * r.width, y: r.top + spot.y * r.height };
+    const target = pageElementAt(at) ?? el;
+    // Markers and canvases laid over the picture are its siblings; anything further off is not the captcha.
+    if (!(el.parentElement ?? el).contains(target)) throw new Error('Something is covering the captcha');
+    await humanClick(target, { at, signal });
+  }
+
+  await pressSubmit(ctx);
+  return {
+    answer: `Clicked ${spots.length} ${spots.length === 1 ? 'spot' : 'spots'}`,
+    warning: refetchWarning(image),
+  };
+}
+
+/** Waits for the picture to turn away from `from` and come to rest (sites often animate it). */
+async function restingAngle(el: Element, from: number, signal: AbortSignal): Promise<number | null> {
+  const moved = () => Math.abs(turnBetween(from, rotationOf(el))) > 1;
+  if (!(await waitFor(moved, 3000, signal))) return null;
+  let last = rotationOf(el);
+  for (let i = 0; i < 25; i++) {
+    await sleep(80 * timing.scale, signal);
+    const now = rotationOf(el);
+    if (now === last) break;
+    last = now;
+  }
+  return last;
+}
+
+/**
+ * "Turn the picture upright": press the turn button once to learn the step, show the model every
+ * position it can be turned to, then press the button until it reaches the chosen one.
+ */
+export async function runRotate(ctx: RunContext, el: Element): Promise<RunResult> {
+  const { rule, provider, cfg, signal } = ctx;
+  const check = () => {
+    if (!ctx.current()) throw abortError();
+  };
+  const button = q(rule.turnButton);
+  if (!button) throw new Error('Turn button not found. Check its selector');
+
+  const before = rotationOf(el);
+  await humanClick(button, { signal });
+  const first = await restingAngle(el, before, signal);
+  check();
+  if (first === null) throw new Error('The button did not turn the picture in a way the solver can measure');
+  const step = turnBetween(before, first);
+  const count = Math.round(360 / Math.abs(step));
+  if (count < 2 || count > 72 || Math.abs(count * Math.abs(step) - 360) > 2) {
+    throw new Error(`Unsupported turn step of ${Math.round(Math.abs(step))} degrees`);
+  }
+
+  const angles = Array.from({ length: count }, (_, i) => wrap(first + i * step));
+  const image = await ctx.captureRotations(el, angles, { signal });
+  ctx.onRequest();
+  const prompt = buildRotatePrompt(count, rule.hint);
+  const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: 'tiles', signal }), { signal });
+  check();
+  const [pick, ...others] = parseGridAnswer(raw, count);
+  if (pick === undefined || others.length) throw new AnswerError('The model did not choose one position');
+
+  for (let i = 1; i < pick; i++) {
+    const delay = ctx.clickDelay();
+    await pause(delay, delay * 1.4, signal);
+    check();
+    const from = rotationOf(el);
+    await humanClick(button, { signal });
+    if ((await restingAngle(el, from, signal)) === null) throw new Error('The picture stopped turning');
+  }
+
+  await pressSubmit(ctx);
+  return { answer: `Turned ${pick} ${pick === 1 ? 'step' : 'steps'}`, warning: refetchWarning(image) };
 }
 
 /** The clip's URL from an <audio>, <source> or download link. */

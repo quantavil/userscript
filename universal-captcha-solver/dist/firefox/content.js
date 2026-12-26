@@ -1,4 +1,4 @@
-// Universal Captcha Solver 2.6.0. Copyright (C) quantavil.
+// Universal Captcha Solver 2.7.0. Copyright (C) quantavil.
 // Licensed under GPL-3.0-or-later: https://github.com/quantavil/userscript/blob/main/universal-captcha-solver/LICENSE
 // This program comes with ABSOLUTELY NO WARRANTY.
 (() => {
@@ -1742,7 +1742,8 @@
   var REQUIRED = "Required: pick it on the page or type a selector";
   var selector = pipe(string(), trim(), nonEmpty(REQUIRED), check(isValidSelector, "Invalid CSS selector"));
   var optionalSelector = optional(pipe(string(), trim(), check((s) => !s || isValidSelector(s), "Invalid CSS selector")), "");
-  var CAPTCHA_KINDS = ["text", "math", "grid"];
+  var CAPTCHA_KINDS = ["text", "math", "question", "grid", "click", "rotate"];
+  var typesAnswer = (kind) => kind === "text" || kind === "math" || kind === "question";
   var SiteRuleSchema = pipe(object({
     captcha: selector,
     input: optionalSelector,
@@ -1750,6 +1751,7 @@
     kind: optional(picklist(CAPTCHA_KINDS), "text"),
     tiles: optionalSelector,
     instruction: optionalSelector,
+    turnButton: optionalSelector,
     gridSize: optional(pipe(number(), integer(), minValue(0), maxValue(8)), 0),
     compose: optional(boolean(), false),
     solveBy: optional(picklist(["image", "audio"]), "image"),
@@ -1766,7 +1768,7 @@
     hint: optional(pipe(string(), maxLength(200)), ""),
     auto: optional(boolean(), true),
     enabled: optional(boolean(), true)
-  }), forward(partialCheck([["kind"], ["input"]], (r) => r.kind === "grid" || Boolean(r.input), REQUIRED), ["input"]), forward(partialCheck([["kind"], ["solveBy"], ["audioSource"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioSource), REQUIRED), ["audioSource"]), forward(partialCheck([["kind"], ["solveBy"], ["audioInput"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioInput), REQUIRED), ["audioInput"]));
+  }), forward(partialCheck([["kind"], ["input"]], (r) => !typesAnswer(r.kind) || Boolean(r.input), REQUIRED), ["input"]), forward(partialCheck([["kind"], ["turnButton"]], (r) => r.kind !== "rotate" || Boolean(r.turnButton), REQUIRED), ["turnButton"]), forward(partialCheck([["kind"], ["solveBy"], ["audioSource"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioSource), REQUIRED), ["audioSource"]), forward(partialCheck([["kind"], ["solveBy"], ["audioInput"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioInput), REQUIRED), ["audioInput"]));
   var providerId = picklist(PROVIDER_IDS);
   var position = {
     x: optional(number()),
@@ -2002,7 +2004,15 @@
     digits: "digits only",
     any: ""
   };
-  function buildPrompt(rule) {
+  function buildPrompt(rule, question = "") {
+    if (rule.kind === "question") {
+      return [
+        "This is a CAPTCHA question meant to tell people from scripts.",
+        "Reply with ONLY the answer, as short as possible: one word or number, no explanation.",
+        `Question: ${question}`,
+        rule.hint
+      ].filter(Boolean).join(" ");
+    }
     if (rule.kind === "math") {
       return [
         "The image shows a simple arithmetic CAPTCHA.",
@@ -2041,7 +2051,7 @@
     const text = stripReasoning(raw);
     const lines = text.split(`
 `).map((l) => l.trim()).filter(Boolean);
-    const preface = rule.charset === "any" ? /:\s+|：\s*/ : /[:：]/;
+    const preface = rule.charset === "any" || rule.kind === "question" ? /:\s+|：\s*/ : /[:：]/;
     const last = (lines.at(-1) ?? "").split(preface).at(-1)?.trim() ?? "";
     if (!last)
       throw new AnswerError("Empty answer");
@@ -2052,13 +2062,16 @@
         throw new AnswerError(`Could not read a number from "${last.slice(0, 40)}"`);
       return n;
     }
-    let answer = last.replace(ALLOWED[rule.charset], "");
+    const free = rule.kind === "question";
+    let answer = free ? last.replace(/^["'“]+|["'”.!]+$/g, "").trim() : last.replace(ALLOWED[rule.charset], "");
+    if (!answer)
+      throw new AnswerError("Empty answer");
     if (rule.caseMode === "upper")
       answer = answer.toUpperCase();
     else if (rule.caseMode === "lower")
       answer = answer.toLowerCase();
     const min = minLengthOf(rule);
-    if (answer.length < min) {
+    if (!free && answer.length < min) {
       throw new AnswerError(`Answer "${answer}" is shorter than ${min} characters`);
     }
     if (rule.maxLength && answer.length > rule.maxLength) {
@@ -2096,21 +2109,26 @@
     }
     return text;
   }
-  var TILES_SCHEMA = {
+  var object2 = (key, items) => ({
     type: "OBJECT",
-    properties: { tiles: { type: "ARRAY", items: { type: "INTEGER" } } },
-    required: ["tiles"]
+    properties: { [key]: { type: "ARRAY", items } },
+    required: [key]
+  });
+  var INTEGER = { type: "INTEGER" };
+  var SCHEMAS = {
+    tiles: object2("tiles", INTEGER),
+    points: object2("points", { type: "OBJECT", properties: { x: INTEGER, y: INTEGER }, required: ["x", "y"] })
   };
-  async function generate(http, accepted, cfg, prompt, media, signal, json = false) {
+  async function generate(http, accepted, cfg, prompt, media, signal, json) {
     const model = cfg.model.replace(/^models\//, "");
     const levels = thinkingLevels(model);
     const opts = { level: accepted.get(model) ?? 0, json };
     const body = () => JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: media }] }],
+      contents: [{ role: "user", parts: [{ text: prompt }, ...media ? [{ inline_data: media }] : []] }],
       generationConfig: {
         maxOutputTokens: 2048,
         ...levels[opts.level] ? { thinkingConfig: { thinkingLevel: levels[opts.level] } } : {},
-        ...opts.json ? { responseMimeType: "application/json", responseSchema: TILES_SCHEMA } : {}
+        ...opts.json ? { responseMimeType: "application/json", responseSchema: SCHEMAS[opts.json] } : {}
       }
     });
     const call = () => http({
@@ -2131,7 +2149,7 @@
         if (levels[opts.level] && /thinking/i.test(msg))
           opts.level++;
         else if (opts.json && /schema|mime|json/i.test(msg))
-          opts.json = false;
+          opts.json = undefined;
         else
           throw e;
       }
@@ -2150,7 +2168,8 @@
       defaultAudioModel: "",
       suggestedAudioModels: [],
       complete(cfg, { image, prompt, json, signal }) {
-        return generate(http, accepted, cfg, prompt, { mime_type: image.mime, data: image.base64 }, signal, json);
+        const media = image && { mime_type: image.mime, data: image.base64 };
+        return generate(http, accepted, cfg, prompt, media, signal, json);
       },
       async transcribe(cfg, { audio, signal }) {
         return generate(http, accepted, cfg, AUDIO_PROMPT, { mime_type: audio.mime, data: audio.base64 }, signal);
@@ -2250,7 +2269,7 @@
                 role: "user",
                 content: [
                   { type: "text", text: prompt },
-                  { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }
+                  ...image ? [{ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.base64}` } }] : []
                 ]
               }
             ],
@@ -3115,6 +3134,7 @@
     observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
+      characterData: true,
       attributes: true,
       attributeFilter: ["src", "srcset", "style"]
     });
@@ -3250,6 +3270,39 @@
       return { ...await refetch(bg, http, signal, grid), refetched: true };
     throw new Error(`Unsupported captcha element <${el.tagName.toLowerCase()}>. Pick an <img>, <canvas> or <svg>`);
   }
+  async function captureRotations(el, angles, opts = {}) {
+    const shot = await captureImage(el, opts);
+    const img = new Image;
+    img.src = `data:${shot.mime};base64,${shot.base64}`;
+    await imageReady(img, 5000);
+    const cols = Math.ceil(Math.sqrt(angles.length));
+    const side = Math.min(160, Math.floor(MAX_SIDE / cols));
+    const canvas = document.createElement("canvas");
+    canvas.width = cols * side;
+    canvas.height = Math.ceil(angles.length / cols) * side;
+    const ctx = canvas.getContext("2d");
+    if (!ctx)
+      throw new Error("Canvas unavailable");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const scale = side / Math.max(shot.width, shot.height);
+    const w = shot.width * scale;
+    const h = shot.height * scale;
+    const cells = angles.map((_, i) => ({ x: i % cols * side, y: Math.floor(i / cols) * side, w: side, h: side }));
+    angles.forEach((angle, i) => {
+      const cell = cells[i];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cell.x, cell.y, side, side);
+      ctx.clip();
+      ctx.translate(cell.x + side / 2, cell.y + side / 2);
+      ctx.rotate(angle * Math.PI / 180);
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    });
+    annotateCells(ctx, cells);
+    return { ...encode(canvas), width: canvas.width, height: canvas.height, refetched: shot.refetched };
+  }
   var isLocal = (url) => url.startsWith("data:") || url.startsWith("blob:") || new URL(url, location.href).origin === location.origin;
   async function captureTiles(tiles, opts = {}) {
     const { http = gmHttp, signal } = opts;
@@ -3357,6 +3410,32 @@
     }
   }
 
+  // src/dom/angle.ts
+  function rotationOf(el) {
+    let total = 0;
+    let node = el;
+    for (let depth = 0;node && depth < 3; depth++, node = node.parentElement) {
+      const style = getComputedStyle(node);
+      total += matrixAngle(style.transform) + cssAngle(style.getPropertyValue("rotate"));
+    }
+    return wrap(Math.round(total * 10) / 10);
+  }
+  var wrap = (deg) => (deg % 360 + 360) % 360;
+  var turnBetween = (from, to) => wrap(to - from + 180) - 180;
+  var UNITS = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
+  function cssAngle(value) {
+    const [, n, unit] = /(-?[\d.]+)(deg|grad|rad|turn)\s*$/.exec(value) ?? [];
+    return n && unit ? Number(n) * UNITS[unit] : 0;
+  }
+  function matrixAngle(transform) {
+    if (transform.startsWith("matrix")) {
+      const [a, b] = transform.slice(transform.indexOf("(") + 1).split(",").map(Number);
+      return Math.atan2(b ?? 0, a ?? 1) * 180 / Math.PI;
+    }
+    const inner = /rotate\(([^)]*)\)/.exec(transform)?.[1];
+    return inner ? cssAngle(inner) : 0;
+  }
+
   // src/solver/grid.ts
   var DEFAULT_SIZE = 3;
   function resolveGridSize(configured, tileCount) {
@@ -3399,6 +3478,48 @@
       out.add(n);
     }
     return [...out].sort((a, b) => a - b);
+  }
+
+  // src/solver/points.ts
+  var MAX_POINTS = 12;
+  function buildPointPrompt(instruction, hint = "") {
+    return [
+      "This is a click CAPTCHA. The instructions are written or drawn in the image, or given as the task below.",
+      instruction ? `Task: ${instruction}` : "",
+      "When they show a row of sample icons, characters or words, count the samples first: every sample has exactly one match in the picture, and the matches are clicked in the order of the samples, left to right.",
+      "Find every spot that has to be clicked, in the order it has to be clicked.",
+      'Reply with ONLY JSON, no explanation: {"points":[{"x":0,"y":0}]} with the centre of each spot as integers from 0 to 1000 across the whole image (x from the left edge, y from the top edge).',
+      hint
+    ].filter(Boolean).join(" ");
+  }
+  function parsePoints(raw) {
+    const text = stripReasoning(raw);
+    const from = text.indexOf("{");
+    let list;
+    try {
+      list = JSON.parse(text.slice(from, text.lastIndexOf("}") + 1)).points;
+    } catch {
+      throw new AnswerError(`Expected JSON points, got "${text.slice(0, 40)}"`);
+    }
+    if (!Array.isArray(list) || !list.length)
+      throw new AnswerError("The model found nothing to click");
+    if (list.length > MAX_POINTS)
+      throw new AnswerError(`The model named ${list.length} spots`);
+    return list.map((p) => {
+      const { x, y } = p ?? {};
+      const ok = (n) => typeof n === "number" && n >= 0 && n <= 1000;
+      if (!ok(x) || !ok(y))
+        throw new AnswerError("The model gave a spot outside the picture");
+      return { x: x / 1000, y: y / 1000 };
+    });
+  }
+  function buildRotatePrompt(count, hint = "") {
+    return [
+      `The image shows the same picture at ${count} different rotations, in cells numbered 1 to ${count}.`,
+      "Pick the one cell where the subject is standing upright, the right way up.",
+      'Reply with ONLY JSON, no explanation: {"tiles":[n]} with that single cell number.',
+      hint
+    ].filter(Boolean).join(" ");
   }
 
   // src/solver/runs.ts
@@ -3446,7 +3567,7 @@
     const prompt = buildGridPrompt(size, instruction, rule.hint);
     const ask = async (image) => {
       ctx.onRequest();
-      const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: true, signal }), { signal });
+      const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: "tiles", signal }), { signal });
       check();
       return parseGridAnswer(raw, total);
     };
@@ -3499,8 +3620,95 @@
     const answer = list.length ? `Tiles ${list.join(", ")}` : "No matching tiles";
     return {
       answer: passes > 1 ? `${answer} (${passes} passes)` : answer,
-      warning: first.refetched ? "Image was re-downloaded; it may differ from the one shown" : undefined
+      warning: refetchWarning(first)
     };
+  }
+  var refetchWarning = (image) => image.refetched ? "Image was re-downloaded; it may differ from the one shown" : undefined;
+  async function runClick(ctx, el) {
+    const { rule, provider, cfg, signal } = ctx;
+    const image = await ctx.capture(el, { signal });
+    const prompt = buildPointPrompt(textOf(q2(rule.instruction)), rule.hint);
+    ctx.onRequest();
+    const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: "points", signal }), { signal });
+    if (!ctx.current())
+      throw abortError();
+    const spots = parsePoints(raw);
+    el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    await pause(300, 800, signal);
+    for (const [i, spot] of spots.entries()) {
+      if (i > 0) {
+        const delay = ctx.clickDelay();
+        await pause(delay, delay * 1.4, signal);
+      }
+      if (!ctx.current())
+        throw abortError();
+      const r = el.getBoundingClientRect();
+      const at = { x: r.left + spot.x * r.width, y: r.top + spot.y * r.height };
+      const target = pageElementAt(at) ?? el;
+      if (!(el.parentElement ?? el).contains(target))
+        throw new Error("Something is covering the captcha");
+      await humanClick(target, { at, signal });
+    }
+    await pressSubmit(ctx);
+    return {
+      answer: `Clicked ${spots.length} ${spots.length === 1 ? "spot" : "spots"}`,
+      warning: refetchWarning(image)
+    };
+  }
+  async function restingAngle(el, from, signal) {
+    const moved = () => Math.abs(turnBetween(from, rotationOf(el))) > 1;
+    if (!await waitFor(moved, 3000, signal))
+      return null;
+    let last = rotationOf(el);
+    for (let i = 0;i < 25; i++) {
+      await sleep(80 * timing.scale, signal);
+      const now = rotationOf(el);
+      if (now === last)
+        break;
+      last = now;
+    }
+    return last;
+  }
+  async function runRotate(ctx, el) {
+    const { rule, provider, cfg, signal } = ctx;
+    const check = () => {
+      if (!ctx.current())
+        throw abortError();
+    };
+    const button = q2(rule.turnButton);
+    if (!button)
+      throw new Error("Turn button not found. Check its selector");
+    const before = rotationOf(el);
+    await humanClick(button, { signal });
+    const first = await restingAngle(el, before, signal);
+    check();
+    if (first === null)
+      throw new Error("The button did not turn the picture in a way the solver can measure");
+    const step = turnBetween(before, first);
+    const count = Math.round(360 / Math.abs(step));
+    if (count < 2 || count > 72 || Math.abs(count * Math.abs(step) - 360) > 2) {
+      throw new Error(`Unsupported turn step of ${Math.round(Math.abs(step))} degrees`);
+    }
+    const angles = Array.from({ length: count }, (_, i) => wrap(first + i * step));
+    const image = await ctx.captureRotations(el, angles, { signal });
+    ctx.onRequest();
+    const prompt = buildRotatePrompt(count, rule.hint);
+    const raw = await withRetry(() => provider.complete(cfg, { image, prompt, json: "tiles", signal }), { signal });
+    check();
+    const [pick, ...others] = parseGridAnswer(raw, count);
+    if (pick === undefined || others.length)
+      throw new AnswerError("The model did not choose one position");
+    for (let i = 1;i < pick; i++) {
+      const delay = ctx.clickDelay();
+      await pause(delay, delay * 1.4, signal);
+      check();
+      const from = rotationOf(el);
+      await humanClick(button, { signal });
+      if (await restingAngle(el, from, signal) === null)
+        throw new Error("The picture stopped turning");
+    }
+    await pressSubmit(ctx);
+    return { answer: `Turned ${pick} ${pick === 1 ? "step" : "steps"}`, warning: refetchWarning(image) };
   }
   function audioUrl(el) {
     if (el instanceof HTMLAudioElement)
@@ -3586,6 +3794,7 @@
   var ROUND_GAP_MS = 30000;
   var humanDelay = () => 180 + Math.random() * 220;
   var isGrid = (rule) => rule.kind === "grid";
+  var actsByClicking = (rule) => !typesAnswer(rule.kind);
   var isChecked = (el) => el.getAttribute("aria-checked") === "true" || el instanceof HTMLInputElement && el.checked;
   var watchSelector = (rule) => isGrid(rule) && rule.audioSource && (rule.solveBy === "audio" || rule.imageButton) ? `${rule.captcha}, ${rule.audioSource}` : rule.captcha;
   function challengeSignature(rule) {
@@ -3609,6 +3818,7 @@
     capture = captureImage,
     captureTiles: composeTiles = captureTiles,
     captureAudio: fetchAudio = captureAudio,
+    captureRotations: composeRotations = captureRotations,
     location: getLoc = () => window.location,
     clickDelay = humanDelay,
     now = Date.now
@@ -3643,7 +3853,7 @@
       abort?.abort();
       busy = false;
       const rule = match.value?.rule;
-      held = Boolean(rule && isGrid(rule));
+      held = Boolean(rule && actsByClicking(rule));
       set({ phase: "idle", text: "Stopped" });
     }
     async function solve(trigger) {
@@ -3652,8 +3862,9 @@
         return;
       const { rule, pattern } = current;
       const grid = isGrid(rule);
+      const clicking = actsByClicking(rule);
       if (trigger === "auto") {
-        if (grid) {
+        if (clicking) {
           if (busy || held)
             return;
           const sig = challengeSignature(rule);
@@ -3689,7 +3900,7 @@
       abort = ac;
       const id = ++runId;
       const started = performance.now();
-      busy = grid;
+      busy = clicking;
       set({ phase: "solving", text: audio ? "Listening…" : "Solving…" });
       const stat = (event, ms = 0) => store.recordStat(pattern, cfg.model, event, ms);
       try {
@@ -3702,6 +3913,7 @@
           capture,
           captureTiles: composeTiles,
           captureAudio: fetchAudio,
+          captureRotations: composeRotations,
           clickDelay,
           onRequest: () => stat("try")
         };
@@ -3716,7 +3928,15 @@
             set({ phase: "missing", text: "Captcha not found on this page" });
             return;
           }
-          result = grid ? await runGrid(ctx, el) : await solveText(ctx, el);
+          const run = {
+            grid: runGrid,
+            click: runClick,
+            rotate: runRotate,
+            text: solveText,
+            math: solveText,
+            question: solveText
+          };
+          result = await run[rule.kind](ctx, el);
         }
         if (id !== runId)
           return;
@@ -3732,7 +3952,7 @@
       } finally {
         if (id === runId) {
           busy = false;
-          if (grid) {
+          if (clicking) {
             lastSolved = challengeSignature(rule);
             lastRound = now();
           }
@@ -3741,11 +3961,14 @@
     }
     async function solveText(ctx, el) {
       const { rule, provider, cfg, signal } = ctx;
-      const image = await capture(el, { signal });
+      const asked = rule.kind === "question";
+      const question = asked ? (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 500) : "";
+      if (asked && !question)
+        throw new Error("The question element has no text");
+      const image = asked ? undefined : await capture(el, { signal });
       ctx.onRequest();
-      const raw = await withRetry(() => provider.complete(cfg, { image, prompt: buildPrompt(rule), signal }), {
-        signal
-      });
+      const prompt = buildPrompt(rule, question);
+      const raw = await withRetry(() => provider.complete(cfg, { image, prompt, signal }), { signal });
       if (!ctx.current())
         throw abortError();
       const answer = normalizeAnswer(raw, rule);
@@ -3757,7 +3980,7 @@
         setTimeout(() => clickElement(rule.submit), 80);
       return {
         answer,
-        warning: image.refetched ? "Image was re-downloaded; it may differ from the one shown" : undefined
+        warning: image?.refetched ? "Image was re-downloaded; it may differ from the one shown" : undefined
       };
     }
     function watchCheckbox(rule, pattern) {
@@ -3834,7 +4057,7 @@
           return;
         if (match.value?.rule.auto && store.settings.value.autoSolve)
           solve("auto");
-      }, 120, isGrid(rule) ? () => challengeSignature(rule) : undefined);
+      }, 120, actsByClicking(rule) ? () => challengeSignature(rule) : rule.kind === "question" ? (el) => el.textContent ?? "" : undefined);
     }
     const disposers = [];
     return {
@@ -3951,18 +4174,20 @@
   // src/flows/setup.ts
   var imageProblem = (el) => el instanceof HTMLImageElement || el instanceof HTMLCanvasElement || el instanceof SVGSVGElement || getComputedStyle(el).backgroundImage !== "none" ? null : "Pick the captcha picture itself (an image, canvas or svg). ↑ selects the parent";
   var gridProblem = (el) => imageProblem(el) === null || tileSources(el).length > 0 ? null : "Pick the grid picture, or the box holding the tile pictures. ↑ selects the parent";
+  var questionProblem = (el) => el.textContent?.trim() ? null : "Pick the question text. ↑ selects the parent";
+  var isPicture = (el) => imageProblem(el) === null;
+  var captchaProblem = (el) => isPicture(el) || el.textContent?.trim() && !el.querySelector("img, canvas, svg") ? null : imageProblem(el);
   var fieldProblem = (el) => isTextField(el) ? null : "Pick the text box where the answer is typed";
   async function configureCurrentPage() {
     settingsTab.value = null;
-    const captcha = await pickElement("Step 1 of 2: click the captcha image", imageProblem);
+    const captcha = await pickElement("Step 1 of 2: click the captcha picture or question", captchaProblem);
     if (!captcha)
       return toast("Setup cancelled");
-    const input = await pickElement("Step 2 of 2: click the answer box", fieldProblem);
-    if (!input)
-      return toast("Setup cancelled");
+    const input = await pickElement("Step 2 of 2: click the answer box (Esc if there is none)", fieldProblem);
+    const typed = isPicture(captcha.el) ? "text" : "question";
     editor.value = {
       pattern: location.hostname,
-      rule: { captcha: captcha.selector, input: input.selector }
+      rule: { kind: input ? typed : "click", captcha: captcha.selector, input: input?.selector ?? "" }
     };
   }
   var textProblem = (el) => el.textContent?.trim() ? null : "Pick the text that says what to select. ↑ selects the parent";
@@ -4006,6 +4231,7 @@
       submit: "Click the submit button",
       tiles: "Click any one tile",
       instruction: "Click the challenge text",
+      turnButton: "Click the button that turns the picture",
       audioButton: "Click the audio (headphones) button",
       imageButton: "Click the back-to-pictures button",
       audioSource: "Click the audio download link",
@@ -4013,7 +4239,7 @@
       checkbox: "Click the checkbox (inside its frame)"
     };
     const checks = {
-      captcha: editor.value?.rule.kind === "grid" ? gridProblem : imageProblem,
+      captcha: editor.value?.rule.kind === "grid" ? gridProblem : editor.value?.rule.kind === "question" ? questionProblem : imageProblem,
       input: fieldProblem,
       audioInput: fieldProblem,
       audioSource: audioProblem,
@@ -4787,7 +5013,7 @@
         }, undefined, true, undefined, this),
         /* @__PURE__ */ a4("p", {
           class: "hint",
-          children: "Solves distorted-text, math, image-grid and audio captchas. Not Turnstile, invisible reCAPTCHA scoring, sliders or puzzles."
+          children: "Solves distorted-text, math, text-question, image-grid, audio, click-on-picture and rotate captchas. Not Turnstile, invisible reCAPTCHA scoring or sliders."
         }, undefined, false, undefined, this),
         sites.length === 0 ? /* @__PURE__ */ a4("p", {
           class: "empty",
@@ -4809,7 +5035,7 @@
             /* @__PURE__ */ a4("div", {
               class: "sel",
               children: [
-                rule.kind !== "grid" ? `${rule.captcha} → ${rule.input}` : rule.solveBy === "audio" ? `audio: ${rule.audioSource} → ${rule.audioInput}` : `grid: ${rule.captcha}${rule.tiles ? ` · tiles ${rule.tiles}` : ""}`,
+                typesAnswer(rule.kind) ? `${rule.captcha} → ${rule.input}` : rule.kind !== "grid" ? `${rule.kind}: ${rule.captcha}` : rule.solveBy === "audio" ? `audio: ${rule.audioSource} → ${rule.audioInput}` : `grid: ${rule.captcha}${rule.tiles ? ` · tiles ${rule.tiles}` : ""}`,
                 rule.autoCheckbox && " · ticks the checkbox"
               ]
             }, undefined, true, undefined, this),
@@ -5187,8 +5413,20 @@
                   children: "Arithmetic (3 + 4)"
                 }, undefined, false, undefined, this),
                 /* @__PURE__ */ a4("option", {
+                  value: "question",
+                  children: "Question written as text"
+                }, undefined, false, undefined, this),
+                /* @__PURE__ */ a4("option", {
                   value: "grid",
                   children: "Image grid (click the matching tiles)"
+                }, undefined, false, undefined, this),
+                /* @__PURE__ */ a4("option", {
+                  value: "click",
+                  children: "Click on the picture"
+                }, undefined, false, undefined, this),
+                /* @__PURE__ */ a4("option", {
+                  value: "rotate",
+                  children: "Turn the picture upright"
                 }, undefined, false, undefined, this)
               ]
             }, undefined, true, undefined, this)
@@ -5329,9 +5567,11 @@
           ]
         }, undefined, true, undefined, this) : /* @__PURE__ */ a4($, {
           children: [
-            selectorField("captcha", "Captcha image"),
-            selectorField("input", "Answer box"),
-            selectorField("submit", "Submit button (optional)", "Clicked after a successful fill. Leave empty to submit yourself.")
+            selectorField("captcha", kind === "question" ? "Question text" : "Captcha image"),
+            typesAnswer(kind) && selectorField("input", "Answer box"),
+            kind === "click" && selectorField("instruction", "Challenge text (optional)", "Only if the task is not drawn in the picture."),
+            kind === "rotate" && selectorField("turnButton", "Turn button", "Either direction. Pressed one step at a time."),
+            selectorField("submit", "Submit button (optional)", "Clicked after the captcha is answered. Leave empty to submit yourself.")
           ]
         }, undefined, true, undefined, this),
         /* @__PURE__ */ a4("label", {
@@ -5356,9 +5596,11 @@
               children: [
                 /* @__PURE__ */ a4("div", {
                   class: "grid2",
+                  hidden: kind === "click" || kind === "rotate",
                   children: [
                     /* @__PURE__ */ a4("div", {
                       class: "field",
+                      hidden: kind === "question",
                       children: [
                         /* @__PURE__ */ a4("label", {
                           for: "ucs-charset",
@@ -5419,6 +5661,7 @@
                     }, undefined, true, undefined, this),
                     /* @__PURE__ */ a4("div", {
                       class: "field",
+                      hidden: kind === "question",
                       children: [
                         /* @__PURE__ */ a4("label", {
                           for: "ucs-min",
@@ -5462,7 +5705,7 @@
                       id: "ucs-hint",
                       type: "text",
                       maxLength: 200,
-                      placeholder: "e.g. Ignore the strike-through line",
+                      placeholder: kind === "question" ? "e.g. Answer in French" : "e.g. Ignore the strike-through line",
                       value: rule.hint ?? "",
                       onInput: (e) => set({ hint: e.currentTarget.value })
                     }, undefined, false, undefined, this)

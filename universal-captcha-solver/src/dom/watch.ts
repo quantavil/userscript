@@ -68,6 +68,7 @@ export function watchCaptcha(
   observer.observe(document.documentElement, {
     childList: true,
     subtree: true,
+    characterData: true, // a question captcha can be rewritten inside its own text node
     attributes: true,
     // `style` catches tiles whose picture is a CSS background (hCaptcha); checks are debounced.
     attributeFilter: ['src', 'srcset', 'style'],

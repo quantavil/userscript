@@ -152,6 +152,49 @@ export async function captureImage(
   throw new Error(`Unsupported captcha element <${el.tagName.toLowerCase()}>. Pick an <img>, <canvas> or <svg>`);
 }
 
+/**
+ * One numbered picture showing the element turned to each of `angles` (degrees, clockwise).
+ * Choosing among them is far more reliable than asking a model for an angle.
+ */
+export async function captureRotations(
+  el: Element,
+  angles: number[],
+  opts: { http?: Http; signal?: AbortSignal } = {},
+): Promise<CapturedImage> {
+  const shot = await captureImage(el, opts);
+  const img = new Image();
+  img.src = `data:${shot.mime};base64,${shot.base64}`;
+  await imageReady(img, 5000);
+
+  const cols = Math.ceil(Math.sqrt(angles.length));
+  const side = Math.min(160, Math.floor(MAX_SIDE / cols));
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * side;
+  canvas.height = Math.ceil(angles.length / cols) * side;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const scale = side / Math.max(shot.width, shot.height);
+  const w = shot.width * scale;
+  const h = shot.height * scale;
+  const cells = angles.map((_, i) => ({ x: (i % cols) * side, y: Math.floor(i / cols) * side, w: side, h: side }));
+  angles.forEach((angle, i) => {
+    const cell = cells[i] as Cell;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cell.x, cell.y, side, side);
+    ctx.clip();
+    ctx.translate(cell.x + side / 2, cell.y + side / 2);
+    ctx.rotate((angle * Math.PI) / 180);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  });
+  annotateCells(ctx, cells);
+  return { ...encode(canvas), width: canvas.width, height: canvas.height, refetched: shot.refetched };
+}
+
 /** Readable from the page itself: same origin, data: and blob: URLs. */
 const isLocal = (url: string) =>
   url.startsWith('data:') || url.startsWith('blob:') || new URL(url, location.href).origin === location.origin;

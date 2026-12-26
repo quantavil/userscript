@@ -1,0 +1,169 @@
+/** The captcha types added in 2.7.0: text questions, click-on-picture and rotate. */
+import { afterEach, describe, expect, test } from 'bun:test';
+import * as v from 'valibot';
+import { SiteRuleSchema } from '../src/config/schema.ts';
+import { createStore, type KV } from '../src/config/store.ts';
+import { rotationOf, turnBetween } from '../src/dom/angle.ts';
+import type { Http, HttpRequest } from '../src/net/http.ts';
+import { createProviders } from '../src/providers/index.ts';
+import type { CompleteInput } from '../src/providers/types.ts';
+import { buildPrompt, normalizeAnswer } from '../src/solver/answer.ts';
+import { createController } from '../src/solver/controller.ts';
+import { parsePoints } from '../src/solver/points.ts';
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+const QUESTION = v.parse(SiteRuleSchema, { kind: 'question', captcha: '#q', input: '#a' });
+
+async function solve(rule: Record<string, unknown>, reply: string) {
+  const data = new Map<string, unknown>();
+  const kv: KV = {
+    get: <T>(k: string, d: T) => (data.has(k) ? (data.get(k) as T) : d),
+    set: (k, value) => void data.set(k, structuredClone(value)),
+    keys: () => [...data.keys()],
+  };
+  const store = createStore(kv);
+  store.setApiKey('gemini', 'k');
+  store.saveSite('example.com', v.parse(SiteRuleSchema, { auto: false, ...rule }));
+  const registry = createProviders(async () => ({ status: 200, text: '' }));
+  const asked: CompleteInput[] = [];
+  registry.gemini.complete = async (_cfg, input) => {
+    asked.push(input);
+    return reply;
+  };
+  const angles: number[][] = [];
+  const shot = { mime: 'image/png' as const, base64: '', width: 1, height: 1, refetched: false };
+  const ctl = createController({
+    store,
+    registry,
+    capture: async () => shot,
+    captureRotations: async (_el, list) => {
+      angles.push(list);
+      return shot;
+    },
+    location: () => ({ hostname: 'example.com', host: 'example.com', pathname: '/' }),
+    clickDelay: () => 0,
+  });
+  ctl.rematch();
+  await ctl.solve('manual');
+  ctl.stop();
+  return { status: ctl.status.value, asked, angles };
+}
+
+describe('question written as text', () => {
+  test('sends the question without a picture and types the answer', async () => {
+    document.body.innerHTML = '<label id="q">What day is  today?</label><input id="a">';
+    const { status, asked } = await solve({ kind: 'question', captcha: '#q', input: '#a' }, 'Friday.');
+    expect(asked[0]?.image).toBeUndefined();
+    expect(asked[0]?.prompt).toContain('What day is today?');
+    expect((document.querySelector('#a') as HTMLInputElement).value).toBe('Friday');
+    expect(status.phase).toBe('solved');
+  });
+
+  test('short and multi-word answers are not held to the image-captcha rules', () => {
+    expect(normalizeAnswer('7', QUESTION)).toBe('7');
+    expect(normalizeAnswer('The answer is: "New York"', QUESTION)).toBe('New York');
+    expect(buildPrompt(QUESTION, 'Q?')).toContain('Question: Q?');
+  });
+});
+
+describe('click on the picture', () => {
+  test('clicks each spot in order, scaled to the element', async () => {
+    document.body.innerHTML = '<div><img id="cap" src="a.png"></div>';
+    const img = document.querySelector('#cap') as HTMLImageElement;
+    img.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100 }) as DOMRect;
+    const original = document.elementsFromPoint;
+    document.elementsFromPoint = () => [img];
+    const clicks: [number, number][] = [];
+    img.addEventListener('click', (e) => clicks.push([(e as MouseEvent).clientX, (e as MouseEvent).clientY]));
+    const { status, asked } = await solve(
+      { kind: 'click', captcha: '#cap' },
+      '{"points":[{"x":500,"y":500},{"x":0,"y":1000}]}',
+    );
+    document.elementsFromPoint = original;
+    expect(asked[0]?.json).toBe('points');
+    expect(clicks).toEqual([
+      [110, 70],
+      [10, 120],
+    ]);
+    expect(status.text).toBe('Clicked 2 spots');
+  });
+
+  test('does not click through something covering the picture', async () => {
+    document.body.innerHTML = '<div><img id="cap" src="a.png"></div><button id="ad">Buy</button>';
+    const original = document.elementsFromPoint;
+    const ad = document.querySelector('#ad') as Element;
+    document.elementsFromPoint = () => [ad];
+    let bought = 0;
+    ad.addEventListener('click', () => bought++);
+    const { status } = await solve({ kind: 'click', captcha: '#cap' }, '{"points":[{"x":1,"y":1}]}');
+    document.elementsFromPoint = original;
+    expect(bought).toBe(0);
+    expect(status.text).toBe('Something is covering the captcha');
+  });
+
+  test('rejects replies that are not spots inside the picture', () => {
+    expect(() => parsePoints('{"points":[]}')).toThrow('nothing to click');
+    expect(() => parsePoints('{"points":[{"x":1200,"y":1}]}')).toThrow('outside');
+    expect(() => parsePoints('left corner')).toThrow('Expected JSON');
+  });
+});
+
+describe('rotate', () => {
+  function turner(step: number) {
+    document.body.innerHTML = '<img id="cap" src="a.png"><button id="turn"></button>';
+    const img = document.querySelector('#cap') as HTMLImageElement;
+    let angle = 0;
+    let presses = 0;
+    document.querySelector('#turn')?.addEventListener('click', () => {
+      presses++;
+      angle += step;
+      img.style.transform = `rotate(${angle}deg)`;
+    });
+    return { img, presses: () => presses };
+  }
+
+  test('learns the step, offers every position and presses up to the chosen one', async () => {
+    const { img, presses } = turner(-45);
+    const { status, angles } = await solve({ kind: 'rotate', captcha: '#cap', turnButton: '#turn' }, '{"tiles":[4]}');
+    expect(angles[0]).toEqual([315, 270, 225, 180, 135, 90, 45, 0]);
+    expect(presses()).toBe(4);
+    expect(rotationOf(img)).toBe(180);
+    expect(status.text).toBe('Turned 4 steps');
+  });
+
+  test('says so when the button does not turn anything it can measure', async () => {
+    turner(0);
+    const { status } = await solve({ kind: 'rotate', captcha: '#cap', turnButton: '#turn' }, '{"tiles":[1]}');
+    expect(status.phase).toBe('error');
+    expect(status.text).toContain('did not turn');
+  }, 10_000);
+
+  test('angles wrap', () => {
+    expect(turnBetween(345, 0)).toBe(15);
+    expect(turnBetween(0, 345)).toBe(-15);
+  });
+});
+
+test('each type requires exactly what it uses', () => {
+  const ok = (rule: object) => v.safeParse(SiteRuleSchema, rule).success;
+  expect(ok({ kind: 'click', captcha: '#c' })).toBe(true);
+  expect(ok({ kind: 'question', captcha: '#c' })).toBe(false);
+  expect(ok({ kind: 'rotate', captcha: '#c' })).toBe(false);
+  expect(ok({ kind: 'rotate', captcha: '#c', turnButton: '#t' })).toBe(true);
+});
+
+test('a Gemini request for a text question carries no picture', async () => {
+  const sent: HttpRequest[] = [];
+  const http: Http = async (req) => {
+    sent.push(req);
+    return { status: 200, text: '{"candidates":[{"content":{"parts":[{"text":"x"}]}}]}' };
+  };
+  await createProviders(http).gemini.complete(
+    { apiKey: 'k', model: 'gemini-3.5-flash-lite', baseUrl: '' },
+    { prompt: 'q' },
+  );
+  expect(JSON.parse(sent[0]?.body as string).contents[0].parts).toEqual([{ text: 'q' }]);
+});

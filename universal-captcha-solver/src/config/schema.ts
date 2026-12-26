@@ -25,22 +25,28 @@ const optionalSelector = v.optional(
   '',
 );
 
-const CAPTCHA_KINDS = ['text', 'math', 'grid'] as const;
+const CAPTCHA_KINDS = ['text', 'math', 'question', 'grid', 'click', 'rotate'] as const;
 export type CaptchaKind = (typeof CAPTCHA_KINDS)[number];
 export type SolveBy = 'image' | 'audio';
 
+/** Kinds that type an answer into a box; the others act by clicking. */
+export const typesAnswer = (kind: CaptchaKind) => kind === 'text' || kind === 'math' || kind === 'question';
+
 export const SiteRuleSchema = v.pipe(
   v.object({
+    /** The picture to read; for `question`, the element holding the question. */
     captcha: selector,
-    /** Text field for the answer. Required for text/math; unused for image grids. */
+    /** Text field for the answer. Required for text/math/question; unused by the rest. */
     input: optionalSelector,
-    /** Optional button to click after a successful fill (or the grid's Verify button). Empty = don't submit. */
+    /** Optional button to click after a successful fill (or the Verify button of a grid, click or rotate captcha). Empty = don't submit. */
     submit: optionalSelector,
     kind: v.optional(v.picklist(CAPTCHA_KINDS), 'text'),
     /** Grid only: clickable tiles in reading order. Empty = click by position over the captcha image. */
     tiles: optionalSelector,
-    /** Grid only: element whose text says what to select ("Select all images with buses"). */
+    /** Grid and click: element whose text says what to select ("Select all images with buses"). */
     instruction: optionalSelector,
+    /** Rotate only: the button that turns the picture one step. */
+    turnButton: optionalSelector,
     /** Grid only: tiles per side. 0 = infer from the tile count (default 3). */
     gridSize: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(8)), 0),
     /** Grid only: build the picture from the tiles (each tile is its own image, e.g. hCaptcha). */
@@ -70,8 +76,12 @@ export const SiteRuleSchema = v.pipe(
     enabled: v.optional(v.boolean(), true),
   }),
   v.forward(
-    v.partialCheck([['kind'], ['input']], (r) => r.kind === 'grid' || Boolean(r.input), REQUIRED),
+    v.partialCheck([['kind'], ['input']], (r) => !typesAnswer(r.kind) || Boolean(r.input), REQUIRED),
     ['input'],
+  ),
+  v.forward(
+    v.partialCheck([['kind'], ['turnButton']], (r) => r.kind !== 'rotate' || Boolean(r.turnButton), REQUIRED),
+    ['turnButton'],
   ),
   // Errors land on the field itself so the editor can show them in place.
   v.forward(

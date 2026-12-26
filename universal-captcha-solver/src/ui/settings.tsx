@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { controller, providers, store } from '../app.ts';
 import { PRESETS, presetRules, presetState } from '../config/presets.ts';
-import { PROVIDER_IDS, type ProviderId } from '../config/schema.ts';
+import { PROVIDER_IDS, type ProviderId, typesAnswer } from '../config/schema.ts';
 import { exportSites, importSites, pickJsonFile } from '../flows/data.ts';
 import { configureCurrentPage, configureGridPage } from '../flows/setup.ts';
 import { resolveProvider } from '../solver/controller.ts';
@@ -303,8 +303,8 @@ function SitesTab() {
         </div>
       </section>
       <p class="hint">
-        Solves distorted-text, math, image-grid and audio captchas. Not Turnstile, invisible reCAPTCHA scoring, sliders
-        or puzzles.
+        Solves distorted-text, math, text-question, image-grid, audio, click-on-picture and rotate captchas. Not
+        Turnstile, invisible reCAPTCHA scoring or sliders.
       </p>
       {sites.length === 0 ? (
         <p class="empty">
@@ -317,11 +317,13 @@ function SitesTab() {
               {pattern} {pattern === here && <span class="chip ok">active here</span>}
             </div>
             <div class="sel">
-              {rule.kind !== 'grid'
+              {typesAnswer(rule.kind)
                 ? `${rule.captcha} → ${rule.input}`
-                : rule.solveBy === 'audio'
-                  ? `audio: ${rule.audioSource} → ${rule.audioInput}`
-                  : `grid: ${rule.captcha}${rule.tiles ? ` · tiles ${rule.tiles}` : ''}`}
+                : rule.kind !== 'grid'
+                  ? `${rule.kind}: ${rule.captcha}`
+                  : rule.solveBy === 'audio'
+                    ? `audio: ${rule.audioSource} → ${rule.audioInput}`
+                    : `grid: ${rule.captcha}${rule.tiles ? ` · tiles ${rule.tiles}` : ''}`}
               {rule.autoCheckbox && ' · ticks the checkbox'}
             </div>
             <StatsLine pattern={pattern} />

@@ -13,7 +13,17 @@ const CHARSET_NAME = {
   any: '',
 } as const;
 
-export function buildPrompt(rule: Shape): string {
+export function buildPrompt(rule: Shape, question = ''): string {
+  if (rule.kind === 'question') {
+    return [
+      'This is a CAPTCHA question meant to tell people from scripts.',
+      'Reply with ONLY the answer, as short as possible: one word or number, no explanation.',
+      `Question: ${question}`,
+      rule.hint,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
   if (rule.kind === 'math') {
     return [
       'The image shows a simple arithmetic CAPTCHA.',
@@ -63,7 +73,7 @@ export function normalizeAnswer(raw: string, rule: Shape): string {
     .filter(Boolean);
   // …or on the same line: "The answer is: K3PZ". The part after the last colon is the answer.
   // With "anything" allowed a colon may be part of the captcha, so only one followed by a space counts.
-  const preface = rule.charset === 'any' ? /:\s+|：\s*/ : /[:：]/;
+  const preface = rule.charset === 'any' || rule.kind === 'question' ? /:\s+|：\s*/ : /[:：]/;
   const last = (lines.at(-1) ?? '').split(preface).at(-1)?.trim() ?? '';
   if (!last) throw new AnswerError('Empty answer');
 
@@ -74,12 +84,15 @@ export function normalizeAnswer(raw: string, rule: Shape): string {
     return n;
   }
 
-  let answer = last.replace(ALLOWED[rule.charset], '');
+  // A question's answer is a word or a phrase, so the character and minimum-length rules don't apply.
+  const free = rule.kind === 'question';
+  let answer = free ? last.replace(/^["'“]+|["'”.!]+$/g, '').trim() : last.replace(ALLOWED[rule.charset], '');
+  if (!answer) throw new AnswerError('Empty answer');
   if (rule.caseMode === 'upper') answer = answer.toUpperCase();
   else if (rule.caseMode === 'lower') answer = answer.toLowerCase();
 
   const min = minLengthOf(rule);
-  if (answer.length < min) {
+  if (!free && answer.length < min) {
     throw new AnswerError(`Answer "${answer}" is shorter than ${min} characters`);
   }
   if (rule.maxLength && answer.length > rule.maxLength) {

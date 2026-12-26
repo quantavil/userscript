@@ -1,6 +1,6 @@
 import { gmHttp, type Http, HttpError } from '../net/http.ts';
 import { AUDIO_PROMPT } from '../solver/audio.ts';
-import type { Provider } from './types.ts';
+import type { JsonShape, Provider } from './types.ts';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -36,11 +36,16 @@ export function parseGeminiReply(body: string): string {
 
 type Media = { mime_type: string; data: string };
 
-/** Grid replies: Gemini's structured output guarantees parseable `{"tiles":[int…]}`. */
-const TILES_SCHEMA = {
+const object = (key: string, items: object) => ({
   type: 'OBJECT',
-  properties: { tiles: { type: 'ARRAY', items: { type: 'INTEGER' } } },
-  required: ['tiles'],
+  properties: { [key]: { type: 'ARRAY', items } },
+  required: [key],
+});
+const INTEGER = { type: 'INTEGER' };
+/** Gemini's structured output guarantees parseable JSON of these shapes. */
+const SCHEMAS: Record<JsonShape, object> = {
+  tiles: object('tiles', INTEGER),
+  points: object('points', { type: 'OBJECT', properties: { x: INTEGER, y: INTEGER }, required: ['x', 'y'] }),
 };
 
 async function generate(
@@ -49,21 +54,21 @@ async function generate(
   accepted: Map<string, number>,
   cfg: { apiKey: string; model: string },
   prompt: string,
-  media: Media,
+  media?: Media,
   signal?: AbortSignal,
-  json = false,
+  json?: JsonShape,
 ): Promise<string> {
   const model = cfg.model.replace(/^models\//, '');
   const levels = thinkingLevels(model);
   const opts = { level: accepted.get(model) ?? 0, json };
   const body = () =>
     JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: media }] }],
+      contents: [{ role: 'user', parts: [{ text: prompt }, ...(media ? [{ inline_data: media }] : [])] }],
       generationConfig: {
         // No temperature: deprecated from Gemini 3.5 on. The cap includes thought tokens.
         maxOutputTokens: 2048,
         ...(levels[opts.level] ? { thinkingConfig: { thinkingLevel: levels[opts.level] } } : {}),
-        ...(opts.json ? { responseMimeType: 'application/json', responseSchema: TILES_SCHEMA } : {}),
+        ...(opts.json ? { responseMimeType: 'application/json', responseSchema: SCHEMAS[opts.json] } : {}),
       },
     });
   // Key goes in a header, never in the URL (URLs end up in logs and referrers).
@@ -85,7 +90,7 @@ async function generate(
       // Some models reject a thinking level or JSON mode; step past the offending option and retry.
       const msg = e instanceof HttpError && e.status === 400 ? e.message : '';
       if (levels[opts.level] && /thinking/i.test(msg)) opts.level++;
-      else if (opts.json && /schema|mime|json/i.test(msg)) opts.json = false;
+      else if (opts.json && /schema|mime|json/i.test(msg)) opts.json = undefined;
       else throw e;
     }
   }
@@ -108,7 +113,8 @@ export const createGemini = (http: Http = gmHttp): Provider => {
     suggestedAudioModels: [],
 
     complete(cfg, { image, prompt, json, signal }) {
-      return generate(http, accepted, cfg, prompt, { mime_type: image.mime, data: image.base64 }, signal, json);
+      const media = image && { mime_type: image.mime, data: image.base64 };
+      return generate(http, accepted, cfg, prompt, media, signal, json);
     },
 
     async transcribe(cfg, { audio, signal }) {

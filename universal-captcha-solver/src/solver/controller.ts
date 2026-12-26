@@ -1,18 +1,27 @@
 import { effect, signal, untracked } from '@preact/signals';
 import { findBestRule, type LocationLike, type RuleMatch } from '../config/match.ts';
-import type { ProviderId, Settings, SiteRule } from '../config/schema.ts';
+import { type ProviderId, type Settings, type SiteRule, typesAnswer } from '../config/schema.ts';
 import type { Store } from '../config/store.ts';
 import { humanClick, pause, whenOnScreen } from '../dom/click.ts';
 import { clickElement, fillInput, isTextField } from '../dom/fill.ts';
 import { tileSignature } from '../dom/tiles.ts';
 import { elementSignature, onUrlChange, type Watch, watchCaptcha } from '../dom/watch.ts';
-import { captureAudio, captureImage, captureTiles } from '../image/capture.ts';
+import { captureAudio, captureImage, captureRotations, captureTiles } from '../image/capture.ts';
 import type { Provider, ProviderConfig } from '../providers/index.ts';
 import { abortError, isAbort } from '../util.ts';
 import { buildPrompt, normalizeAnswer } from './answer.ts';
 import { explainError, withRetry } from './errors.ts';
 import { RateGuard } from './guard.ts';
-import { audioUrl, type RunContext, type RunResult, runAudio, runGrid, switchToImages } from './runs.ts';
+import {
+  audioUrl,
+  type RunContext,
+  type RunResult,
+  runAudio,
+  runClick,
+  runGrid,
+  runRotate,
+  switchToImages,
+} from './runs.ts';
 
 export type Phase = 'idle' | 'solving' | 'solved' | 'error' | 'missing' | 'paused';
 export interface Status {
@@ -68,6 +77,7 @@ export interface ControllerDeps {
   capture?: typeof captureImage;
   captureTiles?: typeof captureTiles;
   captureAudio?: typeof captureAudio;
+  captureRotations?: typeof captureRotations;
   location?: () => LocationLike;
   /** Pause between synthetic tile clicks; randomised so it doesn't look scripted. */
   clickDelay?: () => number;
@@ -81,6 +91,11 @@ const ROUND_GAP_MS = 30_000;
 
 const humanDelay = () => 180 + Math.random() * 220;
 const isGrid = (rule: SiteRule) => rule.kind === 'grid';
+/**
+ * Kinds solved by clicking on the page. Those clicks can change the page, so they get the round
+ * cap, the "already answered" memory and a Stop that holds.
+ */
+const actsByClicking = (rule: SiteRule) => !typesAnswer(rule.kind);
 const isChecked = (el: Element) =>
   el.getAttribute('aria-checked') === 'true' || (el instanceof HTMLInputElement && el.checked);
 
@@ -112,6 +127,7 @@ export function createController({
   capture = captureImage,
   captureTiles: composeTiles = captureTiles,
   captureAudio: fetchAudio = captureAudio,
+  captureRotations: composeRotations = captureRotations,
   location: getLoc = () => window.location,
   clickDelay = humanDelay,
   now = Date.now,
@@ -147,7 +163,7 @@ export function createController({
       .model;
   };
 
-  /** A grid the user stopped is left alone until they press Solve or it goes away. */
+  /** A clicking captcha the user stopped is left alone until they press Solve or it goes away. */
   let held = false;
 
   /** The Stop button: abandon the running solve. */
@@ -157,7 +173,7 @@ export function createController({
     abort?.abort();
     busy = false;
     const rule = match.value?.rule;
-    held = Boolean(rule && isGrid(rule));
+    held = Boolean(rule && actsByClicking(rule));
     set({ phase: 'idle', text: 'Stopped' });
   }
 
@@ -166,9 +182,10 @@ export function createController({
     if (!current?.rule.enabled) return;
     const { rule, pattern } = current;
     const grid = isGrid(rule);
+    const clicking = actsByClicking(rule);
 
     if (trigger === 'auto') {
-      if (grid) {
+      if (clicking) {
         // Mutations from our own clicks (selection marks, swapped tiles) are not a new challenge.
         if (busy || held) return;
         const sig = challengeSignature(rule);
@@ -204,7 +221,7 @@ export function createController({
     abort = ac;
     const id = ++runId;
     const started = performance.now();
-    busy = grid;
+    busy = clicking;
     set({ phase: 'solving', text: audio ? 'Listening…' : 'Solving…' });
     const stat = (event: 'try' | 'answered' | 'error', ms = 0) => store.recordStat(pattern, cfg.model, event, ms);
 
@@ -218,6 +235,7 @@ export function createController({
         capture,
         captureTiles: composeTiles,
         captureAudio: fetchAudio,
+        captureRotations: composeRotations,
         clickDelay,
         onRequest: () => stat('try'),
       };
@@ -231,7 +249,15 @@ export function createController({
           set({ phase: 'missing', text: 'Captcha not found on this page' });
           return;
         }
-        result = grid ? await runGrid(ctx, el) : await solveText(ctx, el);
+        const run = {
+          grid: runGrid,
+          click: runClick,
+          rotate: runRotate,
+          text: solveText,
+          math: solveText,
+          question: solveText,
+        };
+        result = await run[rule.kind](ctx, el);
       }
       if (id !== runId) return;
       const ms = Math.round(performance.now() - started);
@@ -245,7 +271,7 @@ export function createController({
     } finally {
       if (id === runId) {
         busy = false;
-        if (grid) {
+        if (clicking) {
           lastSolved = challengeSignature(rule);
           lastRound = now(); // a slow run must not make the next round look like a new challenge
         }
@@ -253,14 +279,16 @@ export function createController({
     }
   }
 
-  /** Text and math: read the picture, type the answer, optionally submit. */
+  /** Text, math and question: read the picture or the question, type the answer, optionally submit. */
   async function solveText(ctx: RunContext, el: Element): Promise<RunResult> {
     const { rule, provider, cfg, signal } = ctx;
-    const image = await capture(el, { signal });
+    const asked = rule.kind === 'question';
+    const question = asked ? (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+    if (asked && !question) throw new Error('The question element has no text');
+    const image = asked ? undefined : await capture(el, { signal });
     ctx.onRequest();
-    const raw = await withRetry(() => provider.complete(cfg, { image, prompt: buildPrompt(rule), signal }), {
-      signal,
-    });
+    const prompt = buildPrompt(rule, question);
+    const raw = await withRetry(() => provider.complete(cfg, { image, prompt, signal }), { signal });
     if (!ctx.current()) throw abortError();
     const answer = normalizeAnswer(raw, rule);
     const input = document.querySelector(rule.input);
@@ -269,7 +297,7 @@ export function createController({
     if (rule.submit) setTimeout(() => clickElement(rule.submit), 80);
     return {
       answer,
-      warning: image.refetched ? 'Image was re-downloaded; it may differ from the one shown' : undefined,
+      warning: image?.refetched ? 'Image was re-downloaded; it may differ from the one shown' : undefined,
     };
   }
 
@@ -356,7 +384,11 @@ export function createController({
         if (match.value?.rule.auto && store.settings.value.autoSolve) void solve('auto');
       },
       120,
-      isGrid(rule) ? () => challengeSignature(rule) : undefined,
+      actsByClicking(rule)
+        ? () => challengeSignature(rule)
+        : rule.kind === 'question'
+          ? (el) => el.textContent ?? ''
+          : undefined,
     );
   }
 

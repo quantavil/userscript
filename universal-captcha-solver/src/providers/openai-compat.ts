@@ -107,7 +107,9 @@ export const createOpenAICompat =
                   role: 'user',
                   content: [
                     { type: 'text', text: prompt },
-                    { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } },
+                    ...(image
+                      ? [{ type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.base64}` } }]
+                      : []),
                   ],
                 },
               ],
