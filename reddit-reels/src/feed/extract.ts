@@ -145,7 +145,6 @@ export function extractPost(el: HTMLElement): Post | null {
   } else if (embedUrl) {
     kind = 'embed';
     post.embedUrl = embedUrl;
-    post.linkUrl = contentHref; // Tells a Short (vertical) from a regular video.
   } else if (type === 'gallery') {
     const images = readGallery(el);
     if (images.length) {

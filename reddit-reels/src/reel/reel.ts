@@ -20,7 +20,16 @@ import { readFlag, writeFlag } from '../store';
 import { escapeHtml, formatTime } from '../utils';
 import { ICONS } from './icons';
 import css from './reel.css?inline';
-import { buildSlide, isVideoKind, mountSlide, postUrl, type SlideRefs, setVoteUi, unmountSlide } from './slide';
+import {
+  buildSlide,
+  isVideoKind,
+  markOverflow,
+  mountSlide,
+  postUrl,
+  type SlideRefs,
+  setVoteUi,
+  unmountSlide,
+} from './slide';
 
 const MOUNT_RADIUS = 1;
 const LOAD_AHEAD = 5;
@@ -136,7 +145,7 @@ export class Reel {
           <span>Hold a video for 2× speed</span>
         </div>
       </div>
-      <div class="top">
+      <div class="topbar">
         <button type="button" class="icon-btn" data-action="close" aria-label="Close reels">${ICONS.close}</button>
         <span class="feed-name"></span>
         <div class="top-right">
@@ -291,8 +300,16 @@ export class Reel {
     this.el.classList.remove('has-video', 'gif');
     this.setState({ loading: false, blocked: false, error: '' });
     this.mountAround(this.active);
+    this.dropFallbacks();
     this.syncImmersive();
     this.loadMore();
+  }
+
+  /** Fallback players are iframes we can't pause: they only live on the active slide. */
+  private dropFallbacks(keep?: HTMLElement): void {
+    this.track.querySelectorAll('iframe.rg-fallback').forEach((f) => {
+      if (!keep?.contains(f)) f.remove();
+    });
   }
 
   private activate(i: number): void {
@@ -306,10 +323,7 @@ export class Reel {
     refs.root.inert = false;
     this.setState({ loading: false, blocked: false, error: '' });
     this.mountAround(i);
-    // Fallback players are iframes we can't pause: they only live on the active slide.
-    this.track.querySelectorAll('iframe.rg-fallback').forEach((f) => {
-      if (!refs.root.contains(f)) f.remove();
-    });
+    this.dropFallbacks(refs.root);
 
     if (post.kind === 'video' && post.el?.isConnected) {
       // Reddit fills in the direct mp4 (packaged-media-json) a while after render; re-read it.
@@ -381,20 +395,10 @@ export class Reel {
       passive: true,
     });
     this.track.addEventListener('scrollend', () => this.settle());
-    this.track.addEventListener(
-      'pointerdown',
-      () => {
-        this.navigationTarget = null;
-      },
-      { passive: true },
-    );
-    this.track.addEventListener(
-      'wheel',
-      () => {
-        this.navigationTarget = null;
-      },
-      { passive: true },
-    );
+    // A finger or the wheel takes over from a keyboard or auto-advance scroll.
+    for (const type of ['pointerdown', 'wheel']) {
+      this.track.addEventListener(type, () => (this.navigationTarget = null), { passive: true });
+    }
     const touch = (e: TouchEvent) => {
       this.touching = e.touches.length > 0;
       if (!this.touching) this.onScroll();
@@ -479,6 +483,8 @@ export class Reel {
         if (this.navigationTarget !== null) {
           this.track.scrollTo({ top: this.navigationTarget * this.track.clientHeight, behavior: 'smooth' });
         } else if (this.active >= 0) this.track.scrollTop = this.active * this.track.clientHeight;
+        // A different height can cut a text body that fitted before, or the reverse.
+        this.track.querySelectorAll<HTMLElement>('.card').forEach(markOverflow);
       });
     };
     window.addEventListener('resize', onResize);
@@ -513,7 +519,7 @@ export class Reel {
       if (this.activePost) this.openReader(this.activePost);
       return;
     }
-    if (target.closest?.('a, .seek, .gallery .count, .top')) return;
+    if (target.closest?.('a')) return;
     if (target.closest?.('.title')) {
       target.closest('.title')?.classList.toggle('open');
       return;
@@ -565,20 +571,6 @@ export class Reel {
     this.setState({
       error: `${message} <a href="${escapeHtml(postUrl(post))}" target="_blank" rel="noopener">Open on Reddit</a>`,
     });
-  }
-
-  private share(post: Post): void {
-    const url = postUrl(post);
-    if (navigator.share && isMobile()) {
-      // Rejects when the sheet is dismissed: nothing to report.
-      navigator.share({ title: post.title, url }).catch(() => {});
-      return;
-    }
-    const copied = navigator.clipboard?.writeText(url) ?? Promise.reject(new Error('no clipboard'));
-    copied.then(
-      () => this.toast('Link copied'),
-      () => this.toast("Couldn't copy the link"),
-    );
   }
 
   private syncAuto(): void {
@@ -680,9 +672,6 @@ export class Reel {
         this.track.scrollTop = 0;
         this.settle();
         break;
-      case 'share':
-        if (post) this.share(post);
-        break;
       case 'auto':
         this.autoAdvance = !this.autoAdvance;
         writeFlag('autoadvance', this.autoAdvance);
@@ -692,7 +681,6 @@ export class Reel {
       case 'sound':
         // While the browser forced mute, the button means "give me sound".
         this.player.setMuted(this.player.autoplayMuted ? false : !this.player.muted);
-        this.syncSound();
         break;
       case 'up':
       case 'down':
@@ -827,7 +815,7 @@ export class Reel {
 
   /** The sheet is modal: keep focus from reaching the reel under it. */
   private setBackgroundInert(inert: boolean): void {
-    for (const el of this.el.querySelectorAll<HTMLElement>(':scope > .track, :scope > .top, :scope > .hud')) {
+    for (const el of this.el.querySelectorAll<HTMLElement>(':scope > .track, :scope > .topbar, :scope > .hud')) {
       el.inert = inert;
     }
   }
@@ -982,8 +970,9 @@ export class Reel {
     frame.className = 'rg-fallback';
     frame.src = `https://www.redgifs.com/ifr/${encodeURIComponent(id)}`;
     frame.allow = 'autoplay; fullscreen';
-    refs.root.classList.add('vertical-embed');
     refs.media.appendChild(frame);
     this.syncImmersive();
+    // Their player always starts muted and takes no URL option for it.
+    if (!this.player.muted) this.toast('For sound, tap the speaker in the RedGifs player');
   }
 }

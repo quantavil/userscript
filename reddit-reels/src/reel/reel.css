@@ -7,7 +7,17 @@
   box-sizing: border-box;
 }
 
+/* Every offset from a screen edge comes from these. */
 .reel {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  /* Content starts below the top bar. */
+  --ceiling: calc(var(--safe-t) + 64px);
+  /* What text cards and embedded players leave free: the rail on the right, the info at the bottom. */
+  --gutter: calc(var(--safe-r) + 64px);
+  --clear: calc(var(--safe-b) + 86px);
   position: fixed;
   inset: 0;
   z-index: 2147483646;
@@ -35,7 +45,6 @@ button {
   padding: 0;
   margin: 0;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
 button:focus-visible,
@@ -45,9 +54,12 @@ a:focus-visible {
 }
 
 /* ---------- Vertical track ---------- */
+/* 1px short of the screen on purpose. Android browsers promote a scroller that fills the
+   viewport to "root scroller": swipes then show and hide the toolbar, resize every slide
+   mid-swipe and leave the reel resting between two posts, controls off screen. */
 .track {
   position: absolute;
-  inset: 0;
+  inset: 1px 0 0;
   overflow-y: auto;
   overflow-x: hidden;
   scroll-snap-type: y mandatory;
@@ -110,7 +122,6 @@ a:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: transparent;
   display: block;
 }
 
@@ -129,15 +140,20 @@ a:focus-visible {
   display: none;
 }
 
+/* Embedded players have their own buttons along the bottom and right: nothing of ours covers them. */
 .media > iframe {
-  width: 100%;
-  height: min(100%, 56.25vw);
+  position: absolute;
+  top: var(--ceiling);
+  left: var(--safe-l);
+  width: calc(100% - var(--safe-l) - var(--gutter));
+  height: calc(100% - var(--ceiling) - var(--clear));
   border: 0;
   background: #000;
 }
 
-.slide.vertical-embed .media > iframe {
-  height: 100%;
+/* One title line, which is what --clear leaves room for. */
+.slide:has(iframe) .title {
+  -webkit-line-clamp: 1;
 }
 
 .shade {
@@ -145,8 +161,8 @@ a:focus-visible {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 45%;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+  height: max(45%, 220px);
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.6) 40%, rgba(0, 0, 0, 0));
   pointer-events: none;
 }
 
@@ -195,8 +211,8 @@ a:focus-visible {
 
 .count {
   position: absolute;
-  top: calc(64px + env(safe-area-inset-top, 0px));
-  right: 14px;
+  top: var(--ceiling);
+  right: calc(var(--safe-r) + 14px);
   padding: 4px 10px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.55);
@@ -217,19 +233,13 @@ a:focus-visible {
 
 .card {
   position: absolute;
-  top: calc(64px + env(safe-area-inset-top, 0px));
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-  left: 20px;
-  /* The action rail floats on the right. */
-  right: 72px;
+  top: var(--ceiling);
+  bottom: var(--clear);
+  left: calc(var(--safe-l) + 20px);
+  right: calc(var(--gutter) + 8px);
   display: flex;
   flex-direction: column;
   justify-content: center;
-}
-
-/* A title-only post sits mid-screen, clear of the rail: center it on the screen. */
-.card.solo {
-  right: 20px;
 }
 
 .card-inner {
@@ -254,6 +264,10 @@ a:focus-visible {
   word-break: break-word;
   text-wrap: balance;
   flex: 0 0 auto;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
 }
 
@@ -267,10 +281,6 @@ a:focus-visible {
 
 .card h2.t-m {
   font-size: 20px;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .card .body {
@@ -320,7 +330,9 @@ a:focus-visible {
   overflow: hidden;
   margin-bottom: 16px;
   background: rgba(255, 255, 255, 0.06);
-  flex: 0 0 auto;
+  /* Gives way first on short screens. */
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .card .thumb img {
@@ -466,6 +478,7 @@ a:focus-visible {
   z-index: 8;
   display: flex;
   flex-direction: column;
+  padding: 0 var(--safe-r) 0 var(--safe-l);
   background: radial-gradient(120% 50% at 0% 0%, hsl(var(--hue, 16) 55% 18% / 0.9) 0%, transparent 60%), #0b0c0e;
   transform: translateY(100%);
   visibility: hidden;
@@ -486,7 +499,7 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px 16px;
+  padding: calc(8px + var(--safe-t)) 8px 8px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 13px;
   color: #b9bec6;
@@ -508,7 +521,6 @@ a:focus-visible {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
   padding: 18px 20px 28px;
 }
 
@@ -535,7 +547,7 @@ a:focus-visible {
 .reader-actions {
   display: flex;
   gap: 10px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 16px calc(10px + var(--safe-b));
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -561,12 +573,12 @@ a:focus-visible {
 }
 
 /* ---------- Chrome ---------- */
-.top {
+.topbar {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 0;
+  padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) 0 calc(12px + var(--safe-l));
   display: grid;
   /* Equal sides keep the feed name centred. */
   grid-template-columns: 96px 1fr 96px;
@@ -576,11 +588,11 @@ a:focus-visible {
   pointer-events: none;
 }
 
-.top button {
+.topbar button {
   pointer-events: auto;
 }
 
-.top > .icon-btn {
+.topbar > .icon-btn {
   justify-self: start;
 }
 
@@ -590,18 +602,16 @@ a:focus-visible {
   gap: 8px;
 }
 
-.icon-btn.on {
-  color: #ff4500;
-}
-
-.icon-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
+/* Dark discs keep the icons readable over bright media. */
+.icon-btn,
+.rail button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.4);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 }
 
@@ -610,23 +620,55 @@ a:focus-visible {
   height: 24px;
 }
 
+.icon-btn.on,
+.rail .up.on,
+.rail .cc.on {
+  color: #ff4500;
+}
+
+.rail .down.on {
+  color: #7193ff;
+}
+
 .feed-name {
   font-weight: 700;
   font-size: 15px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
-  max-width: 50vw;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.info {
+/* Info and rail share one grid between the top bar and the seek bar, so they can't overlap. */
+.dock {
   position: absolute;
-  left: 14px;
-  right: 78px;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  z-index: 3;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  top: var(--ceiling);
+  bottom: calc(var(--safe-b) + 22px);
+  left: calc(var(--safe-l) + 14px);
+  right: calc(var(--safe-r) + 8px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: end;
+  align-items: end;
+  gap: 8px 12px;
+  pointer-events: none;
+}
+
+.slide.has-video .dock {
+  bottom: calc(var(--safe-b) + 34px);
+}
+
+.info,
+.rail {
+  pointer-events: auto;
+}
+
+.info {
+  min-width: 0;
+  text-shadow:
+    0 0 4px #000,
+    0 1px 3px #000;
 }
 
 .meta {
@@ -635,7 +677,14 @@ a:focus-visible {
   align-items: center;
   font-size: 13px;
   margin-bottom: 6px;
-  flex-wrap: wrap;
+  white-space: nowrap;
+}
+
+/* One line, so the space it takes is known: long names are cut short. */
+.meta > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .meta a {
@@ -653,6 +702,7 @@ a:focus-visible {
 }
 
 .nsfw {
+  flex: none;
   padding: 1px 6px;
   border-radius: 4px;
   background: #d93a00;
@@ -678,14 +728,10 @@ a:focus-visible {
 }
 
 .rail {
-  position: absolute;
-  right: 8px;
-  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .rail .item {
@@ -695,25 +741,18 @@ a:focus-visible {
   gap: 2px;
   font-size: 12px;
   font-weight: 700;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  text-shadow:
+    0 0 4px #000,
+    0 1px 2px #000;
 }
 
 .rail button {
   width: 48px;
   height: 48px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
 }
 
 .rail button:active {
   transform: scale(0.9);
-}
-
-.rail .up.on {
-  color: #ff4500;
 }
 
 .rail .score {
@@ -721,21 +760,8 @@ a:focus-visible {
   text-align: center;
 }
 
-.rail .down.on {
-  color: #7193ff;
-}
-
-.rail .cc.on {
-  color: #ff4500;
-}
-
 .rail .cc.unavailable {
   opacity: 0.4;
-}
-
-.slide.has-video .info,
-.slide.has-video .rail {
-  bottom: calc(34px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---------- HUD: fixed layer above the track ----------
@@ -754,9 +780,9 @@ a:focus-visible {
 
 .seek {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: env(safe-area-inset-bottom, 0px);
+  left: var(--safe-l);
+  right: var(--safe-r);
+  bottom: var(--safe-b);
   height: 24px;
   display: flex;
   align-items: flex-end;
@@ -795,18 +821,42 @@ a:focus-visible {
   background: rgba(255, 255, 255, 0.35);
 }
 
-.time {
+/* Centred over the picture. */
+.spinner,
+.tap-play,
+.pulse {
   position: absolute;
-  bottom: calc(30px + env(safe-area-inset-bottom, 0px));
+  inset: 0;
+  margin: auto;
+  border-radius: 50%;
+}
+
+/* Text pills centred across the screen. */
+.time,
+.speed,
+.unmute-hint,
+.hint,
+.toast {
+  position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  padding: 4px 10px;
+  background: rgba(0, 0, 0, 0.75);
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.6);
+  padding: 8px 14px;
   font-size: 13px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+}
+
+.time,
+.speed,
+.unmute-hint,
+.hint {
   display: none;
+}
+
+.time {
+  bottom: calc(var(--safe-b) + 30px);
+  font-variant-numeric: tabular-nums;
 }
 
 .seek.dragging + .time {
@@ -814,13 +864,8 @@ a:focus-visible {
 }
 
 .spinner {
-  position: absolute;
-  top: 50%;
-  left: 50%;
   width: 44px;
   height: 44px;
-  margin: -22px 0 0 -22px;
-  border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.25);
   border-top-color: #fff;
   animation: spin 0.8s linear infinite;
@@ -838,13 +883,8 @@ a:focus-visible {
 }
 
 .tap-play {
-  position: absolute;
-  top: 50%;
-  left: 50%;
   width: 76px;
   height: 76px;
-  margin: -38px 0 0 -38px;
-  border-radius: 50%;
   background: rgba(0, 0, 0, 0.5);
   display: none;
   align-items: center;
@@ -857,18 +897,14 @@ a:focus-visible {
   margin-left: 4px;
 }
 
-.reel.blocked .tap-play {
+.reel.blocked .tap-play,
+.reel.paused.has-video:not(.loading, .errored) .tap-play {
   display: flex;
 }
 
 .pulse {
-  position: absolute;
-  top: 50%;
-  left: 50%;
   width: 84px;
   height: 84px;
-  margin: -42px 0 0 -42px;
-  border-radius: 50%;
   background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
@@ -907,17 +943,12 @@ a:focus-visible {
   }
 }
 
+.speed,
 .unmute-hint {
-  position: absolute;
-  top: calc(64px + env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.7);
-  font-size: 13px;
-  font-weight: 700;
-  display: none;
+  top: var(--ceiling);
+}
+
+.unmute-hint {
   align-items: center;
   gap: 6px;
 }
@@ -929,6 +960,30 @@ a:focus-visible {
 
 .reel.autoplay-muted.has-video:not(.gif) .unmute-hint {
   display: inline-flex;
+}
+
+.reel.speeding .speed {
+  display: block;
+  white-space: nowrap;
+}
+
+.reel.speeding .unmute-hint {
+  visibility: hidden;
+}
+
+.hint {
+  bottom: 32%;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  border-radius: 16px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.reel.hinting .hint {
+  display: flex;
 }
 
 .error {
@@ -949,6 +1004,11 @@ a:focus-visible {
   pointer-events: none;
 }
 
+.error a {
+  color: #ff4500;
+  pointer-events: auto;
+}
+
 .reel.errored .error {
   display: block;
 }
@@ -957,66 +1017,15 @@ a:focus-visible {
   display: none;
 }
 
-.reel.paused.has-video:not(.loading, .errored) .tap-play {
-  display: flex;
-}
-
-.speed,
-.hint {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  display: none;
-  background: rgba(0, 0, 0, 0.75);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.speed {
-  top: calc(64px + env(safe-area-inset-top, 0px));
-  padding: 8px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-}
-
-.reel.speeding .speed {
-  display: block;
-}
-
-.hint {
-  bottom: 32%;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 16px 22px;
-  border-radius: 16px;
-  font-size: 14px;
-}
-
-.reel.hinting .hint {
-  display: flex;
-}
-
-.reel.speeding .unmute-hint {
-  visibility: hidden;
-}
-
-.error a {
-  color: #ff4500;
-  pointer-events: auto;
-}
-
 .toast {
-  position: absolute;
-  left: 50%;
-  bottom: calc(110px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  padding: 10px 16px;
+  bottom: calc(var(--safe-b) + 110px);
+  width: max-content;
+  max-width: 86%;
   border-radius: 12px;
-  background: rgba(30, 31, 36, 0.95);
+  padding: 10px 16px;
   font-size: 14px;
+  font-weight: 400;
   z-index: 9;
-  max-width: 86vw;
   text-align: center;
   pointer-events: none;
   opacity: 0;
@@ -1029,20 +1038,23 @@ a:focus-visible {
 
 /* ---------- Wider screens: keep the reel a phone-shaped column ---------- */
 @media (min-width: 900px) and (pointer: fine) {
+  /* The rail sits outside the column, so nothing needs to leave room for it. */
+  .reel {
+    --gutter: 0px;
+  }
+
   .slide-inner,
-  .hud {
+  .hud,
+  .topbar {
     right: auto;
     left: 50%;
-    width: min(100vw, calc(100vh * 9 / 16));
     width: min(100vw, calc(100dvh * 9 / 16));
     transform: translateX(-50%);
   }
 
-  .top {
-    right: auto;
-    left: 50%;
-    width: min(100vw, calc(100dvh * 9 / 16));
-    transform: translateX(-50%);
+  .dock {
+    right: -68px;
+    column-gap: 20px;
   }
 
   .reader-actions {
@@ -1053,14 +1065,6 @@ a:focus-visible {
     max-width: 680px;
   }
 
-  .rail {
-    right: -68px;
-  }
-
-  .info {
-    right: 14px;
-  }
-
   .card {
     left: 24px;
     right: 24px;
@@ -1068,20 +1072,46 @@ a:focus-visible {
 }
 
 /* Too short for a column of buttons: lay the rail along the bottom. */
-@media (orientation: landscape) and (max-height: 480px) {
+@media (max-height: 440px) {
+  .reel {
+    --gutter: calc(var(--safe-r) + 12px);
+  }
+
   .rail {
     flex-direction: row;
-    align-items: flex-end;
-    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2px;
   }
 
-  .info {
-    right: 45%;
+  .rail .item {
+    flex-direction: row;
   }
 
-  .card {
-    right: 20px;
-    bottom: 90px;
+  .rail button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .card h2[class] {
+    font-size: 20px;
+    -webkit-line-clamp: 3;
+  }
+
+  .card .thumb {
+    display: none;
+  }
+}
+
+/* Short and narrow: the info goes above the rail instead of beside it. */
+@media (max-height: 440px) and (max-width: 599px) {
+  .reel {
+    --clear: calc(var(--safe-b) + 138px);
+  }
+
+  .dock {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1094,7 +1124,7 @@ a:focus-visible {
 /* ---------- Landscape phone, video slide: immersive ----------
    Chrome fades out (opacity only: nothing may change layout inside the track);
    a tap brings it back for a few seconds. */
-.top,
+.topbar,
 .info,
 .rail,
 .shade,
@@ -1102,19 +1132,12 @@ a:focus-visible {
   transition: opacity 0.25s ease;
 }
 
-.reel.immersive:not(.chrome-on) .top,
-.reel.immersive:not(.chrome-on) .info,
-.reel.immersive:not(.chrome-on) .rail,
-.reel.immersive:not(.chrome-on) .shade,
-.reel.immersive:not(.chrome-on) .seek,
-.reel.immersive:not(.chrome-on) .unmute-hint {
+.reel.immersive:not(.chrome-on) :is(.topbar, .info, .rail, .shade, .seek, .unmute-hint) {
   opacity: 0;
   pointer-events: none;
 }
 
-.reel.immersive:not(.chrome-on) .top button,
-.reel.immersive:not(.chrome-on) .rail button,
-.reel.immersive:not(.chrome-on) .info a {
+.reel.immersive:not(.chrome-on) .topbar button {
   pointer-events: none;
 }
 
@@ -1127,7 +1150,7 @@ a:focus-visible {
   .reader,
   .reader.open,
   .toast,
-  .top,
+  .topbar,
   .info,
   .rail,
   .shade,

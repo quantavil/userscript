@@ -66,14 +66,6 @@ export class Player {
       // Only element-level failures (bad/expired mp4, unsupported type); hls.js reports its own.
       if (this.current && !this.hls && this.video.getAttribute('src')) this.nextSource(this.generation);
     });
-    this.video.addEventListener('volumechange', () => {
-      // A system/native control changed it: adopt as the preference.
-      if (this.video.muted !== this._muted && !this.autoplayMuted) {
-        this._muted = this.video.muted;
-        writeFlag('muted', this._muted);
-        this.emit('muted');
-      }
-    });
 
     this.preloader = document.createElement('video');
     this.preloader.muted = true;

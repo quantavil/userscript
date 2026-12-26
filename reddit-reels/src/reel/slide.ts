@@ -42,37 +42,36 @@ export function buildSlide(post: Post, index: number): SlideRefs {
       <div class="media"></div>
       <div class="shade top"></div>
       <div class="shade"></div>
-      <div class="info">
-        <div class="meta">
-          ${sub ? `<a class="sub" href="${escapeHtml(subHref)}">${sub}</a>` : ''}
-          ${author ? `<span class="author">u/${author}</span>` : ''}
-          ${post.nsfw ? '<span class="nsfw">NSFW</span>' : ''}
+      <div class="dock">
+        <div class="info">
+          <div class="meta">
+            ${sub ? `<a class="sub" href="${escapeHtml(subHref)}">${sub}</a>` : ''}
+            ${author ? `<span class="author">u/${author}</span>` : ''}
+            ${post.nsfw ? '<span class="nsfw">NSFW</span>' : ''}
+          </div>
+          <p class="title">${escapeHtml(post.title)}</p>
         </div>
-        <p class="title">${escapeHtml(post.title)}</p>
-      </div>
-      <div class="rail">
-        <div class="item">
-          <button type="button" class="up" data-action="up" aria-label="Upvote" aria-pressed="false">${ICONS.up(false)}</button>
-          <span class="score">${formatCount(post.score)}</span>
-          <button type="button" class="down" data-action="down" aria-label="Downvote" aria-pressed="false">${ICONS.down(false)}</button>
+        <div class="rail">
+          <div class="item">
+            <button type="button" class="up" data-action="up" aria-label="Upvote" aria-pressed="false">${ICONS.up(false)}</button>
+            <span class="score">${formatCount(post.score)}</span>
+            <button type="button" class="down" data-action="down" aria-label="Downvote" aria-pressed="false">${ICONS.down(false)}</button>
+          </div>
+          <div class="item">
+            <button type="button" data-action="comments" aria-label="Open comments">${ICONS.comments}</button>
+            <span>${formatCount(post.comments)}</span>
+          </div>
+          ${
+            post.kind === 'video' && post.video?.captions
+              ? `<div class="item"><button type="button" class="cc" data-action="captions" aria-label="Captions" aria-pressed="false">${ICONS.cc}</button></div>`
+              : ''
+          }
+          ${
+            isVideoKind(post) || post.kind === 'image' || post.kind === 'gallery'
+              ? `<div class="item"><button type="button" data-action="fit" aria-label="Fit or fill screen">${ICONS.fit}</button></div>`
+              : ''
+          }
         </div>
-        <div class="item">
-          <button type="button" data-action="comments" aria-label="Open comments">${ICONS.comments}</button>
-          <span>${formatCount(post.comments)}</span>
-        </div>
-        <div class="item">
-          <button type="button" data-action="share" aria-label="Share">${ICONS.share}</button>
-        </div>
-        ${
-          post.kind === 'video' && post.video?.captions
-            ? `<div class="item"><button type="button" class="cc" data-action="captions" aria-label="Captions" aria-pressed="false">${ICONS.cc}</button></div>`
-            : ''
-        }
-        ${
-          isVideoKind(post) || post.kind === 'image' || post.kind === 'gallery'
-            ? `<div class="item"><button type="button" data-action="fit" aria-label="Fit or fill screen">${ICONS.fit}</button></div>`
-            : ''
-        }
       </div>
     </div>
   `;
@@ -149,7 +148,6 @@ function syncEmbed(refs: SlideRefs, post: Post, active: boolean, muted: boolean)
     frame.setAttribute('allowfullscreen', '');
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
     refs.media.appendChild(frame);
-    if (/shorts\/|streamable/i.test(post.linkUrl || post.embedUrl)) refs.root.classList.add('vertical-embed');
   } else if (!active && existing) {
     existing.remove();
   }
@@ -202,7 +200,6 @@ function buildCard(post: Post): HTMLElement {
     `;
     if (!hasBody) {
       inner.classList.add('solo');
-      card.classList.add('solo');
     }
     const body = inner.querySelector<HTMLElement>('.body');
     // post.html is built by our allow-list sanitizer from Reddit's own markup.
@@ -217,9 +214,9 @@ function buildCard(post: Post): HTMLElement {
 
 /**
  * Show "Read more" only when the body is cut off. Runs when the slide mounts
- * (after the scroll settled) and only toggles visibility, so nothing moves.
+ * and when the viewport changes; only toggles visibility, so nothing moves.
  */
-function markOverflow(card: HTMLElement): void {
+export function markOverflow(card: HTMLElement): void {
   requestAnimationFrame(() => {
     const body = card.querySelector<HTMLElement>('.body');
     const cut = !!body && body.scrollHeight > body.clientHeight + 4;
@@ -234,7 +231,6 @@ export function unmountSlide(refs: SlideRefs): void {
   Array.from(refs.media.children).forEach((c) => {
     if (!(c instanceof HTMLVideoElement)) c.remove();
   });
-  refs.root.classList.remove('vertical-embed');
 }
 
 export function setVoteUi(refs: SlideRefs, state: 1 | 0 | -1, score: number): void {

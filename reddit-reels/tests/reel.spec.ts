@@ -226,7 +226,7 @@ test('landscape: video chrome hides, a tap shows it for a few seconds, rotation 
   await page.setViewportSize({ width: 915, height: 412 });
   const r = inReel(page, '.reel');
   await expect(r).toHaveClass(/immersive/);
-  await expect.poll(() => opacity('.top')).toBe('0');
+  await expect.poll(() => opacity('.topbar')).toBe('0');
   await expect.poll(() => opacity('.slide.active .rail')).toBe('0');
   // Same slide after rotating: scrollTop follows the new slide height.
   expect(
@@ -244,7 +244,7 @@ test('landscape: video chrome hides, a tap shows it for a few seconds, rotation 
   const before = await paused();
   await page.mouse.click(300, 200);
   await expect(r).toHaveClass(/chrome-on/);
-  await expect.poll(() => opacity('.top')).toBe('1');
+  await expect.poll(() => opacity('.topbar')).toBe('1');
   expect(await paused()).toBe(before);
 
   // Text slides keep their chrome in landscape.
@@ -407,17 +407,6 @@ test('auto-advance moves on when a video ends, and is remembered', async ({ page
   await openReel(page);
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   expect(await inReel(page, 'video').evaluate((v: HTMLVideoElement) => v.loop)).toBe(false);
-});
-
-test('share hands the post link to the system sheet', async ({ page }) => {
-  await openReel(page);
-  await page.evaluate(() => {
-    navigator.share = async (data) => {
-      (window as any).shared = data?.url;
-    };
-  });
-  await inReel(page, '.slide.active [data-action="share"]').click();
-  expect(await page.evaluate(() => (window as any).shared)).toContain('/comments/');
 });
 
 test('the first-run hint goes away on touch and stays away', async ({ page }) => {

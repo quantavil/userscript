@@ -1,6 +1,6 @@
 {
   "name": "reddit-reels",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "private": true,
   "description": "Mobile-first full-screen reels for Reddit feeds: swipe, one stream with sound, Reddit video and RedGifs, native voting.",
   "license": "GPL-3.0-or-later",

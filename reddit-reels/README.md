@@ -20,18 +20,18 @@ The reel is its **own full-screen view** (shadow DOM, own CSS), not a restyle of
 | More posts | Same HTML endpoint Reddit's feed uses (`faceplate-partial[slot=load-after]`, e.g. `/svc/shreddit/community-more-posts/…?after=`). New pages are inserted into Reddit's real feed, so they are live posts. No `.json` API, no rate-limit traps. |
 | Reddit video | Direct `packaged-media.redd.it` mp4 (has audio) when Reddit provides one (re-read when the slide opens, since Reddit fills it in late); otherwise the HLS stream through the full `hls.js` build (Reddit keeps audio in a separate playlist, which the light build can't play). Native HLS is only a last resort: Chrome claims support but fails Reddit's streams. If a source fails, the next one is tried. |
 | Reddit "gifs" | Served as a silent mp4 (`preview.redd.it/…gif?format=mp4`), played directly. (Before 3.2 they went to the HLS player and failed, e.g. all of r/gifs.) |
-| RedGifs | RedGifs API → mp4 → blob. The whole file downloads before it plays, so phones and clips over 15 s get the SD file, and the next slide's file waits for the current one. Requests go through `GM_xmlhttpRequest` because Reddit's CSP blocks redgifs hosts and RedGifs blocks Reddit referrers. If that fails, the slide falls back to RedGifs' own player iframe. |
+| RedGifs | RedGifs API → mp4 → blob. The whole file downloads before it plays, so phones and clips over 15 s get the SD file (it has the audio too), and the next slide's file waits for the current one. Requests go through `GM_xmlhttpRequest` because Reddit's CSP blocks redgifs hosts and RedGifs blocks Reddit referrers. If that fails, the slide falls back to RedGifs' own player iframe, which always starts muted: tap the speaker inside it. |
 | YouTube / Streamable | Their embed player, mounted only while the slide is on screen. |
-| Audio | **One shared `<video>`** moved into the active slide. Only one stream can exist, so no audio bleed. Once your first tap has played it, mobile browsers keep allowing sound on later slides. |
+| Audio | Sound is on unless you muted it (only the sound button and `M` change that). **One shared `<video>`** moved into the active slide: only one stream can exist, so no audio bleed. If the browser refuses audible autoplay, the video plays muted with **Tap for sound**; after one tap later slides have sound. |
 | Voting | Clicks Reddit's own vote buttons inside the post, so auth and CSRF stay Reddit's. Logged out → a "log in" toast. |
-| Share | The phone's share sheet; on desktop the post link is copied. |
 | Loading errors | A failed next page shows "Couldn't load more" on the last slide; tap it to retry. |
 | Text posts, polls, media posts | Full-height story: the title is sized by length, the body keeps Reddit's formatting (paragraphs, lists, quotes, links, spoilers) through an allow-list sanitizer. Long bodies fade out; **Read more** (or tapping the text) opens a scrollable reader sheet. Back or `Esc` closes it. The body never scrolls inside the slide, so a swipe always goes to the next post. |
 | App nags | Mobile Reddit points post, user and subreddit links at `applink.reddit.com`, an App Link that launches the Reddit app. They are rewritten to `www.reddit.com` (tracking params dropped), and the header **Open App** button is hidden. |
 | Comments | Opens Reddit's post page (new Reddit) in a new tab, so the reel keeps its place. |
 | Memory | Only the active slide and its neighbours hold images/iframes; far slides are emptied. |
+| Fitting the screen | Title and rail share one grid between the top bar and the seek bar, so they never overlap; safe areas (notch, gesture bar) are respected. On screens under 440 px tall the rail becomes a row, and under 600 px wide the title sits above it. Text cards and embedded players stop short of both. |
 | Landscape | On a phone held sideways, video slides hide the close button, subreddit, title, rail and seek bar (opacity only, so swiping stays smooth). A tap brings them back for 3 s; they stay while paused. Rotating keeps the same slide in view. |
-| Swiping | The slide switches only after the scroll settles, and live UI (seek bar, spinner, pulses) sits in a fixed layer above the track. Changing layout inside a scroll-snap track mid-swipe makes browsers snap back, which felt like "swipe twice". |
+| Swiping | The slide switches only after the scroll settles, and live UI (seek bar, spinner, pulses) sits in a fixed layer above the track. Changing layout inside a scroll-snap track mid-swipe makes browsers snap back, which felt like "swipe twice". The scroller is also 1 px short of the screen: one that fills it takes over Android's toolbar, which then resizes every slide mid-swipe. |
 
 ## Controls
 
@@ -42,7 +42,6 @@ The reel is its **own full-screen view** (shadow DOM, own CSS), not a restyle of
 | Double tap | Upvote |
 | Hold a video | 2× speed until you let go |
 | Auto-advance button (top right) / `A` | Go to the next post when a video ends (off by default, remembered) |
-| Share button | Share or copy the post link |
 | `Enter` | Open the reader on a text post |
 | Tap a long text post / **Read more** | Reader sheet (Back / `Esc` / ✕ closes it) |
 | Rotate the phone (video) | Immersive: only the video; tap shows the controls for 3 s, the next tap plays/pauses |
@@ -54,7 +53,7 @@ The reel is its **own full-screen view** (shadow DOM, own CSS), not a restyle of
 | `F` / rail button | Fit ↔ fill screen |
 | Back, ✕, `Esc` | Close |
 
-Mute is remembered. Vertical videos fill the screen by default; others are letterboxed against black.
+Sound is on by default and a mute is remembered. Vertical videos fill the screen by default; others are letterboxed against black.
 
 ---
 
@@ -98,7 +97,10 @@ tests/
 ├── fixtures/extras.html  # Real "gif" post (r/gifs) and formatted text post (r/tifu)
 ├── fixtures/server.ts    # Serves them + build + a fake load-after endpoint
 ├── unit/                 # Extractor, feed paging, routes, RedGifs/API retry, source choice
-└── reel.spec.ts          # Playwright (Pixel 7): open, swipe, unmount, paging, Back, comments tab, keys
+├── fixtures/tone.webm    # 1 s with audio, stands in for a RedGifs file
+├── reel.spec.ts          # Playwright (Pixel 7): open, swipe, unmount, paging, Back, comments tab, keys
+├── layout.spec.ts        # Controls on screen and apart at six phone sizes, every kind of slide
+└── sound.spec.ts         # Sound on by default, mute remembered, blocked autoplay, RedGifs
 ```
 
 ## Development
