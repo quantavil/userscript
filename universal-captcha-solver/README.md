@@ -122,4 +122,4 @@ bun run build    # outputs dist/universal-solver.user.js, dist/firefox/, dist/un
 Stack: Bun, TypeScript (strict), Preact + signals, Valibot, `@medv/finder`, Biome. See [AGENTS.md](AGENTS.md) for architecture notes.
 
 ## License
-Copyright (C) quantavil. [GPL-3.0-or-later](LICENSE): you may use, modify, and share this project, and distributed derivatives must use the same license with source available. Versions up to 2.3.0 were released under MIT and remain MIT for anyone who already has them.
+Copyright (C) quantavil. [GPL-3.0-or-later](LICENSE): you may use, modify, and share this project, and distributed derivatives must use the same license with source available.
