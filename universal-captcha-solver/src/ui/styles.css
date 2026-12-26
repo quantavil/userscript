@@ -43,6 +43,9 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { [data-phase='solving'] .dot { animation: none; } }
 .status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-dim); }
 .status.answer { font-family: var(--mono); font-weight: 600; font-size: 14px; letter-spacing: .06em; color: var(--fg); background: none; border: 0; padding: 0 2px; cursor: copy; }
+/* Errors are sentences to act on: let them wrap instead of cutting them off. */
+.widget:is([data-phase='error'], [data-phase='paused']) { border-radius: 22px; }
+:is([data-phase='error'], [data-phase='paused']) .status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
 .status small { font: 11px var(--mono); color: var(--fg-dim); margin-left: 6px; letter-spacing: 0; }
 .status .warn { color: var(--warn); margin-left: 4px; }
 
@@ -59,6 +62,7 @@ a { color: var(--accent); }
 /* ── Dialog ───────────────────────────── */
 dialog.modal { pointer-events: auto; padding: 0; width: min(560px, calc(100vw - 24px)); max-height: min(720px, calc(100vh - 24px)); border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); box-shadow: var(--shadow); overflow: hidden; }
 dialog.modal[open] { display: flex; flex-direction: column; }
+dialog.modal:focus { outline: none; }
 dialog.modal::backdrop { background: rgb(0 0 0 / .4); backdrop-filter: blur(2px); }
 .modal header { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--line); }
 .modal h2 { margin: 0; font-size: 14px; font-weight: 600; }
@@ -87,7 +91,7 @@ input:focus, select:focus { background: var(--bg); border-color: var(--accent); 
 .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--bg-sub); color: var(--fg-dim); white-space: nowrap; }
 .chip.ok { color: var(--ok); } .chip.bad { color: var(--err); } .chip.warn { color: var(--warn); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.chips button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
 .chips button:hover { background: var(--bg-sub); }
 .check { display: flex; gap: 8px; align-items: center; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
@@ -107,11 +111,12 @@ details[open] summary { margin-bottom: 10px; }
 /* ── Picker ───────────────────────────── */
 .pk-box { position: fixed; pointer-events: none; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 3px; transition: all .06s linear; }
 .pk-bar { position: fixed; top: 12px; left: 50%; translate: -50% 0; pointer-events: auto; display: flex; flex-direction: column; gap: 4px; width: min(560px, calc(100vw - 24px)); padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.pk-bar.low { top: auto; bottom: 12px; }
 .pk-bar .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
 .pk-bar code { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--fg-dim); }
 
 /* ── Toasts ───────────────────────────── */
-.toasts { position: fixed; inset: auto 16px 76px auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toasts { position: fixed; inset: auto 16px 96px auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
 .toasts:not(:popover-open) { display: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(92vw, 380px); padding: 9px 14px; border-radius: 10px; background: #1c1917; color: #fafaf9; box-shadow: var(--shadow); }
 .toast.error { background: var(--err); color: #fff; }

@@ -1,4 +1,5 @@
 import { useSignal } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
 import * as v from 'valibot';
 import { store } from '../app.ts';
 import { parsePattern, scorePattern } from '../config/match.ts';
@@ -36,6 +37,7 @@ export function SiteEditorDialog() {
       open={state !== null && !pickerView.value}
       title={state?.original ? 'Edit site rule' : 'New site rule'}
       onClose={close}
+      keepOnOutsideClick // a stray click would throw away what was typed and picked
     >
       {state && <EditorBody state={state} errors={errors} close={close} />}
     </Modal>
@@ -59,11 +61,20 @@ function EditorBody({
   const patternOk = parsePattern(pattern) !== null;
   const matchesHere = patternOk && scorePattern(pattern, location) !== null;
 
+  // Save sits at the bottom of a long form: bring the first problem into view.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const first = form.current?.querySelector('.err');
+    first?.closest('details')?.setAttribute('open', '');
+    (first?.closest('.field') ?? first)?.scrollIntoView({ block: 'center' });
+  }, [errors.value]);
+
   const save = () => {
     const parsed = v.safeParse(SiteRuleSchema, rule);
     const next: Record<string, string> = {};
     if (!parsed.success) {
-      for (const issue of parsed.issues) next[String(issue.path?.[0]?.key ?? '_')] = issue.message;
+      // The first issue per field is the one to act on (an empty selector is also "invalid").
+      for (const issue of parsed.issues) next[String(issue.path?.[0]?.key ?? '_')] ??= issue.message;
     }
     if (!patternOk) next.pattern = 'Use a domain such as example.com or *.example.com/login';
     errors.value = next;
@@ -102,7 +113,7 @@ function EditorBody({
   const audio = grid && rule.solveBy === 'audio';
 
   return (
-    <div class="body">
+    <div class="body" ref={form}>
       <div class="field">
         <label for="ucs-pattern">Applies to {matchesHere && <span class="chip ok">this page</span>}</label>
         <input

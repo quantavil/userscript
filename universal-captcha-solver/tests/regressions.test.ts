@@ -1,4 +1,4 @@
-/** One test per bug found in the 2.6.0 audit (each failed against 2.5.0). */
+/** One test per bug found in the 2.6.0 audit (each failed against 2.5.0), and for the UI fixes after it. */
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { type SiteRule, SiteRuleSchema } from '../src/config/schema.ts';
@@ -121,6 +121,34 @@ test('picture mode stays reachable while the audio version is showing (so the wi
   expect(switched).toBe(0); // never automatically: the user may have chosen audio by hand
   await ctl.solve('manual'); // what the widget's switch button and Solve do
   expect(switched).toBe(1);
+});
+
+test('Stop abandons a grid run, and the grid stays untouched until Solve', async () => {
+  document.body.innerHTML = '<p id="task">Select buses</p><img id="cap" src="a.png"><button id="verify"></button>';
+  let asks = 0;
+  const { ctl } = controllerFor(GRID, { onAsk: () => asks++ });
+  let pressed = 0;
+  document.querySelector('#verify')?.addEventListener('click', () => pressed++);
+
+  const run = ctl.solve('auto');
+  ctl.cancel();
+  await run;
+  expect(ctl.status.value).toMatchObject({ phase: 'idle', text: 'Stopped' });
+  expect(pressed).toBe(0);
+
+  const before = asks;
+  (document.querySelector('#cap') as HTMLImageElement).src = 'b.png'; // e.g. a tile swapping after our click
+  await ctl.solve('auto');
+  expect(asks).toBe(before);
+
+  await ctl.solve('manual');
+  ctl.stop();
+  expect(asks).toBe(before + 1);
+});
+
+test('an empty selector is reported as missing before it is reported as invalid', () => {
+  const parsed = v.safeParse(SiteRuleSchema, { captcha: '', input: '#i' });
+  expect(parsed.issues?.[0]?.message).toStartWith('Required');
 });
 
 test('starting a second pick cancels the first and restores the cursor', async () => {

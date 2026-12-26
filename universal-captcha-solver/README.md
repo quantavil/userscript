@@ -67,7 +67,7 @@ Grid answers are requested as JSON the API enforces where it can (Gemini structu
 - Pattern scoping: `site.com`, `*.site.com`, `site.com/login`, `site.com/app/*` (most specific wins)
 - Auto-solve with a circuit breaker; retries 429/5xx; clear error messages ("model retired", "key rejected")
 - **Stats** per site and model in Settings → Sites: tries, answered, errors, passes (checkbox turned green; includes passes without a challenge), average time. Use them to compare models.
-- Draggable, dark-mode, keyboard-accessible widget; click the answer to copy
+- Draggable, dark-mode, keyboard-accessible widget; click the answer to copy, **Stop** abandons a running solve
 - Shortcuts: `Alt+Shift+S` solve, `Alt+Shift+C` configure, `Alt+Shift+G` configure an image grid
 - Export/import rules (API keys never exported); synced across tabs
 

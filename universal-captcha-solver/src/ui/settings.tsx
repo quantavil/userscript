@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { controller, providers, store } from '../app.ts';
 import { PRESETS, presetRules, presetState } from '../config/presets.ts';
 import { PROVIDER_IDS, type ProviderId } from '../config/schema.ts';
@@ -57,6 +57,12 @@ function ProviderTab() {
   const reveal = useSignal(false);
   /** What was typed now. The saved key is never put into the DOM, where a page could read it. */
   const draft = useSignal('');
+  const outcome = useRef<HTMLDivElement>(null);
+
+  // The result appears under the button, which may be at the bottom edge of a small window.
+  useEffect(() => {
+    outcome.current?.scrollIntoView({ block: 'nearest' });
+  }, [result.value]);
 
   useEffect(() => {
     models.value = [...provider.suggestedModels];
@@ -213,7 +219,7 @@ function ProviderTab() {
         </button>
       </div>
       {result.value && (
-        <div class={`result ${result.value.ok ? 'ok' : 'bad'}`} role="status">
+        <div ref={outcome} class={`result ${result.value.ok ? 'ok' : 'bad'}`} role="status">
           {result.value.text}
         </div>
       )}
@@ -345,6 +351,8 @@ function SitesTab() {
   );
 }
 
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 /** "12 tries · 9 answered · 3 errors · 5 passes · 1.8 s avg" per model, with a reset. */
 function StatsLine({ pattern }: { pattern: string }) {
   const perModel = store.stats.value[pattern];
@@ -353,11 +361,12 @@ function StatsLine({ pattern }: { pattern: string }) {
     <div class="stats">
       {Object.entries(perModel).map(([model, s]) => (
         <div key={model}>
-          <span class="mono">{model}</span>: {s.tries} tries · {s.answered} answered · {s.errors} errors
+          <span class="mono">{model}</span>: {count(s.tries, 'try', 'tries')} · {s.answered} answered ·{' '}
+          {count(s.errors, 'error')}
           {s.passes > 0 && (
             <span title="Checkbox turned green. Includes times Google passed you without a challenge">
               {' '}
-              · {s.passes} passes
+              · {count(s.passes, 'pass', 'passes')}
             </span>
           )}
           {s.answered > 0 && <> · {(s.ms / s.answered / 1000).toFixed(1)} s avg</>}

@@ -6,11 +6,13 @@ interface Props {
   open: boolean;
   title: string;
   onClose: () => void;
+  /** Ignore clicks on the backdrop; Escape and the Close button still work. */
+  keepOnOutsideClick?: boolean;
   children: ComponentChildren;
 }
 
 /** Native <dialog>: top-layer stacking, focus trap and Escape handling for free. */
-export function Modal({ open, title, onClose, children }: Props) {
+export function Modal({ open, title, onClose, keepOnOutsideClick, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
@@ -18,8 +20,12 @@ export function Modal({ open, title, onClose, children }: Props) {
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
+    if (open && !d.open) {
+      d.showModal();
+      // Focus the dialog, not its first button, which would open with a focus ring on Close.
+      d.tabIndex = -1;
+      d.focus();
+    } else if (!open && d.open) d.close();
   }, [open]);
 
   return (
@@ -30,7 +36,7 @@ export function Modal({ open, title, onClose, children }: Props) {
       aria-label={title}
       // Only user-initiated closes (Escape) count; programmatic close() has already flipped `open`.
       onClose={() => openRef.current && onClose()}
-      onClick={(e) => e.target === ref.current && onClose()}
+      onClick={(e) => !keepOnOutsideClick && e.target === ref.current && onClose()}
     >
       <header>
         <h2>{title}</h2>

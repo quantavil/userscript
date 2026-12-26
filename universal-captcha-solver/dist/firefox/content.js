@@ -1739,7 +1739,8 @@
       return false;
     }
   }
-  var selector = pipe(string(), trim(), nonEmpty("Required"), check(isValidSelector, "Invalid CSS selector"));
+  var REQUIRED = "Required: pick it on the page or type a selector";
+  var selector = pipe(string(), trim(), nonEmpty(REQUIRED), check(isValidSelector, "Invalid CSS selector"));
   var optionalSelector = optional(pipe(string(), trim(), check((s) => !s || isValidSelector(s), "Invalid CSS selector")), "");
   var CAPTCHA_KINDS = ["text", "math", "grid"];
   var SiteRuleSchema = pipe(object({
@@ -1765,7 +1766,7 @@
     hint: optional(pipe(string(), maxLength(200)), ""),
     auto: optional(boolean(), true),
     enabled: optional(boolean(), true)
-  }), forward(partialCheck([["kind"], ["input"]], (r) => r.kind === "grid" || Boolean(r.input), "Required"), ["input"]), forward(partialCheck([["kind"], ["solveBy"], ["audioSource"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioSource), "Required for audio"), ["audioSource"]), forward(partialCheck([["kind"], ["solveBy"], ["audioInput"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioInput), "Required for audio"), ["audioInput"]));
+  }), forward(partialCheck([["kind"], ["input"]], (r) => r.kind === "grid" || Boolean(r.input), REQUIRED), ["input"]), forward(partialCheck([["kind"], ["solveBy"], ["audioSource"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioSource), REQUIRED), ["audioSource"]), forward(partialCheck([["kind"], ["solveBy"], ["audioInput"]], (r) => r.kind !== "grid" || r.solveBy !== "audio" || Boolean(r.audioInput), REQUIRED), ["audioInput"]));
   var providerId = picklist(PROVIDER_IDS);
   var position = {
     x: optional(number()),
@@ -3634,6 +3635,17 @@
       const s = store.settings.value;
       return (isGrid(rule) && rule.solveBy === "audio" ? resolveAudio(s, registry) : resolveProvider(s, registry)).cfg.model;
     };
+    let held = false;
+    function cancel() {
+      if (status.value.phase !== "solving")
+        return;
+      runId++;
+      abort?.abort();
+      busy = false;
+      const rule = match.value?.rule;
+      held = Boolean(rule && isGrid(rule));
+      set({ phase: "idle", text: "Stopped" });
+    }
     async function solve(trigger) {
       const current = match.value;
       if (!current?.rule.enabled)
@@ -3642,7 +3654,7 @@
       const grid = isGrid(rule);
       if (trigger === "auto") {
         if (grid) {
-          if (busy)
+          if (busy || held)
             return;
           const sig = challengeSignature(rule);
           if (sig && sig === lastSolved)
@@ -3663,6 +3675,7 @@
       } else {
         guard.reset();
         rounds = 0;
+        held = false;
       }
       const audio = grid && rule.solveBy === "audio";
       const { provider, cfg } = (audio ? resolveAudio : resolveProvider)(store.settings.value, registry);
@@ -3800,6 +3813,7 @@
       present.value = false;
       rounds = 0;
       lastSolved = "";
+      held = false;
       abort?.abort();
       if (!rule || !next) {
         set({ phase: "idle", text: "Idle" });
@@ -3812,6 +3826,7 @@
         present.value = Boolean(el);
         if (!el) {
           rounds = 0;
+          held = false;
           set({ phase: "idle", text: "Waiting for captcha…" });
           return;
         }
@@ -3827,6 +3842,7 @@
       match,
       present,
       solve,
+      cancel,
       rematch,
       start() {
         disposers.push(x3(() => {
@@ -4026,6 +4042,7 @@
   // src/ui/overlays.tsx
   function PickerOverlay() {
     const view = pickerView.value;
+    const low = useSignal(false);
     if (!view)
       return null;
     const { rect } = view;
@@ -4036,7 +4053,7 @@
           style: { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` }
         }, undefined, false, undefined, this),
         /* @__PURE__ */ a4("div", {
-          class: "pk-bar",
+          class: `pk-bar${low.value ? " low" : ""}`,
           role: "status",
           children: [
             /* @__PURE__ */ a4("div", {
@@ -4045,12 +4062,23 @@
                 /* @__PURE__ */ a4("span", {
                   children: view.prompt
                 }, undefined, false, undefined, this),
-                /* @__PURE__ */ a4("button", {
-                  type: "button",
-                  class: "btn sm",
-                  onClick: cancelPick,
-                  children: "Cancel"
-                }, undefined, false, undefined, this)
+                /* @__PURE__ */ a4("div", {
+                  class: "row",
+                  children: [
+                    /* @__PURE__ */ a4("button", {
+                      type: "button",
+                      class: "btn sm",
+                      onClick: () => low.value = !low.value,
+                      children: low.value ? "Move ↑" : "Move ↓"
+                    }, undefined, false, undefined, this),
+                    /* @__PURE__ */ a4("button", {
+                      type: "button",
+                      class: "btn sm",
+                      onClick: cancelPick,
+                      children: "Cancel"
+                    }, undefined, false, undefined, this)
+                  ]
+                }, undefined, true, undefined, this)
               ]
             }, undefined, true, undefined, this),
             view.selector ? /* @__PURE__ */ a4("div", {
@@ -4303,7 +4331,7 @@
   }
 
   // src/ui/modal.tsx
-  function Modal({ open, title, onClose, children }) {
+  function Modal({ open, title, onClose, keepOnOutsideClick, children }) {
     const ref = _2(null);
     const openRef = _2(open);
     openRef.current = open;
@@ -4311,9 +4339,11 @@
       const d = ref.current;
       if (!d)
         return;
-      if (open && !d.open)
+      if (open && !d.open) {
         d.showModal();
-      else if (!open && d.open)
+        d.tabIndex = -1;
+        d.focus();
+      } else if (!open && d.open)
         d.close();
     }, [open]);
     return /* @__PURE__ */ a4("dialog", {
@@ -4321,7 +4351,7 @@
       class: "modal",
       "aria-label": title,
       onClose: () => openRef.current && onClose(),
-      onClick: (e) => e.target === ref.current && onClose(),
+      onClick: (e) => !keepOnOutsideClick && e.target === ref.current && onClose(),
       children: [
         /* @__PURE__ */ a4("header", {
           children: [
@@ -4468,6 +4498,10 @@
     const result = useSignal(null);
     const reveal = useSignal(false);
     const draft = useSignal("");
+    const outcome = _2(null);
+    y2(() => {
+      outcome.current?.scrollIntoView({ block: "nearest" });
+    }, [result.value]);
     y2(() => {
       models.value = [...provider.suggestedModels];
       draft.value = "";
@@ -4644,6 +4678,7 @@
           }, undefined, false, undefined, this)
         }, undefined, false, undefined, this),
         result.value && /* @__PURE__ */ a4("div", {
+          ref: outcome,
           class: `result ${result.value.ok ? "ok" : "bad"}`,
           role: "status",
           children: result.value.text
@@ -4815,6 +4850,7 @@
       ]
     }, undefined, true, undefined, this);
   }
+  var count2 = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   function StatsLine({ pattern }) {
     const perModel = store.stats.value[pattern];
     if (!perModel || !Object.keys(perModel).length)
@@ -4829,19 +4865,18 @@
               children: model
             }, undefined, false, undefined, this),
             ": ",
-            s.tries,
-            " tries · ",
+            count2(s.tries, "try", "tries"),
+            " · ",
             s.answered,
-            " answered · ",
-            s.errors,
-            " errors",
+            " answered ·",
+            " ",
+            count2(s.errors, "error"),
             s.passes > 0 && /* @__PURE__ */ a4("span", {
               title: "Checkbox turned green. Includes times Google passed you without a challenge",
               children: [
                 " ",
                 "· ",
-                s.passes,
-                " passes"
+                count2(s.passes, "pass", "passes")
               ]
             }, undefined, true, undefined, this),
             s.answered > 0 && /* @__PURE__ */ a4($, {
@@ -4992,6 +5027,7 @@
       open: state !== null && !pickerView.value,
       title: state?.original ? "Edit site rule" : "New site rule",
       onClose: close,
+      keepOnOutsideClick: true,
       children: state && /* @__PURE__ */ a4(EditorBody, {
         state,
         errors,
@@ -5013,12 +5049,18 @@
     }, undefined, false, undefined, this);
     const patternOk = parsePattern(pattern) !== null;
     const matchesHere = patternOk && scorePattern(pattern, location) !== null;
+    const form = _2(null);
+    y2(() => {
+      const first = form.current?.querySelector(".err");
+      first?.closest("details")?.setAttribute("open", "");
+      (first?.closest(".field") ?? first)?.scrollIntoView({ block: "center" });
+    }, [errors.value]);
     const save = () => {
       const parsed = safeParse(SiteRuleSchema, rule);
       const next = {};
       if (!parsed.success) {
         for (const issue of parsed.issues)
-          next[String(issue.path?.[0]?.key ?? "_")] = issue.message;
+          next[String(issue.path?.[0]?.key ?? "_")] ??= issue.message;
       }
       if (!patternOk)
         next.pattern = "Use a domain such as example.com or *.example.com/login";
@@ -5078,6 +5120,7 @@
     const audio = grid && rule.solveBy === "audio";
     return /* @__PURE__ */ a4("div", {
       class: "body",
+      ref: form,
       children: [
         /* @__PURE__ */ a4("div", {
           class: "field",
@@ -5496,6 +5539,9 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { [data-phase='solving'] .dot { animation: none; } }
 .status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-dim); }
 .status.answer { font-family: var(--mono); font-weight: 600; font-size: 14px; letter-spacing: .06em; color: var(--fg); background: none; border: 0; padding: 0 2px; cursor: copy; }
+/* Errors are sentences to act on: let them wrap instead of cutting them off. */
+.widget:is([data-phase='error'], [data-phase='paused']) { border-radius: 22px; }
+:is([data-phase='error'], [data-phase='paused']) .status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
 .status small { font: 11px var(--mono); color: var(--fg-dim); margin-left: 6px; letter-spacing: 0; }
 .status .warn { color: var(--warn); margin-left: 4px; }
 
@@ -5512,6 +5558,7 @@ a { color: var(--accent); }
 /* ── Dialog ───────────────────────────── */
 dialog.modal { pointer-events: auto; padding: 0; width: min(560px, calc(100vw - 24px)); max-height: min(720px, calc(100vh - 24px)); border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); box-shadow: var(--shadow); overflow: hidden; }
 dialog.modal[open] { display: flex; flex-direction: column; }
+dialog.modal:focus { outline: none; }
 dialog.modal::backdrop { background: rgb(0 0 0 / .4); backdrop-filter: blur(2px); }
 .modal header { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--line); }
 .modal h2 { margin: 0; font-size: 14px; font-weight: 600; }
@@ -5540,7 +5587,7 @@ input:focus, select:focus { background: var(--bg); border-color: var(--accent); 
 .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--bg-sub); color: var(--fg-dim); white-space: nowrap; }
 .chip.ok { color: var(--ok); } .chip.bad { color: var(--err); } .chip.warn { color: var(--warn); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.chips button { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
 .chips button:hover { background: var(--bg-sub); }
 .check { display: flex; gap: 8px; align-items: center; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
@@ -5560,11 +5607,12 @@ details[open] summary { margin-bottom: 10px; }
 /* ── Picker ───────────────────────────── */
 .pk-box { position: fixed; pointer-events: none; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 3px; transition: all .06s linear; }
 .pk-bar { position: fixed; top: 12px; left: 50%; translate: -50% 0; pointer-events: auto; display: flex; flex-direction: column; gap: 4px; width: min(560px, calc(100vw - 24px)); padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+.pk-bar.low { top: auto; bottom: 12px; }
 .pk-bar .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
 .pk-bar code { font: 12px var(--mono); overflow-wrap: anywhere; color: var(--fg-dim); }
 
 /* ── Toasts ───────────────────────────── */
-.toasts { position: fixed; inset: auto 16px 76px auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toasts { position: fixed; inset: auto 16px 96px auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
 .toasts:not(:popover-open) { display: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(92vw, 380px); padding: 9px 14px; border-radius: 10px; background: #1c1917; color: #fafaf9; box-shadow: var(--shadow); }
 .toast.error { background: var(--err); color: #fff; }
@@ -5594,7 +5642,7 @@ details[open] summary { margin-bottom: 10px; }
       if (x !== r.left || y !== r.top)
         Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
     });
-    if (hidden)
+    if (hidden || pickerView.value)
       return null;
     const { status } = controller;
     const st = status.value;
@@ -5715,10 +5763,14 @@ details[open] summary { margin-bottom: 10px; }
           class: "btn primary sm",
           onClick: () => settingsTab.value = "provider",
           children: "Fix"
+        }, undefined, false, undefined, this) : st.phase === "solving" ? /* @__PURE__ */ a4("button", {
+          type: "button",
+          class: "btn sm",
+          onClick: (e) => e.detail < 2 && controller.cancel(),
+          children: "Stop"
         }, undefined, false, undefined, this) : /* @__PURE__ */ a4("button", {
           type: "button",
           class: "btn primary sm",
-          disabled: st.phase === "solving",
           onClick: () => void controller.solve("manual"),
           children: st.phase === "error" || st.phase === "paused" ? "Retry" : "Solve"
         }, undefined, false, undefined, this),

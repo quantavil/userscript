@@ -14,7 +14,8 @@ function isValidSelector(selector: string): boolean {
   }
 }
 
-const selector = v.pipe(v.string(), v.trim(), v.nonEmpty('Required'), v.check(isValidSelector, 'Invalid CSS selector'));
+const REQUIRED = 'Required: pick it on the page or type a selector';
+const selector = v.pipe(v.string(), v.trim(), v.nonEmpty(REQUIRED), v.check(isValidSelector, 'Invalid CSS selector'));
 const optionalSelector = v.optional(
   v.pipe(
     v.string(),
@@ -69,7 +70,7 @@ export const SiteRuleSchema = v.pipe(
     enabled: v.optional(v.boolean(), true),
   }),
   v.forward(
-    v.partialCheck([['kind'], ['input']], (r) => r.kind === 'grid' || Boolean(r.input), 'Required'),
+    v.partialCheck([['kind'], ['input']], (r) => r.kind === 'grid' || Boolean(r.input), REQUIRED),
     ['input'],
   ),
   // Errors land on the field itself so the editor can show them in place.
@@ -77,7 +78,7 @@ export const SiteRuleSchema = v.pipe(
     v.partialCheck(
       [['kind'], ['solveBy'], ['audioSource']],
       (r) => r.kind !== 'grid' || r.solveBy !== 'audio' || Boolean(r.audioSource),
-      'Required for audio',
+      REQUIRED,
     ),
     ['audioSource'],
   ),
@@ -85,7 +86,7 @@ export const SiteRuleSchema = v.pipe(
     v.partialCheck(
       [['kind'], ['solveBy'], ['audioInput']],
       (r) => r.kind !== 'grid' || r.solveBy !== 'audio' || Boolean(r.audioInput),
-      'Required for audio',
+      REQUIRED,
     ),
     ['audioInput'],
   ),

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { controller, store } from '../app.ts';
 import { IN_FRAME } from '../dom/frame.ts';
+import { pickerView } from '../dom/picker.ts';
 import { Icon } from './icons.tsx';
 import { settingsTab, toast } from './state.ts';
 
@@ -25,7 +26,8 @@ export function Widget() {
     if (x !== r.left || y !== r.top) Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
   });
 
-  if (hidden) return null;
+  // While picking, stay out of the way: the widget would cover elements the user wants to click.
+  if (hidden || pickerView.value) return null;
   const { status } = controller;
   const st = status.value;
   // Inside a challenge iframe the widget keeps its own position (`ui`) and starts minimised.
@@ -138,13 +140,13 @@ export function Widget() {
         <button type="button" class="btn primary sm" onClick={() => (settingsTab.value = 'provider')}>
           Fix
         </button>
+      ) : st.phase === 'solving' ? (
+        // detail > 1: the second half of a double click on Solve must not stop the run.
+        <button type="button" class="btn sm" onClick={(e) => e.detail < 2 && controller.cancel()}>
+          Stop
+        </button>
       ) : (
-        <button
-          type="button"
-          class="btn primary sm"
-          disabled={st.phase === 'solving'}
-          onClick={() => void controller.solve('manual')}
-        >
+        <button type="button" class="btn primary sm" onClick={() => void controller.solve('manual')}>
           {st.phase === 'error' || st.phase === 'paused' ? 'Retry' : 'Solve'}
         </button>
       )}

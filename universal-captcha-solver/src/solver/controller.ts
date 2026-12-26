@@ -147,6 +147,20 @@ export function createController({
       .model;
   };
 
+  /** A grid the user stopped is left alone until they press Solve or it goes away. */
+  let held = false;
+
+  /** The Stop button: abandon the running solve. */
+  function cancel(): void {
+    if (status.value.phase !== 'solving') return;
+    runId++;
+    abort?.abort();
+    busy = false;
+    const rule = match.value?.rule;
+    held = Boolean(rule && isGrid(rule));
+    set({ phase: 'idle', text: 'Stopped' });
+  }
+
   async function solve(trigger: 'auto' | 'manual'): Promise<void> {
     const current = match.value;
     if (!current?.rule.enabled) return;
@@ -156,7 +170,7 @@ export function createController({
     if (trigger === 'auto') {
       if (grid) {
         // Mutations from our own clicks (selection marks, swapped tiles) are not a new challenge.
-        if (busy) return;
+        if (busy || held) return;
         const sig = challengeSignature(rule);
         if (sig && sig === lastSolved) return;
         const t = now();
@@ -174,6 +188,7 @@ export function createController({
     } else {
       guard.reset();
       rounds = 0;
+      held = false;
     }
 
     const audio = grid && rule.solveBy === 'audio';
@@ -317,6 +332,7 @@ export function createController({
     present.value = false;
     rounds = 0;
     lastSolved = '';
+    held = false;
     abort?.abort();
     if (!rule || !next) {
       set({ phase: 'idle', text: 'Idle' });
@@ -331,6 +347,7 @@ export function createController({
         present.value = Boolean(el);
         if (!el) {
           rounds = 0;
+          held = false;
           set({ phase: 'idle', text: 'Waiting for captcha…' });
           return;
         }
@@ -349,6 +366,7 @@ export function createController({
     match,
     present,
     solve,
+    cancel,
     rematch,
     start() {
       disposers.push(

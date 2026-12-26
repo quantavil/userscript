@@ -1,9 +1,12 @@
+import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { cancelPick, pickerView } from '../dom/picker.ts';
 import { dismissToast, toasts } from './state.ts';
 
 export function PickerOverlay() {
   const view = pickerView.value;
+  // A button, not automatic: a bar that dodges the pointer would also dodge the reach for Cancel.
+  const low = useSignal(false);
   if (!view) return null;
   const { rect } = view;
   return (
@@ -14,12 +17,17 @@ export function PickerOverlay() {
           style={{ left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` }}
         />
       )}
-      <div class="pk-bar" role="status">
+      <div class={`pk-bar${low.value ? ' low' : ''}`} role="status">
         <div class="top">
           <span>{view.prompt}</span>
-          <button type="button" class="btn sm" onClick={cancelPick}>
-            Cancel
-          </button>
+          <div class="row">
+            <button type="button" class="btn sm" onClick={() => (low.value = !low.value)}>
+              {low.value ? 'Move ↑' : 'Move ↓'}
+            </button>
+            <button type="button" class="btn sm" onClick={cancelPick}>
+              Cancel
+            </button>
+          </div>
         </div>
         {view.selector ? (
           <div>
