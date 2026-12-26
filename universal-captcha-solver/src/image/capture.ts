@@ -1,6 +1,6 @@
 import { backgroundUrl, tileSources } from '../dom/tiles.ts';
 import { gmHttp, type Http } from '../net/http.ts';
-import { toBase64 } from '../util.ts';
+import { parseUrl, toBase64 } from '../util.ts';
 
 export interface CapturedImage {
   mime: 'image/png' | 'image/jpeg';
@@ -76,10 +76,17 @@ function rasterize(source: CanvasImageSource, srcW: number, srcH: number, grid =
 
 async function imageReady(img: HTMLImageElement, timeoutMs: number): Promise<void> {
   if (img.complete && img.naturalWidth > 0) return;
-  await Promise.race([
-    img.decode(),
-    new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Captcha image did not load')), timeoutMs)),
-  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      img.decode(),
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(() => rej(new Error('Captcha image did not load')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function download(url: string, http: Http, signal?: AbortSignal): Promise<Blob> {
@@ -197,7 +204,7 @@ export async function captureRotations(
 
 /** Readable from the page itself: same origin, data: and blob: URLs. */
 const isLocal = (url: string) =>
-  url.startsWith('data:') || url.startsWith('blob:') || new URL(url, location.href).origin === location.origin;
+  url.startsWith('data:') || url.startsWith('blob:') || parseUrl(url)?.origin === location.origin;
 
 /**
  * Builds one numbered picture from the tiles as they look on screen, for grids where each tile is

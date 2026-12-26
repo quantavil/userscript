@@ -1,3 +1,5 @@
+import { backgroundUrl } from './tiles.ts';
+
 export type WatchReason = 'found' | 'changed' | 'lost';
 export interface Watch {
   stop(): void;
@@ -8,6 +10,7 @@ export const elementSignature = (el: Element) =>
     el.localName,
     el.getAttribute('src'),
     (el as HTMLImageElement).currentSrc,
+    backgroundUrl(el),
     (el as HTMLCanvasElement).width,
     el.localName === 'svg' ? el.innerHTML : '', // an SVG captcha is refreshed by redrawing its children
   ].join('|');

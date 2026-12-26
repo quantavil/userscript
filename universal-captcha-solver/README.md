@@ -50,16 +50,16 @@ Settings → **Sites** → **reCAPTCHA v2**. Then on any site:
 
 **Auto-tick the checkbox** (off by default): edit the rule → *"I'm not a robot" checkbox* → *Tick it for me*. It waits until the checkbox is on screen in a visible tab, pauses 1–2.5 s, glides to a random point inside it along a curve and presses for ~60–130 ms, once per appearance. It is still a synthetic click: Google may serve more challenges than when you tick it yourself.
 
+Already added the preset in 2.2? The button now reads **Update reCAPTCHA v2**; your on/off, auto, audio and auto-tick choices are kept.
+
 ### GeeTest-style icon click
-GeeTest v4's icon challenge shows sample icons above a picture of scattered (often rotated) icons to click in sample order. Configure it as **Click on the picture**, pick the picture, and add **Sample images** (pick one icon; same-tag siblings widen to the whole row):
+GeeTest v4's icon challenge shows sample icons above a picture of scattered (often rotated) icons to click in sample order. Configure it as **Click on the picture**, pick the picture, and add **Sample images** (pick one icon; the pick widens to the whole row):
 - Captcha image: `.geetest_bg`
 - Sample images: `.geetest_ques_tips img`
 - Challenge text (optional): `.geetest_text_tips`
 - Submit button: `.geetest_submit`
 
-The samples are composed into one numbered strip and sent with the picture. On the official demo (`gt4.geetest.com/demov4/icon-popup-en.html`), script-dispatched clicks passed only when presses were at least ~0.43 s apart: closer clicks were dropped or rejected on verify. The solver therefore keeps a 0.5 s minimum between presses (on top of its random human pacing). It is still synthetic input: a normal browser profile passed with correct picks, while headless / automation-flagged profiles got GeeTest's risk block (`result:"forbidden"`) even with correct answers and real CDP input.
-
-Already added the preset in 2.2? The button now reads **Update reCAPTCHA v2**; your on/off, auto, audio and auto-tick choices are kept.
+Separate samples are composed into one numbered strip; a single sample picture is sent as it is. On the official demo (`gt4.geetest.com/demov4/icon-popup-en.html`), script-dispatched clicks passed only when presses were at least ~0.43 s apart: closer clicks were dropped or rejected on verify. The solver therefore keeps a 0.5 s minimum between presses (on top of its random human pacing). It is still synthetic input: a normal browser profile passed with correct picks, while headless / automation-flagged profiles got GeeTest's risk block (`result:"forbidden"`) even with correct answers and real CDP input.
 
 ### hCaptcha grid (experimental)
 Settings → **Sites** → **hCaptcha** (marked *beta*). Each hCaptcha tile is a separate picture, so the grid is built from the tiles on screen. Its selectors are not verified against the live widget; if it says "Found 0 tiles" or "No challenge text", re-pick them in the editor. Only the 3x3 "click each image containing…" type is handled.

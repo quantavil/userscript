@@ -14,7 +14,7 @@ export function buildPointPrompt(instruction: string, hint = '', hasSamples = fa
     'This is a click CAPTCHA. The instructions are written or drawn in the image, or given as the task below.',
     instruction ? `Task: ${instruction}` : '',
     hasSamples
-      ? 'Two pictures are attached: first the captcha picture with the targets scattered across it, then a strip of the sample items, numbered 1, 2, 3… from left to right. Each sample has exactly one match in the captcha picture; click the matches in sample order.'
+      ? 'Two pictures are attached: first the captcha picture to click in, then the sample items to find in it, in order from left to right.'
       : '',
     // Without the count, a small model sometimes stops one short.
     'When they show a row of sample icons, characters or words, count the samples first: every sample has exactly one match in the picture, and the matches are clicked in the order of the samples, left to right.',

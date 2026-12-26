@@ -10,11 +10,12 @@ import { Icon } from './icons.tsx';
 import { Modal } from './modal.tsx';
 import { type EditorState, editor, settingsTab, toast } from './state.ts';
 
-function matchChip(selector: string | undefined, many = false) {
+/** `many`: the noun for fields that use every match, not only the first. */
+function matchChip(selector: string | undefined, many?: string) {
   if (!selector?.trim()) return null;
   try {
     const n = document.querySelectorAll(selector).length;
-    if (many) return <span class={`chip ${n ? 'ok' : 'warn'}`}>{n ? `${n} tiles` : 'not on this page'}</span>;
+    if (many) return <span class={`chip ${n ? 'ok' : 'warn'}`}>{n ? `${n} ${many}` : 'not on this page'}</span>;
     if (n === 1) return <span class="chip ok">1 match on this page</span>;
     if (n === 0) return <span class="chip warn">not on this page</span>;
     return <span class="chip warn">{n} matches (first is used)</span>;
@@ -87,7 +88,7 @@ function EditorBody({
   const selectorField = (key: PickField, label: string, help?: string) => (
     <div class="field">
       <label for={`ucs-${key}`}>
-        {label} {matchChip(rule[key], key === 'tiles')}
+        {label} {matchChip(rule[key], key === 'tiles' ? 'tiles' : key === 'samples' ? 'matched' : undefined)}
       </label>
       <div class="row">
         <input
@@ -253,7 +254,7 @@ function EditorBody({
               {selectorField(
                 'samples',
                 'Sample images (optional)',
-                "Icons or words to find, in order (e.g. GeeTest's icon row). Composed into a numbered strip and sent with the picture.",
+                "Pictures of what to find, in order (e.g. GeeTest's icon row). Sent to the model with the captcha picture.",
               )}
             </>
           )}

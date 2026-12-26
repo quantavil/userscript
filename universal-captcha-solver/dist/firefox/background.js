@@ -31,8 +31,10 @@
       return;
     const ctrl = new AbortController;
     let timedOut = false;
+    let disconnected = false;
     let timer;
     port.onDisconnect.addListener(() => {
+      disconnected = true;
       clearTimeout(timer);
       ctrl.abort();
     });
@@ -47,7 +49,7 @@
         message: e instanceof Error ? e.message : String(e)
       })).then((res) => {
         clearTimeout(timer);
-        if (!ctrl.signal.aborted || timedOut)
+        if (!disconnected && (!ctrl.signal.aborted || timedOut))
           port.postMessage(res);
       });
     });

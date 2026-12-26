@@ -2,10 +2,10 @@ import type { SiteRule } from '../config/schema.ts';
 import { rotationOf, turnBetween, wrap } from '../dom/angle.ts';
 import { humanClick, pageElementAt, pause, pointIn, timing, typeInto, waitFor } from '../dom/click.ts';
 import { isTextField } from '../dom/fill.ts';
-import { tileOpacity, tileSignature, tilesLoaded } from '../dom/tiles.ts';
-import type { captureAudio, captureImage, captureRotations, captureTiles } from '../image/capture.ts';
+import { backgroundUrl, tileOpacity, tileSignature, tileSources, tilesLoaded } from '../dom/tiles.ts';
+import type { CapturedImage, captureAudio, captureImage, captureRotations, captureTiles } from '../image/capture.ts';
 import type { Provider, ProviderConfig } from '../providers/types.ts';
-import { abortError } from '../util.ts';
+import { abortError, parseUrl } from '../util.ts';
 import { AnswerError } from './answer.ts';
 import { normalizeSpoken } from './audio.ts';
 import { sleep, withRetry } from './errors.ts';
@@ -168,14 +168,46 @@ export async function runGrid(ctx: RunContext, el: Element): Promise<RunResult> 
 const refetchWarning = (image: { refetched: boolean }) =>
   image.refetched ? 'Image was re-downloaded; it may differ from the one shown' : undefined;
 
+const isRendered = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+};
+
+/** The sample pictures in order: what the selector matches, or the pictures inside the one box it matches. */
+function sampleItems(selector: string): Element[] {
+  const found = [...document.querySelectorAll(selector)].filter(isRendered);
+  const [box, ...others] = found;
+  if (!box || others.length) return found;
+  const inside = tileSources(box)
+    .map((s) => s.el)
+    .filter(isRendered);
+  return inside.length > 1 || (inside.length === 1 && !backgroundUrl(box)) ? inside : found;
+}
+
+/** One picture is sent as it is; separate ones become a numbered strip, so their order is explicit. */
+async function captureSamples({ rule, signal, ...ctx }: RunContext): Promise<CapturedImage | undefined> {
+  if (!rule.samples) return undefined;
+  // They can render after the captcha does, and drawing one early would send a blank.
+  const items = await waitFor(
+    () => {
+      const els = sampleItems(rule.samples);
+      return els.length && tilesLoaded(els) ? els : null;
+    },
+    5000,
+    signal,
+  );
+  if (!items) throw new Error('Sample images not found or not loaded. Check the samples selector');
+  const [only, ...others] = items;
+  if (only && !others.length) return ctx.capture(only, { signal });
+  if (items.some((el) => !tileSources(el).length)) throw new Error('Sample images must be <img> or CSS pictures');
+  return ctx.captureTiles(items, { signal });
+}
+
 /** Click-on-picture captchas: the model says where, in order, and we click there. */
 export async function runClick(ctx: RunContext, el: Element): Promise<RunResult> {
   const { rule, provider, cfg, signal } = ctx;
   const image = await ctx.capture(el, { signal });
-  const sampleEls = rule.samples ? [...document.querySelectorAll(rule.samples)] : [];
-  if (rule.samples && !sampleEls.length) throw new Error('Sample images not found. Check the samples selector');
-  // One numbered strip (like a grid) so the model sees the samples in the order to click them.
-  const samples = sampleEls.length ? await ctx.captureTiles(sampleEls, { signal }) : undefined;
+  const samples = await captureSamples(ctx);
   const prompt = buildPointPrompt(textOf(q(rule.instruction)), rule.hint, Boolean(samples));
   ctx.onRequest();
   const raw = await withRetry(() => provider.complete(cfg, { image, samples, prompt, json: 'points', signal }), {
@@ -203,7 +235,7 @@ export async function runClick(ctx: RunContext, el: Element): Promise<RunResult>
   await pressSubmit(ctx);
   return {
     answer: `Clicked ${spots.length} ${spots.length === 1 ? 'spot' : 'spots'}`,
-    warning: refetchWarning(image),
+    warning: refetchWarning({ refetched: image.refetched || Boolean(samples?.refetched) }),
   };
 }
 
@@ -272,7 +304,7 @@ export function audioUrl(el: Element): string {
   if (el instanceof HTMLSourceElement) return el.src;
   if (el instanceof HTMLAnchorElement) return el.href;
   const raw = el.getAttribute('src') ?? el.getAttribute('href') ?? '';
-  return raw ? new URL(raw, location.href).href : '';
+  return raw ? (parseUrl(raw)?.href ?? '') : '';
 }
 
 /**

@@ -9,8 +9,10 @@ ext.runtime.onConnect.addListener((port) => {
   if (port.name !== HTTP_PORT) return;
   const ctrl = new AbortController();
   let timedOut = false;
+  let disconnected = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   port.onDisconnect.addListener(() => {
+    disconnected = true;
     clearTimeout(timer);
     ctrl.abort();
   });
@@ -29,7 +31,7 @@ ext.runtime.onConnect.addListener((port) => {
       )
       .then((res) => {
         clearTimeout(timer);
-        if (!ctrl.signal.aborted || timedOut) port.postMessage(res);
+        if (!disconnected && (!ctrl.signal.aborted || timedOut)) port.postMessage(res);
       });
   });
 });

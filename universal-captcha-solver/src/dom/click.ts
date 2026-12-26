@@ -138,8 +138,14 @@ export async function humanClick(target: Element, opts: { at?: Point; signal?: A
   const at = opts.at ?? pointIn(target.getBoundingClientRect());
   await moveTo(at, target, opts.signal);
   await wait(rand(40, 140), opts.signal);
-  const sinceLast = performance.now() - lastPressAt;
-  if (sinceLast < MIN_CLICK_GAP_MS) await wait(MIN_CLICK_GAP_MS - sinceLast, opts.signal);
+  const minGap = MIN_CLICK_GAP_MS * timing.scale;
+  for (
+    let rem = minGap - (performance.now() - lastPressAt);
+    rem > 0;
+    rem = minGap - (performance.now() - lastPressAt)
+  ) {
+    await sleep(Math.ceil(rem), opts.signal);
+  }
   lastPressAt = performance.now();
   fire(target, 'pointerdown', at, 1);
   fire(target, 'mousedown', at, 1);

@@ -35,12 +35,16 @@ async function solve(rule: Record<string, unknown>, reply: string) {
   };
   const angles: number[][] = [];
   const sampleSizes: number[] = [];
+  const captured: Element[] = [];
   const shot = { mime: 'image/png' as const, base64: '', width: 1, height: 1, refetched: false };
   const sampleShot = { ...shot, base64: 'U0FNUExFUw==' };
   const ctl = createController({
     store,
     registry,
-    capture: async () => shot,
+    capture: async (el) => {
+      captured.push(el);
+      return shot;
+    },
     captureTiles: async (tiles) => {
       sampleSizes.push(tiles.length);
       return sampleShot;
@@ -55,7 +59,7 @@ async function solve(rule: Record<string, unknown>, reply: string) {
   ctl.rematch();
   await ctl.solve('manual');
   ctl.stop();
-  return { status: ctl.status.value, asked, angles, sampleSizes };
+  return { status: ctl.status.value, asked, angles, sampleSizes, captured };
 }
 
 describe('question written as text', () => {
@@ -74,6 +78,17 @@ describe('question written as text', () => {
     expect(buildPrompt(QUESTION, 'Q?')).toContain('Question: Q?');
   });
 });
+
+/** happy-dom has no layout or image loading: give pictures a size and mark them loaded. */
+function render(selector: string, loaded = true): void {
+  for (const el of document.querySelectorAll(selector)) {
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 30, height: 30, right: 30, bottom: 30 }) as DOMRect;
+    Object.defineProperties(el, {
+      complete: { value: loaded, configurable: true },
+      naturalWidth: { value: loaded ? 30 : 0, configurable: true },
+    });
+  }
+}
 
 describe('click on the picture', () => {
   test('clicks each spot in order, scaled to the element', async () => {
@@ -115,6 +130,7 @@ describe('click on the picture', () => {
       '<div><img id="cap" src="a.png"><div id="tips"><img class="sm" src="1.png"><img class="sm" src="2.png"><img class="sm" src="3.png"></div></div>';
     const img = document.querySelector('#cap') as HTMLImageElement;
     img.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100 }) as DOMRect;
+    render('.sm');
     const { status, asked, sampleSizes } = await solve(
       { kind: 'click', captcha: '#cap', samples: '.sm' },
       '{"points":[{"x":500,"y":500}]}',
@@ -122,7 +138,6 @@ describe('click on the picture', () => {
     expect(sampleSizes).toEqual([3]);
     expect(asked[0]?.samples?.base64).toBe('U0FNUExFUw==');
     expect(asked[0]?.prompt).toContain('Two pictures are attached');
-    expect(asked[0]?.prompt).toContain('sample order');
     expect(status.phase).toBe('solved');
   });
 
@@ -136,6 +151,52 @@ describe('click on the picture', () => {
     expect(sampleSizes).toEqual([]);
     expect(status.phase).toBe('error');
     expect(status.text).toContain('Sample images not found');
+  });
+
+  const clickRule = { kind: 'click', captcha: '#cap', samples: '.sm' };
+  const page = (samples: string) => {
+    document.body.innerHTML = `<div><img id="cap" src="a.png">${samples}</div>`;
+    const img = document.querySelector('#cap') as HTMLImageElement;
+    img.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100 }) as DOMRect;
+  };
+  const spot = '{"points":[{"x":500,"y":500}]}';
+
+  test('a selector naming the box of samples splits it into its pictures', async () => {
+    page('<div class="sm"><img src="1.png"><img src="2.png"><img src="3.png"></div>');
+    render('.sm, .sm img');
+    const { sampleSizes } = await solve(clickRule, spot);
+    expect(sampleSizes).toEqual([3]);
+  });
+
+  test('a box with one visible picture captures that picture, not the wrapper', async () => {
+    page('<div class="sm"><img id="only" src="1.png"><img src="old.png"></div>');
+    render('.sm, #only');
+    const { sampleSizes, captured } = await solve(clickRule, spot);
+    expect(sampleSizes).toEqual([]);
+    expect(captured.map((el) => el.id)).toEqual(['cap', 'only']);
+  });
+
+  test('hidden sample elements are left out of the strip', async () => {
+    page('<img class="sm" src="1.png"><img class="sm" src="2.png"><img class="sm" src="old.png">');
+    render('.sm:not([src="old.png"])');
+    const { sampleSizes } = await solve(clickRule, spot);
+    expect(sampleSizes).toEqual([2]);
+  });
+
+  test('samples that have not loaded are not sent as blanks', async () => {
+    page('<img class="sm" src="1.png"><img class="sm" src="2.png">');
+    render('.sm', false);
+    const { status, asked } = await solve(clickRule, spot);
+    expect(asked).toHaveLength(0);
+    expect(status.text).toContain('Sample images not found or not loaded');
+  });
+
+  test('several samples that are not pictures are refused, not drawn as empty cells', async () => {
+    page('<span class="sm">cat</span><span class="sm">dog</span>');
+    render('.sm');
+    const { status, asked } = await solve(clickRule, spot);
+    expect(asked).toHaveLength(0);
+    expect(status.text).toContain('must be <img>');
   });
 
   test('rejects replies that are not spots inside the picture', () => {

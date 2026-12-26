@@ -1,21 +1,21 @@
 import { isTextField } from '../dom/fill.ts';
 import { pickElement, selectorFor } from '../dom/picker.ts';
-import { tileSources } from '../dom/tiles.ts';
+import { backgroundUrl, tileSources } from '../dom/tiles.ts';
 import { editor, settingsTab, toast } from '../ui/state.ts';
 
 const imageProblem = (el: Element): string | null =>
-  el instanceof HTMLImageElement ||
-  el instanceof HTMLCanvasElement ||
-  el instanceof SVGSVGElement ||
-  getComputedStyle(el).backgroundImage !== 'none'
+  el instanceof HTMLImageElement || el instanceof HTMLCanvasElement || el instanceof SVGSVGElement || backgroundUrl(el)
     ? null
     : 'Pick the captcha picture itself (an image, canvas or svg). ↑ selects the parent';
 
-/** Grids may also be a container of separate tile pictures (hCaptcha). */
-const gridProblem = (el: Element): string | null =>
-  imageProblem(el) === null || tileSources(el).length > 0
-    ? null
-    : 'Pick the grid picture, or the box holding the tile pictures. ↑ selects the parent';
+/** One picture, or a box of separate ones (hCaptcha tiles, a row of samples). */
+const picturesProblem = (message: string) => (el: Element) =>
+  imageProblem(el) === null || tileSources(el).length > 0 ? null : message;
+
+const gridProblem = picturesProblem(
+  'Pick the grid picture, or the box holding the tile pictures. ↑ selects the parent',
+);
+const samplesProblem = picturesProblem('Pick one of the sample pictures or the box holding them');
 
 const questionProblem = (el: Element): string | null =>
   el.textContent?.trim() ? null : 'Pick the question text. ↑ selects the parent';
@@ -100,27 +100,20 @@ export type PickField =
   | 'audioInput'
   | 'checkbox';
 
-const samplesProblem = (el: Element): string | null =>
-  imageProblem(el) === null || tileSources(el).length > 0
-    ? null
-    : 'Pick one of the sample pictures or the box holding them';
-
 /**
- * Widens a picked sample picture to every same-tag sibling in its parent (GeeTest's icon tips are
- * sibling <img>s), so the strip has all of them in reading order.
+ * Widens a picked sample picture to the same-tag pictures beside it (GeeTest's icon tips are
+ * sibling <img>s), however many the next round shows. A picked box is kept: it is split when read.
  */
-function samplesSelector(el: Element): string {
+export function samplesSelector(el: Element): string {
   const parent = el.parentElement;
-  const siblings = parent ? [...parent.children].filter((c) => c.localName === el.localName) : [];
-  if (parent && siblings.length > 1 && siblings.includes(el)) {
-    try {
-      const base = selectorFor(parent);
-      const sel = `${base} ${el.localName}`;
-      const found = [...document.querySelectorAll(sel)];
-      if (found.length === siblings.length && found.every((n) => n.parentElement === parent)) return sel;
-    } catch {
-      /* fall through to the single-element selector */
-    }
+  if (
+    parent &&
+    parent !== document.body &&
+    parent !== document.documentElement &&
+    isPicture(el) &&
+    [...parent.children].every((c) => c.localName !== el.localName || isPicture(c))
+  ) {
+    return `${selectorFor(parent)} > ${el.localName}`;
   }
   return selectorFor(el);
 }

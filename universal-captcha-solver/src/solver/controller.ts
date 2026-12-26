@@ -113,8 +113,9 @@ function challengeSignature(rule: SiteRule): string {
   const parts: string[] = [];
   const el = document.querySelector(rule.captcha);
   if (el) parts.push(elementSignature(el));
-  if (rule.tiles) for (const t of document.querySelectorAll(rule.tiles)) parts.push(tileSignature(t));
-  if (rule.solveBy === 'audio' && rule.audioSource) {
+  const extra = isGrid(rule) ? rule.tiles : rule.kind === 'click' ? rule.samples : '';
+  if (extra) for (const t of document.querySelectorAll(extra)) parts.push(tileSignature(t));
+  if (isGrid(rule) && rule.solveBy === 'audio' && rule.audioSource) {
     const a = document.querySelector(rule.audioSource);
     if (a) parts.push(audioUrl(a));
   }

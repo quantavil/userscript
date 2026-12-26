@@ -1,3 +1,5 @@
+import { parseUrl } from '../util.ts';
+
 /** What a grid tile is showing: its <img>s and CSS background images, in paint order. */
 export interface TileSource {
   el: Element;
@@ -11,7 +13,7 @@ export function backgroundUrl(el: Element): string | null {
     /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*?))\s*\)/,
   );
   const raw = (m?.[1] ?? m?.[2] ?? m?.[3])?.replace(/\\(["'\\])/g, '$1');
-  return raw ? new URL(raw, location.href).href : null;
+  return raw ? (parseUrl(raw)?.href ?? null) : null;
 }
 
 export function tileSources(tile: Element): TileSource[] {

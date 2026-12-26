@@ -1951,6 +1951,13 @@
   // src/util.ts
   var abortError = () => new DOMException("Aborted", "AbortError");
   var isAbort = (e) => e instanceof DOMException && e.name === "AbortError";
+  function parseUrl(raw) {
+    try {
+      return new URL(raw, location.href);
+    } catch {
+      return null;
+    }
+  }
   function toBase64(bytes) {
     let bin = "";
     for (let i = 0;i < bytes.length; i += 32768)
@@ -3036,9 +3043,10 @@
     const at = opts.at ?? pointIn(target.getBoundingClientRect());
     await moveTo(at, target, opts.signal);
     await wait(rand(40, 140), opts.signal);
-    const sinceLast = performance.now() - lastPressAt;
-    if (sinceLast < MIN_CLICK_GAP_MS)
-      await wait(MIN_CLICK_GAP_MS - sinceLast, opts.signal);
+    const minGap = MIN_CLICK_GAP_MS * timing.scale;
+    for (let rem = minGap - (performance.now() - lastPressAt);rem > 0; rem = minGap - (performance.now() - lastPressAt)) {
+      await sleep(Math.ceil(rem), opts.signal);
+    }
     lastPressAt = performance.now();
     fire(target, "pointerdown", at, 1);
     fire(target, "mousedown", at, 1);
@@ -3116,7 +3124,7 @@
   function backgroundUrl(el) {
     const m = getComputedStyle(el).backgroundImage.match(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*?))\s*\)/);
     const raw = (m?.[1] ?? m?.[2] ?? m?.[3])?.replace(/\\(["'\\])/g, "$1");
-    return raw ? new URL(raw, location.href).href : null;
+    return raw ? parseUrl(raw)?.href ?? null : null;
   }
   function tileSources(tile) {
     const out = [];
@@ -3152,6 +3160,7 @@
     el.localName,
     el.getAttribute("src"),
     el.currentSrc,
+    backgroundUrl(el),
     el.width,
     el.localName === "svg" ? el.innerHTML : ""
   ].join("|");
@@ -3283,10 +3292,17 @@
   async function imageReady(img, timeoutMs) {
     if (img.complete && img.naturalWidth > 0)
       return;
-    await Promise.race([
-      img.decode(),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("Captcha image did not load")), timeoutMs))
-    ]);
+    let timer;
+    try {
+      await Promise.race([
+        img.decode(),
+        new Promise((_, rej) => {
+          timer = setTimeout(() => rej(new Error("Captcha image did not load")), timeoutMs);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async function download(url, http, signal) {
     if (url.startsWith("blob:") || url.startsWith("data:"))
@@ -3367,7 +3383,7 @@
     annotateCells(ctx, cells);
     return { ...encode(canvas), width: canvas.width, height: canvas.height, refetched: shot.refetched };
   }
-  var isLocal = (url) => url.startsWith("data:") || url.startsWith("blob:") || new URL(url, location.href).origin === location.origin;
+  var isLocal = (url) => url.startsWith("data:") || url.startsWith("blob:") || parseUrl(url)?.origin === location.origin;
   async function captureTiles(tiles, opts = {}) {
     const { http = gmHttp, signal } = opts;
     if (!tiles.length)
@@ -3550,7 +3566,7 @@
     return [
       "This is a click CAPTCHA. The instructions are written or drawn in the image, or given as the task below.",
       instruction ? `Task: ${instruction}` : "",
-      hasSamples ? "Two pictures are attached: first the captcha picture with the targets scattered across it, then a strip of the sample items, numbered 1, 2, 3… from left to right. Each sample has exactly one match in the captcha picture; click the matches in sample order." : "",
+      hasSamples ? "Two pictures are attached: first the captcha picture to click in, then the sample items to find in it, in order from left to right." : "",
       "When they show a row of sample icons, characters or words, count the samples first: every sample has exactly one match in the picture, and the matches are clicked in the order of the samples, left to right.",
       "Find every spot that has to be clicked, in the order it has to be clicked.",
       'Reply with ONLY JSON, no explanation: {"points":[{"x":0,"y":0}]} with the centre of each spot as integers from 0 to 1000 across the whole captcha picture (x from the left edge, y from the top edge).',
@@ -3689,13 +3705,38 @@
     };
   }
   var refetchWarning = (image) => image.refetched ? "Image was re-downloaded; it may differ from the one shown" : undefined;
+  var isRendered = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  function sampleItems(selector) {
+    const found = [...document.querySelectorAll(selector)].filter(isRendered);
+    const [box, ...others] = found;
+    if (!box || others.length)
+      return found;
+    const inside = tileSources(box).map((s) => s.el).filter(isRendered);
+    return inside.length > 1 || inside.length === 1 && !backgroundUrl(box) ? inside : found;
+  }
+  async function captureSamples({ rule, signal, ...ctx }) {
+    if (!rule.samples)
+      return;
+    const items = await waitFor(() => {
+      const els = sampleItems(rule.samples);
+      return els.length && tilesLoaded(els) ? els : null;
+    }, 5000, signal);
+    if (!items)
+      throw new Error("Sample images not found or not loaded. Check the samples selector");
+    const [only, ...others] = items;
+    if (only && !others.length)
+      return ctx.capture(only, { signal });
+    if (items.some((el) => !tileSources(el).length))
+      throw new Error("Sample images must be <img> or CSS pictures");
+    return ctx.captureTiles(items, { signal });
+  }
   async function runClick(ctx, el) {
     const { rule, provider, cfg, signal } = ctx;
     const image = await ctx.capture(el, { signal });
-    const sampleEls = rule.samples ? [...document.querySelectorAll(rule.samples)] : [];
-    if (rule.samples && !sampleEls.length)
-      throw new Error("Sample images not found. Check the samples selector");
-    const samples = sampleEls.length ? await ctx.captureTiles(sampleEls, { signal }) : undefined;
+    const samples = await captureSamples(ctx);
     const prompt = buildPointPrompt(textOf(q2(rule.instruction)), rule.hint, Boolean(samples));
     ctx.onRequest();
     const raw = await withRetry(() => provider.complete(cfg, { image, samples, prompt, json: "points", signal }), {
@@ -3723,7 +3764,7 @@
     await pressSubmit(ctx);
     return {
       answer: `Clicked ${spots.length} ${spots.length === 1 ? "spot" : "spots"}`,
-      warning: refetchWarning(image)
+      warning: refetchWarning({ refetched: image.refetched || Boolean(samples?.refetched) })
     };
   }
   async function restingAngle(el, from, signal) {
@@ -3789,7 +3830,7 @@
     if (el instanceof HTMLAnchorElement)
       return el.href;
     const raw = el.getAttribute("src") ?? el.getAttribute("href") ?? "";
-    return raw ? new URL(raw, location.href).href : "";
+    return raw ? parseUrl(raw)?.href ?? "" : "";
   }
   async function runAudio(ctx) {
     const { rule, provider, cfg, signal } = ctx;
@@ -3873,10 +3914,11 @@
     const el = document.querySelector(rule.captcha);
     if (el)
       parts.push(elementSignature(el));
-    if (rule.tiles)
-      for (const t of document.querySelectorAll(rule.tiles))
+    const extra = isGrid(rule) ? rule.tiles : rule.kind === "click" ? rule.samples : "";
+    if (extra)
+      for (const t of document.querySelectorAll(extra))
         parts.push(tileSignature(t));
-    if (rule.solveBy === "audio" && rule.audioSource) {
+    if (isGrid(rule) && rule.solveBy === "audio" && rule.audioSource) {
       const a = document.querySelector(rule.audioSource);
       if (a)
         parts.push(audioUrl(a));
@@ -4243,8 +4285,10 @@
   };
 
   // src/flows/setup.ts
-  var imageProblem = (el) => el instanceof HTMLImageElement || el instanceof HTMLCanvasElement || el instanceof SVGSVGElement || getComputedStyle(el).backgroundImage !== "none" ? null : "Pick the captcha picture itself (an image, canvas or svg). ↑ selects the parent";
-  var gridProblem = (el) => imageProblem(el) === null || tileSources(el).length > 0 ? null : "Pick the grid picture, or the box holding the tile pictures. ↑ selects the parent";
+  var imageProblem = (el) => el instanceof HTMLImageElement || el instanceof HTMLCanvasElement || el instanceof SVGSVGElement || backgroundUrl(el) ? null : "Pick the captcha picture itself (an image, canvas or svg). ↑ selects the parent";
+  var picturesProblem = (message) => (el) => imageProblem(el) === null || tileSources(el).length > 0 ? null : message;
+  var gridProblem = picturesProblem("Pick the grid picture, or the box holding the tile pictures. ↑ selects the parent");
+  var samplesProblem = picturesProblem("Pick one of the sample pictures or the box holding them");
   var questionProblem = (el) => el.textContent?.trim() ? null : "Pick the question text. ↑ selects the parent";
   var isPicture = (el) => imageProblem(el) === null;
   var captchaProblem = (el) => isPicture(el) || el.textContent?.trim() && !el.querySelector("img, canvas, svg") ? null : imageProblem(el);
@@ -4294,18 +4338,10 @@
       }
     };
   }
-  var samplesProblem = (el) => imageProblem(el) === null || tileSources(el).length > 0 ? null : "Pick one of the sample pictures or the box holding them";
   function samplesSelector(el) {
     const parent = el.parentElement;
-    const siblings = parent ? [...parent.children].filter((c) => c.localName === el.localName) : [];
-    if (parent && siblings.length > 1 && siblings.includes(el)) {
-      try {
-        const base = selectorFor(parent);
-        const sel = `${base} ${el.localName}`;
-        const found = [...document.querySelectorAll(sel)];
-        if (found.length === siblings.length && found.every((n) => n.parentElement === parent))
-          return sel;
-      } catch {}
+    if (parent && parent !== document.body && parent !== document.documentElement && isPicture(el) && [...parent.children].every((c) => c.localName !== el.localName || isPicture(c))) {
+      return `${selectorFor(parent)} > ${el.localName}`;
     }
     return selectorFor(el);
   }
@@ -5293,7 +5329,7 @@
   }
 
   // src/ui/site-editor.tsx
-  function matchChip(selector, many = false) {
+  function matchChip(selector, many) {
     if (!selector?.trim())
       return null;
     try {
@@ -5301,7 +5337,7 @@
       if (many)
         return /* @__PURE__ */ a4("span", {
           class: `chip ${n ? "ok" : "warn"}`,
-          children: n ? `${n} tiles` : "not on this page"
+          children: n ? `${n} ${many}` : "not on this page"
         }, undefined, false, undefined, this);
       if (n === 1)
         return /* @__PURE__ */ a4("span", {
@@ -5393,7 +5429,7 @@
           children: [
             label,
             " ",
-            matchChip(rule[key], key === "tiles")
+            matchChip(rule[key], key === "tiles" ? "tiles" : key === "samples" ? "matched" : undefined)
           ]
         }, undefined, true, undefined, this),
         /* @__PURE__ */ a4("div", {
@@ -5660,7 +5696,7 @@
             kind === "click" && /* @__PURE__ */ a4($, {
               children: [
                 selectorField("instruction", "Challenge text (optional)", "Only if the task is not drawn in the picture."),
-                selectorField("samples", "Sample images (optional)", "Icons or words to find, in order (e.g. GeeTest's icon row). Composed into a numbered strip and sent with the picture.")
+                selectorField("samples", "Sample images (optional)", "Pictures of what to find, in order (e.g. GeeTest's icon row). Sent to the model with the captcha picture.")
               ]
             }, undefined, true, undefined, this),
             kind === "rotate" && selectorField("turnButton", "Turn button", "Either direction. Pressed one step at a time."),
