@@ -45,7 +45,8 @@ function fixAnchor(a: Element): void {
   if (web) a.setAttribute('href', web);
 }
 
-function fixTree(root: ParentNode): void {
+function fixTree(root: Element | Document): void {
+  if (root instanceof Element && root.tagName === 'A') fixAnchor(root);
   root.querySelectorAll('a[href*="applink.reddit.com"]').forEach(fixAnchor);
 }
 
@@ -73,15 +74,16 @@ export function startDeclutter(): void {
   window.addEventListener('contextmenu', onActivate, true);
 
   fixTree(document);
-  // Feed pages stream new posts in; rewrite them as they arrive.
-  let pending = false;
+  // Feed pages stream new posts in; rewrite only what arrived.
+  let added: Element[] = [];
   new MutationObserver((records) => {
-    if (pending) return;
-    if (!records.some((r) => r.addedNodes.length)) return;
-    pending = true;
+    const scheduled = added.length > 0;
+    for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) added.push(n);
+    if (scheduled || !added.length) return;
     requestAnimationFrame(() => {
-      pending = false;
-      fixTree(document);
+      const batch = added;
+      added = [];
+      for (const el of batch) if (el.isConnected) fixTree(el);
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
 }

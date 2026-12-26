@@ -9,23 +9,25 @@ import type { Post } from './feed/types';
 import { startDeclutter } from './page/declutter';
 import { Reel } from './reel/reel';
 import { postUrl } from './reel/slide';
-import { createFab } from './ui/fab';
+import { createFab, flashFab } from './ui/fab';
 
 const PAGE_CSS = `
 html.rr-open { overflow: hidden !important; }
-html.rr-open body { display: none !important; }
+html.rr-open body, html.rr-open #rr-fab-host { display: none !important; }
 `;
 
-let source = new FeedSource();
 let reel: Reel | null = null;
+let source: FeedSource | null = null;
 let fab: HTMLElement | null = null;
-let sourcePath = location.pathname;
 let savedRestoration: ScrollRestoration = 'auto';
+let savedScrollY = 0;
 
 function feedName(path: string): string {
   const p = path.replace(/\/+$/, '');
   const sub = p.match(/^\/r\/([^/]+)/);
   if (sub) return `r/${sub[1]}`;
+  const multi = p.match(/^\/(?:user|u)\/[^/]+\/m\/([^/]+)/);
+  if (multi) return `m/${multi[1]}`;
   const user = p.match(/^\/(?:user|u)\/([^/]+)/);
   if (user) return `u/${user[1]}`;
   return 'Home';
@@ -63,56 +65,65 @@ function pausePageMedia(): void {
   walk(document);
 }
 
-export function openReel(): void {
+function openReel(): void {
   if (reel) return;
-  if (location.pathname !== sourcePath) {
-    source.reset();
-    source = new FeedSource();
-    sourcePath = location.pathname;
+  // A fresh source each time: the posts in Reddit's page are the truth, and a
+  // sort or filter change reuses the pathname.
+  const feed = new FeedSource();
+  feed.scan();
+  if (!feed.posts.length) {
+    flashFab(fab, 'No posts here yet');
+    return;
   }
-  source.scan();
-  source.observe();
-  if (!source.posts.length) return;
+  feed.observe();
+  source = feed;
 
-  const start = nearestPostIndex(source.posts);
+  const start = nearestPostIndex(feed.posts);
+  savedScrollY = window.scrollY;
 
   pausePageMedia();
   // We put the list back ourselves on close; the browser's restore would fight it.
   savedRestoration = history.scrollRestoration;
   history.scrollRestoration = 'manual';
   document.documentElement.classList.add('rr-open');
-  if (!history.state?.rrReel) {
-    history.pushState({ ...(history.state || {}), rrReel: true }, '');
-  }
+  history.pushState({ ...history.state, rrReel: true, rrReader: false }, '');
   reel = new Reel({
-    source,
+    source: feed,
     feedName: feedName(location.pathname),
-    onClose: () => closeReel(false),
+    onClose: () => closeReel('button'),
     onOpenComments: openComments,
   });
   reel.open(start);
 }
 
-/** fromHistory: the Back button already popped our history entry. */
-export function closeReel(fromHistory: boolean): void {
+/** back: our entry is already popped. navigate: Reddit moved on; leave its page alone. */
+function closeReel(reason: 'button' | 'back' | 'navigate'): void {
   if (!reel) return;
-  const last = reel.activePost;
+  const last = reel.lastPost;
   const entries = reel.readerInHistory ? 2 : 1;
   reel.close();
   reel = null;
-  source.disconnect();
+  source?.dispose();
+  source = null;
   document.documentElement.classList.remove('rr-open');
-  if (!fromHistory && history.state?.rrReel) history.go(-entries);
+  if (reason === 'navigate') {
+    history.scrollRestoration = savedRestoration;
+    return;
+  }
+  if (reason === 'button' && history.state?.rrReel) history.go(-entries);
   // Land on the post you were watching in Reddit's list (after Back settles).
   const land = () => {
+    if (reel) return;
     if (last?.el?.isConnected) last.el.scrollIntoView({ block: 'center' });
+    else window.scrollTo(0, savedScrollY);
   };
   land();
   requestAnimationFrame(land);
   setTimeout(() => {
     land();
-    history.scrollRestoration = savedRestoration;
+    if (!reel) history.scrollRestoration = savedRestoration;
   }, 120);
+  fab?.shadowRoot?.querySelector('button')?.focus({ preventScroll: true });
 }
 
 /**
@@ -144,10 +155,10 @@ export function init(): void {
   syncFab();
   watchRoute(() => {
     // Reddit navigated (sub link, post, sort tab): the reel belongs to the old feed.
-    if (reel) closeReel(true);
+    closeReel('navigate');
     syncFab();
   });
   window.addEventListener('popstate', () => {
-    if (reel && !history.state?.rrReel) closeReel(true);
+    if (!history.state?.rrReel) closeReel('back');
   });
 }

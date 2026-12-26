@@ -25,7 +25,7 @@ describe('gif and text posts on real Reddit markup', () => {
     const p = get('t3_1wwi277');
     expect(p.kind).toBe('video');
     expect(p.video?.hls).toBe('');
-    expect(p.video?.mp4[0]).toContain('format=mp4');
+    expect(p.video?.mp4[0].url).toContain('format=mp4');
     expect(p.video?.gif).toBe(true);
   });
 

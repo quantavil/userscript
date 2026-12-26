@@ -82,19 +82,46 @@ describe('FeedSource', () => {
     expect(n).toBe(1);
   });
 
-  it('does not insert a pending page after the source is reset', async () => {
+  it('does not insert a pending page after the source is disposed', async () => {
     let finish!: (response: Response) => void;
     globalThis.fetch = (() =>
       new Promise<Response>((resolve) => {
         finish = resolve;
-      })) as typeof fetch;
+      })) as unknown as typeof fetch;
     const source = new FeedSource();
     source.scan();
     const pending = source.loadMore();
-    source.reset();
+    source.dispose();
     finish(new Response(page(['t3_stale'], null), { status: 200 }));
     expect(await pending).toBe(0);
     expect(document.getElementById('t3_stale')).toBeNull();
-    expect(source.posts.length).toBe(0);
+  });
+
+  it('skips a page with nothing new and follows the next cursor', async () => {
+    let n = 0;
+    globalThis.fetch = (async () => {
+      n++;
+      return new Response(n === 1 ? page([], 'NEXT') : page(['t3_later'], null), { status: 200 });
+    }) as any;
+    const s = new FeedSource();
+    s.scan();
+    expect(await s.loadMore()).toBe(1);
+    expect(n).toBe(2);
+  });
+
+  it('reports a failed page, backs off, and retries when asked', async () => {
+    let n = 0;
+    globalThis.fetch = (async () => {
+      n++;
+      return n === 1 ? new Response('', { status: 429 }) : new Response(page(['t3_ok'], null), { status: 200 });
+    }) as any;
+    const s = new FeedSource();
+    s.scan();
+    expect(await s.loadMore()).toBe(0);
+    expect(s.failed).toBe(true);
+    expect(await s.loadMore()).toBe(0);
+    expect(n).toBe(1);
+    expect(await s.loadMore(true)).toBe(1);
+    expect(s.failed).toBe(false);
   });
 });

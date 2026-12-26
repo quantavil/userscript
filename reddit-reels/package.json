@@ -1,6 +1,6 @@
 {
   "name": "reddit-reels",
-  "version": "3.2.1",
+  "version": "4.0.0",
   "private": true,
   "description": "Mobile-first full-screen reels for Reddit feeds: swipe, one stream with sound, Reddit video and RedGifs, native voting.",
   "license": "GPL-3.0-or-later",
@@ -10,27 +10,31 @@
     "dev": "vp dev",
     "build": "vp build",
     "preview": "vp preview",
-    "lint": "biome check .",
-    "format": "biome format --write .",
+    "typecheck": "tsc --noEmit",
+    "lint": "vp check",
+    "format": "vp check --fix",
+    "knip": "knip",
     "test:unit": "bun test tests/unit",
     "test:e2e": "playwright test",
-    "test": "bun run test:unit && bun run test:e2e"
+    "test": "bun run test:unit && bun run build && bun run test:e2e",
+    "check": "bun run typecheck && bun run test:unit && bun run lint && bun run knip && bun run build && bun run test:e2e"
   },
   "dependencies": {
-    "hls.js": "^1.7.3"
+    "hls.js": "^1.7.5"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.3",
-    "@playwright/test": "^1.64.1",
-    "@types/node": "^26.6.5",
+    "@playwright/test": "^1.66.1",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
     "@types/tampermonkey": "^5.5.0",
     "happy-dom": "^21.0.4",
-    "typescript": "^7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
+    "knip": "^6.58.0",
+    "typescript": "^7.1.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
     "vite-plugin-monkey": "^8.1.1",
-    "vite-plus": "1.4.0"
+    "vite-plus": "1.12.0"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
   }
 }

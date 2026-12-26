@@ -16,8 +16,11 @@ export function isReelRoute(pathname: string): boolean {
   if (/\/comments\//i.test(path) || /\/s\/[A-Za-z0-9]+$/.test(path)) return false;
   if (NON_FEED_SEGMENTS.test(path)) return false;
   if (path === '/' || /^\/(?:best|hot|new|top|rising|controversial)$/i.test(path)) return true;
-  if (/^\/r\/[A-Za-z0-9_]+(?:\/(?:best|hot|new|top|rising|controversial))?$/i.test(path)) return true;
-  if (/^\/(?:user|u)\/[A-Za-z0-9_-]+(?:\/submitted)?$/i.test(path)) return true;
+  // r/a+b joins subreddits.
+  if (/^\/r\/[A-Za-z0-9_+]+(?:\/(?:best|hot|new|top|rising|controversial))?$/i.test(path)) return true;
+  // Profiles and multireddits.
+  if (/^\/(?:user|u)\/[A-Za-z0-9_-]+(?:\/submitted|\/m\/[A-Za-z0-9_]+(?:\/(?:hot|new|top|rising))?)?$/i.test(path))
+    return true;
   return false;
 }
 
@@ -25,7 +28,7 @@ export function isReelRoute(pathname: string): boolean {
  * Calls `onChange` after every URL change: Navigation API when available,
  * plus wrapped history methods, popstate and bfcache restores as fallback.
  */
-export function watchRoute(onChange: () => void): () => void {
+export function watchRoute(onChange: () => void): void {
   let lastHref = location.href;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -39,15 +42,16 @@ export function watchRoute(onChange: () => void): () => void {
     }, 50);
   };
 
-  const origPush = history.pushState;
-  const origReplace = history.replaceState;
+  // Never unwrapped: the watcher lives as long as the page.
+  const origPush = history.pushState.bind(history);
+  const origReplace = history.replaceState.bind(history);
   history.pushState = function (...args: Parameters<History['pushState']>) {
-    const ret = origPush.apply(this, args);
+    const ret = origPush(...args);
     check();
     return ret;
   };
   history.replaceState = function (...args: Parameters<History['replaceState']>) {
-    const ret = origReplace.apply(this, args);
+    const ret = origReplace(...args);
     check();
     return ret;
   };
@@ -62,13 +66,4 @@ export function watchRoute(onChange: () => void): () => void {
     }
   };
   window.addEventListener('pageshow', onPageShow);
-
-  return () => {
-    history.pushState = origPush;
-    history.replaceState = origReplace;
-    nav?.removeEventListener?.('navigatesuccess', check);
-    window.removeEventListener('popstate', check);
-    window.removeEventListener('pageshow', onPageShow);
-    if (timer) clearTimeout(timer);
-  };
 }

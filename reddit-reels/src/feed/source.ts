@@ -21,11 +21,19 @@ export function findLoadAfter(root: ParentNode): Element | null {
   return null;
 }
 
+const FETCH_TIMEOUT_MS = 15_000;
+/** Pages of only ads or repeats to skip through in one load. */
+const MAX_EMPTY_PAGES = 3;
+const RETRY_AFTER_MS = 5_000;
+
 export class FeedSource {
   readonly posts: Post[] = [];
+  /** The last page request failed; `loadMore(true)` retries at once. */
+  failed = false;
+  private failedAt = 0;
   private byId = new Map<string, Post>();
   private loading: Promise<number> | null = null;
-  private generation = 0;
+  private disposed = false;
   private exhausted = false;
   private observer: MutationObserver | null = null;
   private scanTimer: ReturnType<typeof setTimeout> | null = null;
@@ -61,48 +69,60 @@ export class FeedSource {
     return !this.exhausted && !!findLoadAfter(document);
   }
 
+  get busy(): boolean {
+    return !!this.loading;
+  }
+
   /** Fetch the next page; resolves to the number of new posts. */
-  loadMore(): Promise<number> {
+  loadMore(force = false): Promise<number> {
     if (this.loading) return this.loading;
-    this.loading = this.fetchNext().finally(() => {
+    if (this.failed && !force && Date.now() - this.failedAt < RETRY_AFTER_MS) return Promise.resolve(0);
+    this.failed = false;
+    this.loading = this.fetchPages().finally(() => {
       this.loading = null;
     });
     return this.loading;
   }
 
+  private async fetchPages(): Promise<number> {
+    let added = 0;
+    for (let i = 0; i < MAX_EMPTY_PAGES && !added && !this.disposed && this.hasMore; i++) {
+      added = await this.fetchNext();
+      if (this.failed) break;
+    }
+    return added;
+  }
+
   private async fetchNext(): Promise<number> {
-    const generation = this.generation;
     const partial = findLoadAfter(document);
     const src = partial?.getAttribute('src');
-    if (!partial || !src || this.exhausted) return 0;
+    if (!partial || !src) return 0;
 
     let html = '';
     try {
-      const res = await fetch(new URL(src, location.origin).toString(), { credentials: 'include' });
-      if (!res.ok) return 0;
+      const res = await fetch(new URL(src, location.origin).toString(), {
+        credentials: 'include',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`feed ${res.status}`);
       html = await res.text();
     } catch {
+      this.failed = true;
+      this.failedAt = Date.now();
       return 0;
     }
-    if (generation !== this.generation) return 0;
+    if (this.disposed) return 0;
     if (!partial.isConnected) return this.scan().length; // Reddit loaded it meanwhile
 
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const blocks: Element[] = [];
+    const blocks = new Set<Element>();
     doc.querySelectorAll('shreddit-post').forEach((p) => {
-      if (p.closest('shreddit-ad-post')) return;
-      const block = p.closest('article') || p;
-      if (!blocks.includes(block)) blocks.push(block);
+      if (!p.closest('shreddit-ad-post')) blocks.add(p.closest('article') || p);
     });
     const next = findLoadAfter(doc);
 
-    const parent = partial.parentElement;
-    if (parent) {
-      for (const block of blocks) parent.insertBefore(document.importNode(block, true), partial);
-      if (next) {
-        parent.insertBefore(document.importNode(next, true), partial);
-      }
-    }
+    for (const block of blocks) partial.before(document.importNode(block, true));
+    if (next) partial.before(document.importNode(next, true));
     partial.remove();
     if (!next) this.exhausted = true;
     return this.scan().length;
@@ -123,19 +143,13 @@ export class FeedSource {
     this.observer.observe(feed, { childList: true, subtree: true });
   }
 
-  disconnect(): void {
+  /** The reel closed: stop watching and ignore any page still in flight. */
+  dispose(): void {
+    this.disposed = true;
     this.observer?.disconnect();
     this.observer = null;
     if (this.scanTimer) clearTimeout(this.scanTimer);
     this.scanTimer = null;
-  }
-
-  /** Forget everything (route changed to a different feed). */
-  reset(): void {
-    this.generation++;
-    this.disconnect();
-    this.posts.length = 0;
-    this.byId.clear();
-    this.exhausted = false;
+    this.listeners.clear();
   }
 }

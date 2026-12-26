@@ -16,7 +16,7 @@
   font:
     15px / 1.35 -apple-system,
     BlinkMacSystemFont,
-    "Segoe UI",
+    'Segoe UI',
     Roboto,
     Helvetica,
     Arial,
@@ -72,10 +72,28 @@ a:focus-visible {
 
 .slide.end {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   color: #9aa0a6;
   font-size: 14px;
+}
+
+.slide.end button {
+  padding: 14px 22px;
+}
+
+.slide.end .to-top {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-weight: 700;
+}
+
+.slide-inner,
+.hud {
+  position: absolute;
+  inset: 0;
 }
 
 /* ---------- Media ---------- */
@@ -100,6 +118,15 @@ a:focus-visible {
 .reel.fill .media > img.main,
 .slide.portrait .media > video {
   object-fit: cover;
+}
+
+.media > video {
+  position: relative;
+}
+
+/* The poster stays in the slide for when the shared video has moved on. */
+.media:has(> video) > img.poster {
+  display: none;
 }
 
 .media > iframe {
@@ -128,6 +155,11 @@ a:focus-visible {
   bottom: auto;
   height: 120px;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+}
+
+.slide.kind-text .shade,
+.slide.kind-link .shade {
+  display: none;
 }
 
 /* Gallery: native-feeling horizontal swipe */
@@ -281,6 +313,7 @@ a:focus-visible {
 .card .thumb {
   width: 100%;
   /* Fixed box: an image finishing its load must not change layout inside the snap track. */
+  max-width: 320px;
   aspect-ratio: 16 / 9;
   max-height: 34vh;
   border-radius: 14px;
@@ -384,6 +417,21 @@ a:focus-visible {
 .md pre code {
   padding: 0;
   background: none;
+}
+
+.md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0 0 0.75em;
+}
+
+.md th,
+.md td {
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  text-align: left;
 }
 
 .md hr {
@@ -519,8 +567,10 @@ a:focus-visible {
   left: 0;
   right: 0;
   padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 0;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  /* Equal sides keep the feed name centred. */
+  grid-template-columns: 96px 1fr 96px;
+  justify-items: center;
   align-items: center;
   z-index: 5;
   pointer-events: none;
@@ -528,6 +578,20 @@ a:focus-visible {
 
 .top button {
   pointer-events: auto;
+}
+
+.top > .icon-btn {
+  justify-self: start;
+}
+
+.top-right {
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+}
+
+.icon-btn.on {
+  color: #ff4500;
 }
 
 .icon-btn {
@@ -575,6 +639,9 @@ a:focus-visible {
 }
 
 .meta a {
+  /* A taller tap target without moving anything. */
+  padding: 6px 0;
+  margin: -6px 0;
   color: #fff;
   text-decoration: none;
   font-weight: 700;
@@ -649,12 +716,21 @@ a:focus-visible {
   color: #ff4500;
 }
 
+.rail .score {
+  min-width: 3ch;
+  text-align: center;
+}
+
 .rail .down.on {
   color: #7193ff;
 }
 
 .rail .cc.on {
   color: #ff4500;
+}
+
+.rail .cc.unavailable {
+  opacity: 0.4;
 }
 
 .slide.has-video .info,
@@ -857,10 +933,14 @@ a:focus-visible {
 
 .error {
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: 50%;
   top: 50%;
-  transform: translateY(-50%);
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.82);
   text-align: center;
   color: #d7dadc;
   font-size: 14px;
@@ -871,6 +951,54 @@ a:focus-visible {
 
 .reel.errored .error {
   display: block;
+}
+
+.reel.errored :is(.spinner, .tap-play, .unmute-hint) {
+  display: none;
+}
+
+.reel.paused.has-video:not(.loading, .errored) .tap-play {
+  display: flex;
+}
+
+.speed,
+.hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  background: rgba(0, 0, 0, 0.75);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.speed {
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.reel.speeding .speed {
+  display: block;
+}
+
+.hint {
+  bottom: 32%;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 22px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+
+.reel.hinting .hint {
+  display: flex;
+}
+
+.reel.speeding .unmute-hint {
+  visibility: hidden;
 }
 
 .error a {
@@ -903,14 +1031,26 @@ a:focus-visible {
 @media (min-width: 900px) and (pointer: fine) {
   .slide-inner,
   .hud {
-    position: absolute;
-    top: 0;
-    bottom: 0;
+    right: auto;
     left: 50%;
     width: min(100vw, calc(100vh * 9 / 16));
-    /* biome-ignore lint/suspicious/noDuplicateProperties: vh fallback for browsers without dvh */
     width: min(100vw, calc(100dvh * 9 / 16));
     transform: translateX(-50%);
+  }
+
+  .top {
+    right: auto;
+    left: 50%;
+    width: min(100vw, calc(100dvh * 9 / 16));
+    transform: translateX(-50%);
+  }
+
+  .reader-actions {
+    justify-content: center;
+  }
+
+  .reader-actions button {
+    max-width: 680px;
   }
 
   .rail {
@@ -927,11 +1067,21 @@ a:focus-visible {
   }
 }
 
-@media (max-width: 899px), (pointer: coarse) {
-  .slide-inner,
-  .hud {
-    position: absolute;
-    inset: 0;
+/* Too short for a column of buttons: lay the rail along the bottom. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .rail {
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  .info {
+    right: 45%;
+  }
+
+  .card {
+    right: 20px;
+    bottom: 90px;
   }
 }
 
@@ -971,4 +1121,25 @@ a:focus-visible {
 /* A tall video on a wide screen: show all of it unless "fill" was chosen. */
 .reel.immersive:not(.fill) .slide.portrait .media > video {
   object-fit: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader,
+  .reader.open,
+  .toast,
+  .top,
+  .info,
+  .rail,
+  .shade,
+  .seek {
+    transition: none;
+  }
+
+  .pulse {
+    animation-duration: 0.01s;
+  }
+
+  .spinner {
+    animation-duration: 2.4s;
+  }
 }

@@ -8,7 +8,9 @@ import { join } from 'node:path';
 const ROOT = join(import.meta.dir, '../..');
 const feed = readFileSync(join(import.meta.dir, 'feed.html'), 'utf8');
 const extras = readFileSync(join(import.meta.dir, 'extras.html'), 'utf8');
-const shell = (body: string) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+const shell = (
+  body: string,
+) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>/* stand-in for Reddit's own CSS: keep media inside the viewport */
 body{margin:0;font-family:sans-serif} img,video,svg,iframe{max-width:100%;height:auto} svg{width:16px;height:16px}
 article{display:block;overflow:hidden;border-bottom:1px solid #ccc;padding:8px}</style></head>
@@ -30,12 +32,23 @@ Bun.serve({
       const after = new URL(req.url).searchParams.get('after');
       const ids = after === 'PAGE2' ? [] : ['t3_more1', 't3_more2'];
       const posts = ids
-        .map((id) => `<article><shreddit-post id="${id}" post-type="text" post-title="More ${id}" subreddit-prefixed-name="r/oddlysatisfying" permalink="/r/oddlysatisfying/comments/${id}/x/"></shreddit-post></article>`)
+        .map(
+          (id) =>
+            `<article><shreddit-post id="${id}" post-type="text" post-title="More ${id}" subreddit-prefixed-name="r/oddlysatisfying" permalink="/r/oddlysatisfying/comments/${id}/x/"></shreddit-post></article>`,
+        )
         .join('');
-      const next = after === 'PAGE2' ? '' : '<faceplate-partial slot="load-after" src="/svc/shreddit/community-more-posts/best/?after=PAGE2"></faceplate-partial>';
-      return new Response(`<!DOCTYPE html><html><body>${posts}${next}</body></html>`, { headers: { 'content-type': 'text/html' } });
+      const next =
+        after === 'PAGE2'
+          ? ''
+          : '<faceplate-partial slot="load-after" src="/svc/shreddit/community-more-posts/best/?after=PAGE2"></faceplate-partial>';
+      return new Response(`<!DOCTYPE html><html><body>${posts}${next}</body></html>`, {
+        headers: { 'content-type': 'text/html' },
+      });
     }
-    if (pathname.includes('/comments/')) return new Response('<!DOCTYPE html><html><body><h1>Post page</h1></body></html>', { headers: { 'content-type': 'text/html' } });
+    if (pathname.includes('/comments/'))
+      return new Response('<!DOCTYPE html><html><body><h1>Post page</h1></body></html>', {
+        headers: { 'content-type': 'text/html' },
+      });
     if (pathname.startsWith('/r/extras/'))
       return new Response(extrasPage, { headers: { 'content-type': 'text/html; charset=utf-8' } });
     return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8' } });

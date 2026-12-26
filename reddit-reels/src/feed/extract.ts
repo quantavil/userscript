@@ -4,11 +4,13 @@
  */
 
 import { sanitizeMarkdownHtml } from './sanitize';
-import type { Post, PostKind, VideoSource } from './types';
+import type { Mp4, Post, PostKind, VideoSource } from './types';
 
-const REDGIFS_RE = /redgifs\.com\/(?:watch|ifr|i)\/([a-z0-9]+)/i;
-const YOUTUBE_RE = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/i;
-const STREAMABLE_RE = /streamable\.com\/(?:e\/)?([a-z0-9]+)/i;
+// Anchored on the host boundary: "notstreamable.com" must not match.
+const REDGIFS_RE = /(?:\/\/|^|\.)redgifs\.com\/(?:watch|ifr|i)\/([a-z0-9]+)/i;
+const YOUTUBE_RE =
+  /(?:\/\/|^|\.)(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/i;
+const STREAMABLE_RE = /(?:\/\/|^|\.)streamable\.com\/(?:e\/)?([a-z0-9]+)/i;
 
 export function redgifsIdFrom(url: string): string | null {
   const m = url.match(REDGIFS_RE);
@@ -19,8 +21,7 @@ export function embedUrlFrom(url: string): string | null {
   const yt = url.match(YOUTUBE_RE);
   if (yt) return `https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1&playsinline=1&rel=0`;
   const st = url.match(STREAMABLE_RE);
-  if (st && /streamable\.com/i.test(url)) return `https://streamable.com/e/${st[1]}?autoplay=1`;
-  return null;
+  return st ? `https://streamable.com/e/${st[1]}?autoplay=1` : null;
 }
 
 function num(v: string | null): number {
@@ -29,9 +30,9 @@ function num(v: string | null): number {
 }
 
 function readVideo(el: HTMLElement): VideoSource | undefined {
-  const player = el.querySelector<HTMLElement>('shreddit-player, shreddit-player-2');
+  const player = el.querySelector<HTMLElement>('shreddit-player');
   if (!player) return undefined;
-  const mp4: { url: string; h: number; w: number }[] = [];
+  const mp4: Mp4[] = [];
   const packed = player.getAttribute('packaged-media-json');
   if (packed) {
     try {
@@ -58,7 +59,7 @@ function readVideo(el: HTMLElement): VideoSource | undefined {
   else if (src && !mp4.some((m) => m.url === src)) mp4.push({ url: src, h: 0, w: 0 });
   if (!mp4.length && !hls) return undefined;
   return {
-    mp4: mp4.map((m) => m.url),
+    mp4,
     hls,
     gif: player.hasAttribute('gif') || /\.gif$/i.test(src.split('?')[0]),
     poster: player.getAttribute('poster') || '',
@@ -68,9 +69,26 @@ function readVideo(el: HTMLElement): VideoSource | undefined {
   };
 }
 
-function imgSrc(img: HTMLImageElement | null): string {
+/**
+ * Reddit sets `src` to the 640px preview, soft on a phone screen. Take the
+ * smallest `srcset` candidate that covers `want` device pixels.
+ */
+function imgSrc(img: HTMLImageElement | null, want = 0): string {
   if (!img) return '';
+  if (want) {
+    const set = img.getAttribute('srcset') || img.getAttribute('data-lazy-srcset') || '';
+    const sizes = Array.from(set.matchAll(/([^\s,]\S*)\s+(\d+)w/g), (m) => ({ url: m[1], w: Number(m[2]) })).sort(
+      (x, y) => x.w - y.w,
+    );
+    const pick = sizes.find((c) => c.w >= want) || sizes.at(-1);
+    if (pick) return pick.url;
+  }
   return img.getAttribute('src') || img.getAttribute('data-lazy-src') || '';
+}
+
+/** Full-screen width in device pixels; Reddit's previews stop at 1080. */
+function screenWidth(): number {
+  return Math.min(1080, Math.ceil((window.innerWidth || 1080) * (window.devicePixelRatio || 1)));
 }
 
 function readGallery(el: HTMLElement): string[] {
@@ -78,22 +96,22 @@ function readGallery(el: HTMLElement): string[] {
   if (!carousel) return [];
   const out: string[] = [];
   carousel.querySelectorAll('li').forEach((li) => {
-    const src = imgSrc(li.querySelector('img'));
+    const src = imgSrc(li.querySelector('img'), screenWidth());
     if (src && !out.includes(src)) out.push(src);
   });
   return out;
 }
 
 function readImage(el: HTMLElement, contentHref: string): string {
-  const full = imgSrc(el.querySelector<HTMLImageElement>('img.media-lightbox-img'));
+  const full = imgSrc(el.querySelector<HTMLImageElement>('img.media-lightbox-img'), screenWidth());
   if (full) return full;
-  const preview = imgSrc(el.querySelector<HTMLImageElement>('img.preview-img, img.i18n-post-media-img'));
+  const preview = imgSrc(el.querySelector<HTMLImageElement>('img.preview-img, img.i18n-post-media-img'), screenWidth());
   if (preview) return preview;
   return /\.(jpe?g|png|webp|gif)(\?|$)/i.test(contentHref) ? contentHref : '';
 }
 
 export function extractPost(el: HTMLElement): Post | null {
-  const id = el.id || el.getAttribute('id') || '';
+  const id = el.id;
   if (!id) return null;
   const type = (el.getAttribute('post-type') || '').toLowerCase();
   const contentHref = el.getAttribute('content-href') || '';
@@ -127,6 +145,7 @@ export function extractPost(el: HTMLElement): Post | null {
   } else if (embedUrl) {
     kind = 'embed';
     post.embedUrl = embedUrl;
+    post.linkUrl = contentHref; // Tells a Short (vertical) from a regular video.
   } else if (type === 'gallery') {
     const images = readGallery(el);
     if (images.length) {
@@ -141,7 +160,14 @@ export function extractPost(el: HTMLElement): Post | null {
       post.images = [src];
     }
   }
-  if (!kind && (type === 'text' || type === 'self')) {
+  // Polls, app posts and posts with inline media ("multi_media") carry their
+  // text the same way, or at least point nowhere but at themselves.
+  const selfPost =
+    type === 'text' ||
+    type === 'self' ||
+    !!el.querySelector('shreddit-post-text-body') ||
+    (!!post.permalink && contentHref.endsWith(post.permalink));
+  if (!kind && selfPost) {
     kind = 'text';
     // One at a time: a selector list matches in document order, and the outer
     // element wraps the body in a link to the post.

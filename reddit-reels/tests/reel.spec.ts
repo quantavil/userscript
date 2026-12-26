@@ -83,7 +83,7 @@ test('reaching the end loads the next page via Reddit partial and stops when exh
   await swipe(page, 5);
   await expect(inReel(page, '.slide:not(.end)')).toHaveCount(8, { timeout: 10000 });
   await swipe(page, 3);
-  await expect(inReel(page, '.slide.end')).toHaveText("You're all caught up", { timeout: 10000 });
+  await expect(inReel(page, '[data-action="retry"]')).toHaveText("You're all caught up", { timeout: 10000 });
 });
 
 test('Back button closes the reel and lands on the same post in the list', async ({ page }) => {
@@ -166,7 +166,9 @@ test('"gif" posts load their mp4 directly (no hls.js)', async ({ page }) => {
   await openReelAt(page, '/r/extras/');
   await expect(inReel(page, '.reel')).toHaveClass(/gif/);
   const src = await page.evaluate(
-    () => (document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('.slide.active video') as HTMLVideoElement).src,
+    () =>
+      (document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('.slide.active video') as HTMLVideoElement)
+        .src,
   );
   expect(src).toContain('format=mp4');
 });
@@ -202,7 +204,9 @@ test('long text posts fade out; Read more opens a reader that Back and Esc close
   await slide.locator('.more').click();
   await expect(reader).toHaveClass(/open/);
   await page.evaluate(() => {
-    (document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('[data-action="close"]') as HTMLElement).click();
+    (
+      document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('[data-action="close"]') as HTMLElement
+    ).click();
   });
   await expect(reel(page)).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => !!history.state?.rrReel || !!history.state?.rrReader)).toBe(false);
@@ -214,7 +218,8 @@ test('landscape: video chrome hides, a tap shows it for a few seconds, rotation 
   await expect(inReel(page, '.slide[data-index="1"]')).toHaveClass(/active/);
   const opacity = (sel: string) =>
     page.evaluate(
-      (s) => getComputedStyle(document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector(s) as HTMLElement).opacity,
+      (s) =>
+        getComputedStyle(document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector(s) as HTMLElement).opacity,
       sel,
     );
 
@@ -233,7 +238,9 @@ test('landscape: video chrome hides, a tap shows it for a few seconds, rotation 
 
   // First tap: controls only (video keeps its state).
   const paused = () =>
-    page.evaluate(() => (document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('video') as HTMLVideoElement).paused);
+    page.evaluate(
+      () => (document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('video') as HTMLVideoElement).paused,
+    );
   const before = await paused();
   await page.mouse.click(300, 200);
   await expect(r).toHaveClass(/chrome-on/);
@@ -244,7 +251,9 @@ test('landscape: video chrome hides, a tap shows it for a few seconds, rotation 
   await page.keyboard.press('j');
   await page.keyboard.press('j');
   await page.keyboard.press('j');
-  await expect(inReel(page, '.slide.kind-text.active, .slide.kind-image.active, .slide.kind-gallery.active')).toHaveCount(1);
+  await expect(
+    inReel(page, '.slide.kind-text.active, .slide.kind-image.active, .slide.kind-gallery.active'),
+  ).toHaveCount(1);
   await expect(r).not.toHaveClass(/immersive/);
 
   // Back to portrait: never immersive.
@@ -297,4 +306,135 @@ test('vote score returns to its original value when a vote is removed', async ({
   await expect(active.locator('.score')).toHaveText('101');
   await active.locator('[data-action="up"]').click();
   await expect(active.locator('.score')).toHaveText('100');
+});
+
+const activeIndex = (page: Page) => inReel(page, '.slide.active').getAttribute('data-index');
+
+test('removing a vote cast before the reel opened subtracts it', async ({ page }) => {
+  await page.goto(FEED);
+  await page.evaluate(() => {
+    const post = document.querySelector('shreddit-post')!;
+    post.setAttribute('score', '101');
+    const button = document.createElement('button');
+    button.setAttribute('aria-label', 'Upvote');
+    button.setAttribute('aria-pressed', 'true');
+    button.onclick = () => button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+    post.appendChild(button);
+  });
+  await page.locator('#rr-fab-host button').click();
+  const active = inReel(page, '.slide.active');
+  await expect(active.locator('.score')).toHaveText('101');
+  await active.locator('[data-action="up"]').click();
+  await expect(active.locator('.score')).toHaveText('100');
+});
+
+test('the end slide plays nothing, and K returns to the last post', async ({ page }) => {
+  await openReel(page);
+  // Walk to the end, past every page.
+  for (
+    let i = 0;
+    i < 20 && (await inReel(page, '[data-action="retry"]').textContent()) !== "You're all caught up";
+    i++
+  ) {
+    await swipe(page, 20);
+    await page.waitForTimeout(250);
+  }
+  await swipe(page, 20);
+  await expect(inReel(page, '.slide.active')).toHaveCount(0);
+  await expect(inReel(page, 'video')).toHaveCount(0);
+  const posts = await inReel(page, '.slide:not(.end)').count();
+  await page.keyboard.press('k');
+  await expect.poll(() => activeIndex(page)).toBe(String(posts - 1));
+});
+
+test('a failed next page says so and can be retried', async ({ page }) => {
+  let fail = true;
+  await page.route('**/svc/shreddit/**', (route) => (fail ? route.fulfill({ status: 500 }) : route.continue()));
+  await openReel(page);
+  await swipe(page, 6);
+  const retry = inReel(page, '[data-action="retry"]');
+  await expect(retry).toContainText("Couldn't load more");
+  fail = false;
+  await retry.click();
+  await expect.poll(() => inReel(page, '.slide:not(.end)').count()).toBeGreaterThan(6);
+});
+
+test('browser shortcuts are left alone and off-screen slides are not focusable', async ({ page }) => {
+  await openReel(page);
+  const prevented = await page.evaluate(() =>
+    ['f', 'k', 'm', 'c'].map((key) => {
+      const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    }),
+  );
+  expect(prevented).toEqual([false, false, false, false]);
+  expect(
+    await page.evaluate(() => {
+      const root = document.querySelector('#rr-reel-host')!.shadowRoot!;
+      return [...root.querySelectorAll<HTMLElement>('.slide:not(.end)')].filter((s) => !s.inert).length;
+    }),
+  ).toBe(1);
+});
+
+const fakePlaying = (page: Page) =>
+  page.evaluate(() => {
+    const v = document.querySelector('#rr-reel-host')!.shadowRoot!.querySelector('video') as HTMLVideoElement;
+    // Bundled Chromium can't decode H.264: pretend it's playing.
+    Object.defineProperty(v, 'paused', { get: () => false });
+  });
+
+test('holding a video plays at 2x until release, without pausing it', async ({ page }) => {
+  await openReel(page);
+  await fakePlaying(page);
+  const rate = () => inReel(page, 'video').evaluate((v: HTMLVideoElement) => v.playbackRate);
+  await page.mouse.move(150, 300);
+  await page.mouse.down();
+  await expect(inReel(page, '.hud .speed')).toBeVisible();
+  expect(await rate()).toBe(2);
+  await page.mouse.up();
+  await expect(inReel(page, '.hud .speed')).toBeHidden();
+  expect(await rate()).toBe(1);
+});
+
+test('auto-advance moves on when a video ends, and is remembered', async ({ page }) => {
+  await openReel(page);
+  const button = inReel(page, '[data-action="auto"]');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await inReel(page, 'video').evaluate((v) => v.dispatchEvent(new Event('ended')));
+  await expect.poll(() => activeIndex(page)).toBe('1');
+  await openReel(page);
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(await inReel(page, 'video').evaluate((v: HTMLVideoElement) => v.loop)).toBe(false);
+});
+
+test('share hands the post link to the system sheet', async ({ page }) => {
+  await openReel(page);
+  await page.evaluate(() => {
+    navigator.share = async (data) => {
+      (window as any).shared = data?.url;
+    };
+  });
+  await inReel(page, '.slide.active [data-action="share"]').click();
+  expect(await page.evaluate(() => (window as any).shared)).toContain('/comments/');
+});
+
+test('the first-run hint goes away on touch and stays away', async ({ page }) => {
+  await openReel(page);
+  await expect(inReel(page, '.hud .hint')).toBeVisible();
+  await page.mouse.click(150, 300);
+  await expect(inReel(page, '.hud .hint')).toBeHidden();
+  await openReel(page);
+  await expect(inReel(page, '.hud .hint')).toBeHidden();
+});
+
+test('text slides are not shaded, and Back to top leaves the end slide', async ({ page }) => {
+  await openReelAt(page, '/r/extras/');
+  await swipe(page, 1);
+  await expect(inReel(page, '.slide[data-index="1"]')).toHaveClass(/active/);
+  await expect(inReel(page, '.slide.active .shade').first()).toBeHidden();
+  await swipe(page, 20);
+  await inReel(page, '[data-action="top"]').click();
+  await expect.poll(() => activeIndex(page)).toBe('0');
 });

@@ -10,7 +10,6 @@ import { ICONS } from './icons';
 
 export interface SlideRefs {
   root: HTMLElement;
-  inner: HTMLElement;
   media: HTMLElement;
   mounted: boolean;
 }
@@ -61,6 +60,9 @@ export function buildSlide(post: Post, index: number): SlideRefs {
           <button type="button" data-action="comments" aria-label="Open comments">${ICONS.comments}</button>
           <span>${formatCount(post.comments)}</span>
         </div>
+        <div class="item">
+          <button type="button" data-action="share" aria-label="Share">${ICONS.share}</button>
+        </div>
         ${
           post.kind === 'video' && post.video?.captions
             ? `<div class="item"><button type="button" class="cc" data-action="captions" aria-label="Captions" aria-pressed="false">${ICONS.cc}</button></div>`
@@ -76,7 +78,6 @@ export function buildSlide(post: Post, index: number): SlideRefs {
   `;
   return {
     root,
-    inner: root.querySelector('.slide-inner') as HTMLElement,
     media: root.querySelector('.media') as HTMLElement,
     mounted: false,
   };
@@ -94,10 +95,10 @@ function img(src: string, cls = 'main'): HTMLImageElement {
 }
 
 /** Mount the heavy content (not the shared video; the reel attaches that). */
-export function mountSlide(refs: SlideRefs, post: Post, active: boolean): void {
+export function mountSlide(refs: SlideRefs, post: Post, active: boolean, muted = false): void {
   if (refs.mounted) {
     // Iframe embeds only live while active (their audio can't be paused reliably).
-    if (post.kind === 'embed') syncEmbed(refs, post, active);
+    if (post.kind === 'embed') syncEmbed(refs, post, active, muted);
     return;
   }
   refs.mounted = true;
@@ -116,12 +117,13 @@ export function mountSlide(refs: SlideRefs, post: Post, active: boolean): void {
     }
     const count = document.createElement('div');
     count.className = 'count';
-    count.textContent = `1/${post.images.length}`;
+    const total = post.images.length;
+    count.textContent = `1/${total}`;
     strip.addEventListener(
       'scroll',
       () => {
         const i = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
-        count.textContent = `${i + 1}/${post.images!.length}`;
+        count.textContent = `${i + 1}/${total}`;
       },
       { passive: true },
     );
@@ -133,15 +135,16 @@ export function mountSlide(refs: SlideRefs, post: Post, active: boolean): void {
     refs.media.appendChild(card);
     if (post.kind === 'text') markOverflow(card);
   } else if (post.kind === 'embed') {
-    syncEmbed(refs, post, active);
+    syncEmbed(refs, post, active, muted);
   }
 }
 
-function syncEmbed(refs: SlideRefs, post: Post, active: boolean): void {
+function syncEmbed(refs: SlideRefs, post: Post, active: boolean, muted: boolean): void {
   const existing = refs.media.querySelector('iframe');
   if (active && !existing && post.embedUrl && isSafeUrl(post.embedUrl)) {
     const frame = document.createElement('iframe');
-    frame.src = post.embedUrl;
+    // YouTube reads `mute`, Streamable `muted`.
+    frame.src = muted ? `${post.embedUrl}&mute=1&muted=1` : post.embedUrl;
     frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
     frame.setAttribute('allowfullscreen', '');
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -153,7 +156,7 @@ function syncEmbed(refs: SlideRefs, post: Post, active: boolean): void {
 }
 
 /** Stable hue per subreddit, so text slides from one community share a tint. */
-export function hueOf(name: string): number {
+function hueOf(name: string): number {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   return h % 360;
@@ -195,7 +198,7 @@ function buildCard(post: Post): HTMLElement {
     inner.innerHTML = `
       <h2 class="t-${titleSize(post.title, hasBody)}">${escapeHtml(post.title)}</h2>
       ${hasBody ? '<div class="body md"></div>' : ''}
-      <button type="button" class="more" data-action="read" tabindex="-1">Read more</button>
+      <button type="button" class="more" data-action="read">Read more</button>
     `;
     if (!hasBody) {
       inner.classList.add('solo');

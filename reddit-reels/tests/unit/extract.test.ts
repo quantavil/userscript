@@ -23,7 +23,7 @@ describe('extractPost on real Reddit markup (captured 2026-10)', () => {
     expect(p.score).toBeGreaterThan(1000);
     expect(p.permalink).toStartWith('/r/oddlysatisfying/comments/1wwbxm7/');
     expect(p.video!.mp4.length).toBeGreaterThan(1);
-    expect(p.video!.mp4[0]).toContain('packaged-media.redd.it');
+    expect(p.video!.mp4[0].url).toContain('packaged-media.redd.it');
     expect(p.video!.hls).toContain('HLSPlaylist.m3u8');
     expect(p.video!.poster).toStartWith('https://');
     expect(p.video!.height).toBeGreaterThan(p.video!.width); // portrait clip
@@ -67,12 +67,59 @@ describe('extractPost on real Reddit markup (captured 2026-10)', () => {
   });
 });
 
+describe('posts whose type the reel does not know', () => {
+  const make = (attrs: Record<string, string>, body = '') => {
+    const el = document.createElement('shreddit-post');
+    el.id = 't3_x';
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    el.innerHTML = body;
+    return el;
+  };
+  const permalink = '/r/polls/comments/x/q/';
+
+  it('shows polls and media text posts as text, not as a link to themselves', () => {
+    installDom();
+    const poll = extractPost(
+      make({ 'post-type': 'poll', permalink, 'content-href': `https://www.reddit.com${permalink}` }),
+    );
+    expect(poll?.kind).toBe('text');
+    const media = extractPost(
+      make(
+        { 'post-type': 'multi_media', permalink },
+        '<shreddit-post-text-body><div class="md"><p>Long story <shreddit-spoiler>ending</shreddit-spoiler></p></div></shreddit-post-text-body>',
+      ),
+    );
+    expect(media?.kind).toBe('text');
+    expect(media?.html).toContain('<span class="spoiler">ending</span>');
+    uninstallDom();
+  });
+
+  it('takes a preview sharp enough for the screen', () => {
+    installDom();
+    Object.assign(window, { innerWidth: 400, devicePixelRatio: 2 });
+    const post = extractPost(
+      make(
+        { 'post-type': 'image' },
+        '<img class="media-lightbox-img" src="https://preview.redd.it/a?width=640" srcset="https://preview.redd.it/a?width=320 320w, https://preview.redd.it/a?width=640 640w, https://preview.redd.it/a?width=1080 1080w">',
+      ),
+    );
+    expect(post?.images).toEqual(['https://preview.redd.it/a?width=1080']);
+    uninstallDom();
+  });
+});
+
 describe('url helpers', () => {
   it('redgifs ids from watch, ifr and i URLs', () => {
     expect(redgifsIdFrom('https://redgifs.com/watch/abcDef')).toBe('abcdef');
     expect(redgifsIdFrom('https://www.redgifs.com/ifr/xyz')).toBe('xyz');
     expect(redgifsIdFrom('https://i.redgifs.com/i/qq.jpg')).toBe('qq');
     expect(redgifsIdFrom('https://example.com/watch/x')).toBeNull();
+  });
+
+  it('only matches the real hosts', () => {
+    expect(redgifsIdFrom('https://notredgifs.com/watch/abc')).toBeNull();
+    expect(embedUrlFrom('https://notstreamable.com/abc12')).toBeNull();
+    expect(embedUrlFrom('https://m.youtube.com/live/dQw4w9WgXcQ')).toContain('embed/dQw4w9WgXcQ');
   });
 
   it('embeds for YouTube and Streamable', () => {

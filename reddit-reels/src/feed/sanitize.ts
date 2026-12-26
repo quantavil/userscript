@@ -31,6 +31,12 @@ const KEEP = new Set([
   'H4',
   'H5',
   'H6',
+  'TABLE',
+  'THEAD',
+  'TBODY',
+  'TR',
+  'TH',
+  'TD',
 ]);
 const HEADINGS: Record<string, string> = {
   H1: 'H3',
@@ -85,7 +91,7 @@ function copy(src: Node, out: Node, budget: { n: number }): void {
       continue;
     }
     // Reddit spoilers: tap to reveal.
-    if (el.classList.contains('md-spoiler-text') || tag === 'SPOILER-TEXT') {
+    if (el.classList.contains('md-spoiler-text') || tag === 'SPOILER-TEXT' || tag === 'SHREDDIT-SPOILER') {
       const s = document.createElement('span');
       s.className = 'spoiler';
       copy(el, s, budget);

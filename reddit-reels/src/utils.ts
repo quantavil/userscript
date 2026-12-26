@@ -2,14 +2,11 @@
  * Shared helper utilities for reddit-reels
  */
 
-/**
- * Format score/comment numbers (e.g. 1542 -> "1.5k", 8930 -> "8.9k")
- */
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** Score/comment numbers: 1542 -> "1.5k", 999999 -> "1m". */
 export function formatCount(num: number): string {
-  if (!num || Number.isNaN(num)) return '0';
-  if (Math.abs(num) >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'm';
-  if (Math.abs(num) >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
-  return num.toString();
+  return compact.format(num || 0).toLowerCase();
 }
 
 /**

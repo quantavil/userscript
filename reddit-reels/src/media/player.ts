@@ -9,14 +9,10 @@
 
 import Hls from 'hls.js';
 import type { Post, VideoSource } from '../feed/types';
-import { getRedgifs, pickRedgifsUrl, redgifsBlobUrl } from './redgifs';
+import { readFlag, writeFlag } from '../store';
+import { cancelRedgifsExcept, clearRedgifsCache, getRedgifs, pickRedgifsUrl, redgifsBlobUrl } from './redgifs';
 
-declare function GM_getValue<T>(key: string, defaultValue?: T): T;
-declare function GM_setValue(key: string, value: unknown): void;
-
-const MUTED_KEY = '@reddit-reels/muted';
-
-export type PlayerEvent = 'muted' | 'autoplay-muted' | 'blocked' | 'error' | 'loading' | 'ready';
+export type PlayerEvent = 'muted' | 'autoplay-muted' | 'blocked' | 'error' | 'loading' | 'ready' | 'no-captions';
 
 export function isMobile(): boolean {
   try {
@@ -26,40 +22,16 @@ export function isMobile(): boolean {
   }
 }
 
-/** Packaged mp4 list is sorted best-first; phones take the first rendition ≤ 720p wide. */
+/** Packaged mp4 list is sorted best-first; phones take the best rendition up to 720p. */
 export function pickMp4(source: VideoSource, mobile: boolean): string {
-  if (!source.mp4.length) return '';
-  if (!mobile) return source.mp4[0];
-  const limit = 1280;
-  const pick = source.mp4.find((u) => {
-    const m = u.match(/res_(\d+)p/);
-    return m ? parseInt(m[1], 10) <= limit : false;
-  });
-  return pick || source.mp4[0];
+  const best = source.mp4[0];
+  if (!best) return '';
+  if (!mobile) return best.url;
+  // "720p" is the short side; renditions of unknown size count as fitting.
+  return (source.mp4.find((m) => Math.min(m.w, m.h) <= 720) || source.mp4[source.mp4.length - 1]).url;
 }
 
-function readMuted(): boolean {
-  try {
-    if (typeof GM_getValue === 'function') {
-      const v = GM_getValue<string | null>(MUTED_KEY, null);
-      if (v !== null) return v === '1';
-    }
-  } catch {}
-  try {
-    return localStorage.getItem(MUTED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writeMuted(muted: boolean): void {
-  try {
-    if (typeof GM_setValue === 'function') GM_setValue(MUTED_KEY, muted ? '1' : '0');
-  } catch {}
-  try {
-    localStorage.setItem(MUTED_KEY, muted ? '1' : '0');
-  } catch {}
-}
+type Candidate = { type: 'mp4' | 'hls'; url: string };
 
 export class Player {
   readonly video: HTMLVideoElement;
@@ -68,10 +40,16 @@ export class Player {
   private generation = 0;
   private captionsUrl = '';
   private captionsBlob = '';
-  private _muted = readMuted();
+  private captionsRequest: Promise<string> | null = null;
+  /** The HLS manifest carries its own subtitles; null until it is read. */
+  private hlsSubtitles: boolean | null = null;
+  private _muted = readFlag('muted');
   private _captions = false;
   private listeners = new Set<(e: PlayerEvent) => void>();
-  current: Post | null = null;
+  private current: Post | null = null;
+  private queue: Candidate[] = [];
+  /** The RedGifs file for the slide on screen, while it may still be downloading. */
+  private downloading: Promise<unknown> | null = null;
 
   constructor() {
     this.video = document.createElement('video');
@@ -92,7 +70,7 @@ export class Player {
       // A system/native control changed it: adopt as the preference.
       if (this.video.muted !== this._muted && !this.autoplayMuted) {
         this._muted = this.video.muted;
-        writeMuted(this._muted);
+        writeFlag('muted', this._muted);
         this.emit('muted');
       }
     });
@@ -138,6 +116,7 @@ export class Player {
       this.captionsBlob = '';
     }
     this.captionsUrl = '';
+    this.captionsRequest = null;
     this.video.removeAttribute('src');
     this.video.removeAttribute('poster');
     try {
@@ -146,8 +125,8 @@ export class Player {
   }
 
   /** Candidate sources for a Reddit video, best first: progressive mp4, then HLS. */
-  private sourcesFor(v: VideoSource): Array<{ type: 'mp4' | 'hls'; url: string }> {
-    const list: Array<{ type: 'mp4' | 'hls'; url: string }> = [];
+  private sourcesFor(v: VideoSource): Candidate[] {
+    const list: Candidate[] = [];
     const mp4 = pickMp4(v, isMobile());
     if (mp4) list.push({ type: 'mp4', url: mp4 });
     if (v.hls) list.push({ type: 'hls', url: v.hls });
@@ -163,10 +142,23 @@ export class Player {
     if (Hls.isSupported()) {
       const hls = new Hls({ capLevelToPlayerSize: true, maxBufferLength: 15, startLevel: -1 });
       this.hls = hls;
+      this.hlsSubtitles = null;
+      // hls.js shows manifest subtitles by default: the captions switch decides.
+      hls.subtitleDisplay = this._captions;
+      hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        if (gen !== this.generation || this.hls !== hls) return;
+        this.hlsSubtitles = !!data.subtitleTracks?.length;
+        if (this.hlsSubtitles) this.removeTrack();
+        if (this._captions) void this.applyCaptions(gen);
+      });
+      let recovered = false;
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal || gen !== this.generation) return;
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        if (!data.fatal || gen !== this.generation || this.hls !== hls) return;
+        // One recovery attempt: an unplayable codec would otherwise loop forever.
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+          recovered = true;
           hls.recoverMediaError();
+          this.play();
           return;
         }
         this.nextSource(gen);
@@ -179,8 +171,6 @@ export class Player {
       this.nextSource(gen);
     }
   }
-
-  private queue: Array<{ type: 'mp4' | 'hls'; url: string }> = [];
 
   /** Try the next candidate source; report an error when none is left. */
   private nextSource(gen: number): void {
@@ -203,7 +193,11 @@ export class Player {
   async load(post: Post): Promise<void> {
     const gen = ++this.generation;
     this.current = post;
-    this.autoplayMuted = false;
+    this.downloading = null;
+    if (this.autoplayMuted) {
+      this.autoplayMuted = false;
+      this.emit('muted');
+    }
     this.resetSource();
     this.emit('loading');
 
@@ -216,10 +210,14 @@ export class Player {
         this.nextSource(gen);
         if (this._captions) void this.applyCaptions(gen);
       } else if (post.kind === 'redgifs' && post.redgifsId) {
-        const info = await getRedgifs(post.redgifsId);
-        if (gen !== this.generation) return;
-        if (info.poster) this.video.poster = info.poster;
-        const blob = await redgifsBlobUrl(pickRedgifsUrl(info, isMobile()));
+        const id = post.redgifsId;
+        const file = getRedgifs(id).then((info) => {
+          if (gen !== this.generation) return '';
+          if (info.poster) this.video.poster = info.poster;
+          return redgifsBlobUrl(pickRedgifsUrl(info, isMobile()), id);
+        });
+        this.downloading = file.catch(() => {});
+        const blob = await file;
         if (gen !== this.generation) return;
         this.queue = [];
         this.video.src = blob;
@@ -230,10 +228,24 @@ export class Player {
     }
   }
 
-  /** Warm the cache for the next slide (muted, never audible). */
+  /** Warm the cache for the next slide (muted, never audible) and drop stale downloads. */
   preload(post: Post | undefined): void {
-    if (!post) return;
-    if (post.kind === 'video' && post.video) {
+    cancelRedgifsExcept([this.current?.redgifsId, post?.redgifsId]);
+    if (!this.downloading) {
+      this.warm(post);
+      return;
+    }
+    // The one on screen downloads first: a second whole file would slow it down.
+    // The next one's details are small, so ask for them right away.
+    if (post?.kind === 'redgifs' && post.redgifsId) getRedgifs(post.redgifsId).catch(() => {});
+    const gen = this.generation;
+    void this.downloading.then(() => {
+      if (gen === this.generation) this.warm(post);
+    });
+  }
+
+  private warm(post: Post | undefined): void {
+    if (post?.kind === 'video' && post.video) {
       const mp4 = pickMp4(post.video, isMobile());
       if (mp4 && this.preloader.src !== mp4) {
         this.preloader.src = mp4;
@@ -241,9 +253,11 @@ export class Player {
           this.preloader.load();
         } catch {}
       }
-    } else if (post.kind === 'redgifs' && post.redgifsId) {
-      getRedgifs(post.redgifsId)
-        .then((info) => redgifsBlobUrl(pickRedgifsUrl(info, isMobile())))
+    } else if (post?.kind === 'redgifs' && post.redgifsId) {
+      const id = post.redgifsId;
+      const gen = this.generation;
+      getRedgifs(id)
+        .then((info) => (gen === this.generation ? redgifsBlobUrl(pickRedgifsUrl(info, isMobile()), id) : ''))
         .catch(() => {});
     }
   }
@@ -294,7 +308,7 @@ export class Player {
   setMuted(muted: boolean): void {
     this._muted = muted;
     this.autoplayMuted = false;
-    writeMuted(muted);
+    writeFlag('muted', muted);
     this.video.muted = muted;
     if (!muted && this.video.paused && this.video.src) this.play();
     this.emit('muted');
@@ -303,35 +317,56 @@ export class Player {
   toggleCaptions(): boolean {
     this._captions = !this._captions;
     if (this._captions) void this.applyCaptions(this.generation);
-    else for (const t of this.video.querySelectorAll('track')) t.remove();
+    else this.removeTrack();
+    if (this.hls) this.hls.subtitleDisplay = this._captions;
     return this._captions;
   }
 
-  /** Captions are fetched (v.redd.it allows CORS) and attached as a same-origin blob track. */
+  private removeTrack(): void {
+    this.video.querySelector('track[data-rr]')?.remove();
+  }
+
+  /**
+   * HLS streams that list subtitles are switched in hls.js. Otherwise Reddit's
+   * caption file is fetched (v.redd.it allows CORS) and attached as a blob track.
+   */
   private async applyCaptions(gen: number): Promise<void> {
-    if (!this.captionsUrl || this.video.querySelector('track')) return;
+    if (this.hls && this.hlsSubtitles !== false) {
+      // Still reading the manifest: MANIFEST_PARSED calls back.
+      if (!this.hlsSubtitles) return;
+      this.hls.subtitleDisplay = true;
+      if (this.hls.subtitleTrack < 0) this.hls.subtitleTrack = 0;
+      return;
+    }
+    if (!this.captionsUrl || this.video.querySelector('track[data-rr]')) return;
     try {
-      if (!this.captionsBlob) {
-        const res = await fetch(this.captionsUrl, { credentials: 'omit' });
-        if (!res.ok) return;
-        const blob = new Blob([await res.text()], { type: 'text/vtt' });
-        if (gen !== this.generation || !this._captions) return;
-        this.captionsBlob = URL.createObjectURL(blob);
-      }
-      if (gen !== this.generation || !this._captions || this.video.querySelector('track')) return;
+      this.captionsRequest ??= fetch(this.captionsUrl, { credentials: 'omit' }).then(async (res) => {
+        if (!res.ok) throw new Error(`captions ${res.status}`);
+        return res.text();
+      });
+      const text = await this.captionsRequest;
+      if (gen !== this.generation || !this._captions || this.video.querySelector('track[data-rr]')) return;
+      this.captionsBlob ||= URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
       const track = document.createElement('track');
+      track.dataset.rr = '';
       track.kind = 'subtitles';
       track.srclang = 'en';
       track.default = true;
       track.src = this.captionsBlob;
       this.video.appendChild(track);
       track.track.mode = 'showing';
-    } catch {}
+    } catch {
+      if (gen !== this.generation) return;
+      // Reddit often lists a caption file that answers 403.
+      this.captionsRequest = null;
+      this.emit('no-captions');
+    }
   }
 
   /** Reel closed: also stop the preloader's download. */
   dispose(): void {
     this.stop();
+    clearRedgifsCache();
     this.preloader.removeAttribute('src');
     try {
       this.preloader.load();
@@ -342,6 +377,7 @@ export class Player {
   stop(): void {
     this.generation++;
     this.current = null;
+    this.downloading = null;
     this.queue = [];
     this.video.pause();
     this.resetSource();

@@ -10,40 +10,27 @@
  * CSP allows. Plain fetch is the fallback (tests, managers without the grant).
  */
 
-declare function GM_xmlhttpRequest(details: {
-  method?: string;
-  url: string;
-  headers?: Record<string, string>;
-  responseType?: 'json' | 'blob' | 'text' | 'arraybuffer';
-  anonymous?: boolean;
-  timeout?: number;
-  onload?: (r: { status: number; response: any; responseText?: string }) => void;
-  onerror?: (e: unknown) => void;
-  ontimeout?: () => void;
-}): unknown;
-
 interface Res {
   status: number;
   json: () => Promise<any>;
   blob: () => Promise<Blob>;
 }
 
-function hasGm(): boolean {
-  return typeof GM_xmlhttpRequest === 'function';
-}
-
 /** GM_xmlhttpRequest when available, fetch otherwise. */
-function request(url: string, opts: { headers?: Record<string, string>; as: 'json' | 'blob' }): Promise<Res> {
-  if (hasGm()) {
+function request(
+  url: string,
+  opts: { headers?: Record<string, string>; as: 'json' | 'blob'; signal?: AbortSignal },
+): Promise<Res> {
+  if (typeof GM_xmlhttpRequest === 'function') {
     return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+      const handle = GM_xmlhttpRequest({
         method: 'GET',
         url,
         headers: opts.headers,
         responseType: opts.as,
         anonymous: true,
         timeout: 60000,
-        onload: (r) =>
+        onload: (r: any) =>
           resolve({
             status: r.status,
             json: async () =>
@@ -52,6 +39,11 @@ function request(url: string, opts: { headers?: Record<string, string>; as: 'jso
           }),
         onerror: () => reject(new Error('network')),
         ontimeout: () => reject(new Error('timeout')),
+        onabort: () => reject(new Error('aborted')),
+      });
+      opts.signal?.addEventListener('abort', () => {
+        handle?.abort?.();
+        reject(new Error('aborted'));
       });
     });
   }
@@ -60,6 +52,7 @@ function request(url: string, opts: { headers?: Record<string, string>; as: 'jso
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     mode: 'cors',
+    signal: opts.signal,
   }).then((r) => ({ status: r.status, json: () => r.json(), blob: () => r.blob() }));
 }
 
@@ -67,19 +60,27 @@ export interface RedgifsInfo {
   hd: string;
   sd: string;
   poster: string;
-  hasAudio: boolean;
-  width: number;
-  height: number;
+  /** Seconds; 0 when the API does not say. */
+  duration: number;
 }
 
 const API = 'https://api.redgifs.com/v2';
 const TOKEN_KEY = '@reddit-reels/redgifs-token';
 const BLOB_CACHE_SIZE = 4;
+/** HD runs up to ~1 MB per second of video, and all of it downloads before playback. */
+const HD_MAX_SECONDS = 15;
 
 let token: { value: string; exp: number } | null = null;
 let tokenRequest: Promise<string> | null = null;
 const infoCache = new Map<string, Promise<RedgifsInfo>>();
-const blobCache = new Map<string, Promise<string>>();
+
+interface Download {
+  url: Promise<string>;
+  owner: string;
+  done: boolean;
+  abort: AbortController;
+}
+const blobCache = new Map<string, Download>();
 
 function readStoredToken(): void {
   if (token) return;
@@ -137,9 +138,7 @@ async function requestGif(id: string, attempt = 0): Promise<RedgifsInfo> {
     hd: gif.urls.hd || gif.urls.sd || '',
     sd: gif.urls.sd || gif.urls.hd || '',
     poster: gif.urls.poster || gif.urls.thumbnail || '',
-    hasAudio: !!gif.hasAudio,
-    width: gif.width || 0,
-    height: gif.height || 0,
+    duration: Number(gif.duration) || 0,
   };
 }
 
@@ -153,33 +152,56 @@ export function getRedgifs(id: string): Promise<RedgifsInfo> {
   return p;
 }
 
-/** Download a media.redgifs.com file without a Reddit Referer and return a blob: URL (LRU cached). */
-export function redgifsBlobUrl(url: string): Promise<string> {
+function drop(key: string): void {
+  const d = blobCache.get(key);
+  if (!d) return;
+  blobCache.delete(key);
+  if (!d.done) d.abort.abort();
+  d.url.then((b) => URL.revokeObjectURL(b)).catch(() => {});
+}
+
+/**
+ * Download a media.redgifs.com file without a Reddit Referer and return a blob:
+ * URL (LRU cached). `owner` is the gif id, used to cancel downloads for slides
+ * the user has already swiped past.
+ */
+export function redgifsBlobUrl(url: string, owner = ''): Promise<string> {
   const cached = blobCache.get(url);
   if (cached) {
     blobCache.delete(url);
     blobCache.set(url, cached);
-    return cached;
+    return cached.url;
   }
-  const p = (async () => {
-    const res = await request(url, { as: 'blob' });
+  const abort = new AbortController();
+  const entry: Download = { owner, abort, done: false, url: Promise.resolve('') };
+  entry.url = (async () => {
+    const res = await request(url, { as: 'blob', signal: abort.signal });
     if (res.status !== 200) throw new Error(`redgifs media ${res.status}`);
     const blob = await res.blob();
     // Some managers hand back an untyped blob; <video> wants video/mp4.
     const typed = blob.type ? blob : new Blob([blob], { type: 'video/mp4' });
+    entry.done = true;
     return URL.createObjectURL(typed);
   })();
-  p.catch(() => blobCache.delete(url));
-  blobCache.set(url, p);
-  while (blobCache.size > BLOB_CACHE_SIZE) {
-    const [oldUrl, old] = blobCache.entries().next().value as [string, Promise<string>];
-    blobCache.delete(oldUrl);
-    old.then((b) => URL.revokeObjectURL(b)).catch(() => {});
-  }
-  return p;
+  entry.url.catch(() => {
+    if (blobCache.get(url) === entry) blobCache.delete(url);
+  });
+  blobCache.set(url, entry);
+  while (blobCache.size > BLOB_CACHE_SIZE) drop(blobCache.keys().next().value as string);
+  return entry.url;
 }
 
-/** Phones get the lighter "-mobile" rendition. */
+/** Cancel unfinished downloads for every gif not in `keep` (they compete with the one on screen). */
+export function cancelRedgifsExcept(keep: Array<string | undefined>): void {
+  for (const [url, d] of blobCache) if (!d.done && !keep.includes(d.owner)) drop(url);
+}
+
+/** Reel closed: stop downloads and free every cached video. */
+export function clearRedgifsCache(): void {
+  for (const url of blobCache.keys()) drop(url);
+}
+
+/** Phones, and long clips anywhere, get the much lighter "-mobile" rendition. */
 export function pickRedgifsUrl(info: RedgifsInfo, mobile: boolean): string {
-  return mobile ? info.sd || info.hd : info.hd || info.sd;
+  return mobile || info.duration > HD_MAX_SECONDS ? info.sd || info.hd : info.hd || info.sd;
 }

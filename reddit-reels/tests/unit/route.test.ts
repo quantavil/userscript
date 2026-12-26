@@ -13,6 +13,8 @@ describe('isReelRoute', () => {
       '/r/all/',
       '/user/someone/submitted/',
       '/u/someone',
+      '/r/aww+pics/',
+      '/user/someone/m/multi',
     ]) {
       expect(isReelRoute(path)).toBe(true);
     }
